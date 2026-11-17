@@ -70,7 +70,7 @@ export { Now, Sleep, YieldNow, Settle } from './clock.js';
 
 export { RefNew, RefGet, RefSet, RefEq } from './ref.js';
 export { DataEqual } from './data.js';
-export { MapNew, MapHas, MapGet, MapSet, MapRemove, MapValues } from './value_map.js';
+export { MapNew, MapHas, MapGet, MapSet, MapRemove, MapValues, MapKeys, MapEntries } from './value_map.js';
 
 // The bracket and the row it holds.
 export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, MakeScope, ScopeAddFinalizer, ScopeClose, CurrentScope, InScope, Captured, WithCaptured } from './scope.js';

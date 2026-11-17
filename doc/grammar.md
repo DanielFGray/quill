@@ -1293,6 +1293,13 @@ reserved-upper-name parsing as `Ref`. It adds no expression production.
 | `Map.has` | `(Map<k,v>, k) -> bool` |
 | `Map.get` | `(Map<k,v>, k, v) -> v` |
 | `Map.set` | `(Map<k,v>, k, v) -> unit` |
+| `Map.keys` | `Map<k,v> -> Array<k>` |
+| `Map.entries` | `Map<k,v> -> Array<(k, v)>` |
+
+`Map.keys` and `Map.entries` list in the order the keys were first inserted, as `Map.values`
+does: `Map.set` on an existing key keeps its place, a removed key leaves, and a key set
+again after a remove goes last. Each returns a new array, so a later `Map.set` does not
+change it.
 
 The last argument of `Map.get` is the fallback for an absent key. A stored zero,
 false, or unit value is present. `Map.set` replaces an equal key's value.
@@ -1380,6 +1387,8 @@ The spread expression must have type `Array<a>` for the literal's element type
 |---|---|---|
 | `Array.fold` | `(Array<a>, b, (b, a) -> b) -> b` | the left fold; compiles to a JavaScript loop, so its stack use does not grow with the array |
 | `Array.map` | `(Array<a>, a -> b) -> Array<b>` | a new array; nothing is changed in place |
+| `Array.sort` | `(Array<a>, (a, a) -> int) -> Array<a>` | a new array; the comparator's sign orders (negative puts the first argument first, positive the second), and zero keeps input order because the sort is stable |
+| `Array.zip` | `(Array<a>, Array<b>) -> Array<(a, b)>` | pairs element i with element i, up to the shorter length |
 | `Array.length` | `Array<a> -> int` | |
 | `Array.at` | `(xs: Array<a>, i: int) -> a requires 0 <= i and i < Array.length(xs)` | the checker proves the bound, so no `Option` and no run-time test |
 | `Array.flatMap` | `(Array<a>, (a, int) -> Array<b>) -> Array<b>` | the callback also receives the index |

@@ -2372,7 +2372,7 @@ func title(name string) string {
 func runtimeIntrinsic(namespace, field string) (string, bool) {
 	functions := map[string]map[string]string{
 		"Ref": {"new": "RefNew", "get": "RefGet", "set": "RefSet", "eq": "RefEq"},
-		"Map": {"new": "MapNew", "has": "MapHas", "get": "MapGet", "set": "MapSet", "remove": "MapRemove", "values": "MapValues"},
+		"Map": {"new": "MapNew", "has": "MapHas", "get": "MapGet", "set": "MapSet", "remove": "MapRemove", "values": "MapValues", "keys": "MapKeys", "entries": "MapEntries"},
 	}
 	members, known := functions[namespace]
 	if !known {

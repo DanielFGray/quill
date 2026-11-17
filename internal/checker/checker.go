@@ -2615,11 +2615,16 @@ func (c *Checker) installPreludeBuiltins() {
 		types.Entry{Label: "set", Type: types.Function([]types.Type{table, key, value}, types.Unit)},
 		types.Entry{Label: "remove", Type: types.Function([]types.Type{table, key}, types.Bool)},
 		types.Entry{Label: "values", Type: types.Function([]types.Type{table}, types.ArrayOf(value))},
+		types.Entry{Label: "keys", Type: types.Function([]types.Type{table}, types.ArrayOf(key))},
+		types.Entry{Label: "entries", Type: types.Function([]types.Type{table}, types.ArrayOf(types.TupleOf(key, value)))},
 	))
 	// Array is immutable, so its operations do not need a mutable-value restriction.
 	arrayElement, mapped := c.freshType(), c.freshType()
 	array := types.ArrayOf(arrayElement)
+	partner := c.freshType()
 	c.env[types.Array.Name] = types.Record(types.Row(
+		types.Entry{Label: "sort", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement, arrayElement}, types.Int)}, array)},
+		types.Entry{Label: "zip", Type: types.Function([]types.Type{array, types.ArrayOf(partner)}, types.ArrayOf(types.TupleOf(arrayElement, partner)))},
 		types.Entry{Label: "map", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement}, mapped)}, types.ArrayOf(mapped))},
 	))
 	c.typeParams[CoreSeqDeclarationID] = syntax.CoreTypeParams("Seq")

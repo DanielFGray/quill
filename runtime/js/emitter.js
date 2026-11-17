@@ -40,6 +40,17 @@ const array = {
     for (let i = 0; i < xs.length; i++) out.push(f(xs[i]));
     return out;
   },
+  // sort orders a copy by the comparator, whose sign says which argument comes
+  // first. JavaScript's sort is stable (ES2019), so equal elements keep input order.
+  sort: (xs, compare) => xs.slice().sort(compare),
+  // zip pairs elements by position, up to the shorter length. A pair is a tuple,
+  // which is a two-element JavaScript array.
+  zip: (xs, ys) => {
+    const n = Math.min(xs.length, ys.length);
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) out[i] = [xs[i], ys[i]];
+    return out;
+  },
   flatMap: (xs, f) => {
     const out = [];
     for (let i = 0; i < xs.length; i++) {

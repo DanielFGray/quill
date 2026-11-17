@@ -1,0 +1,58 @@
+-- quill-regress
+-- id: collections-sort-zip-keys-accepted
+-- outcome: ACCEPTED
+-- feature: core-members
+-- role: must-compile
+-- note: Array.sort is a stable sort of a copy; Array.zip pairs up to the shorter length; Map.keys and Map.entries list in first-insertion order, as Map.values does, and each is a snapshot.
+type Row = { key: int, id: string }
+
+byKey : (Row, Row) -> int
+byKey = (a, b) -> a.key - b.key
+
+ids : Array<Row> -> Array<string>
+ids = rows -> Array.map(rows, r -> r.id)
+
+none : Array<int>
+none = []
+
+rows : Array<Row>
+rows = [Row { key: 2, id: "a" }, Row { key: 1, id: "b" }, Row { key: 2, id: "c" }, Row { key: 0, id: "d" }, Row { key: 1, id: "e" }]
+
+filled : unit -> Map<int, string>
+filled = u -> {
+  let table = Map.new(());
+  Map.set(table, 10, "x");
+  Map.set(table, 20, "y");
+  Map.set(table, 30, "z");
+  table
+}
+
+test "sort ascending" = expect(Array.sort([3, 1, 2], (a, b) -> a - b) == [1, 2, 3])
+test "sort descending" = expect(Array.sort([3, 1, 2], (a, b) -> b - a) == [3, 2, 1])
+test "sort of nothing" = expect(Array.sort(none, (a, b) -> a - b) == none)
+test "equal keys keep input order" = expect(ids(Array.sort(rows, byKey)) == ["d", "b", "e", "a", "c"])
+test "sort leaves its argument alone" = expect({ let sorted = Array.sort(rows, byKey); ids(rows) == ["a", "b", "c", "d", "e"] })
+
+test "zip stops at the shorter array" = expect(Array.zip([1, 2, 3], ["a", "b"]) == [(1, "a"), (2, "b")])
+test "zip stops at the shorter left array" = expect(Array.zip([1], ["a", "b"]) == [(1, "a")])
+test "zip of nothing" = expect(Array.zip(none, ["a"]) == [])
+
+test "keys in insertion order" = expect(Map.keys(filled(())) == [10, 20, 30])
+test "entries in insertion order" = expect(Map.entries(filled(())) == [(10, "x"), (20, "y"), (30, "z")])
+test "setting an existing key keeps its place" = expect({
+  let table = filled(());
+  Map.set(table, 10, "w");
+  Map.keys(table) == [10, 20, 30] and Map.entries(table) == [(10, "w"), (20, "y"), (30, "z")]
+})
+test "a removed key leaves and a re-added key goes last" = expect({
+  let table = filled(());
+  Map.remove(table, 20);
+  Map.set(table, 20, "v");
+  Map.keys(table) == [10, 30, 20]
+})
+test "keys are a snapshot" = expect({
+  let table = filled(());
+  let before = Map.keys(table);
+  Map.set(table, 40, "q");
+  before == [10, 20, 30] and Map.keys(table) == [10, 20, 30, 40]
+})

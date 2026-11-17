@@ -62,6 +62,17 @@ function dataMapResult(operation, depth = 0) {
       const values = rt.MapValues(table);
       return values.length === 4 && values.join() === '0,10,3,20' && rt.MapValues(rt.MapNew()).length === 0;
     }
+    case 'keys-entries': {
+      // The same order rule as values. The three lists are snapshots, so the set after them changes none.
+      const keys = [0, 1, 2, 3].map((n) => ({ tag: 'Key', n }));
+      keys.forEach((key, n) => rt.MapSet(table, key, n));
+      rt.MapSet(table, keys[1], 10);
+      rt.MapRemove(table, keys[2]);
+      rt.MapSet(table, keys[2], 20);
+      const listedKeys = rt.MapKeys(table), listedEntries = rt.MapEntries(table), listedValues = rt.MapValues(table);
+      rt.MapSet(table, { tag: 'Key', n: 4 }, 30);
+      return { keys: listedKeys, entries: listedEntries, values: listedValues, empty: [rt.MapKeys(rt.MapNew()), rt.MapEntries(rt.MapNew())] };
+    }
     default: throw new Error(`unknown dataMap operation ${operation}`);
   }
 }

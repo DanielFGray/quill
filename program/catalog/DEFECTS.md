@@ -57,8 +57,10 @@ The URL check requires HTTPS; the date check deliberately keeps
 
 ## D8: Map iteration
 
-Unresolved. Grouping uses an array of brand groups with linear lookup. A large
-catalog with many brands needs an iterable map. This is independent of decoding.
+Resolved. Grouping folds the products into a `Map<string, BrandGroup>` keyed by brand
+and reads the groups back with `Map.values`, in first-insertion order. The report
+order uses `Array.sort`, which is stable: brands with equal totals keep first-seen
+order, where the old insertion sort put the later brand first.
 
 ## D9: Integer division and string ordering
 

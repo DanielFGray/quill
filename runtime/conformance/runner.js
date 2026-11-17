@@ -283,6 +283,8 @@ function build(ctx, node, arg) {
     case 'literal':
     case 'array':
     case 'arrayFlatMap':
+    case 'arraySort':
+    case 'arrayZip':
     case 'same':
     case 'arg':
     case 'field':
@@ -375,6 +377,10 @@ function readValue(ctx, node, arg) {
     case 'arrayFlatMap':
       return array.flatMap(readValue(ctx, node.of, arg), (value, index) =>
         readValue(ctx, node.with, { value, index }));
+    case 'arraySort':
+      return array.sort(readValue(ctx, node.of, arg), (a, b) => fieldOf(a, node.by) - fieldOf(b, node.by));
+    case 'arrayZip':
+      return array.zip(readValue(ctx, node.left, arg), readValue(ctx, node.right, arg));
     case 'same':
       return readValue(ctx, node.left, arg) === readValue(ctx, node.right, arg);
     case 'arg':
