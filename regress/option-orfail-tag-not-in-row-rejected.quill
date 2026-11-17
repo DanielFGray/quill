@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: option-orfail-tag-not-in-row-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Missing
+-- feature: value-unions
+-- role: must-reject
+-- note: Option.orFail's failure joins the error row, so a tag the signature leaves out is refused.
+import "quill/prelude"
+error Missing { what: string }
+error Other {}
+
+pick : Option<int> -> Effect<{}, Other, int>
+pick = o -> do {
+  n <- Option.orFail(o, Missing { what: "gone" }),
+  ok(n)
+}
+
+main = ok(0)

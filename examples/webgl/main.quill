@@ -7,7 +7,22 @@ vertexSource = "#version 300 es\nlayout(location=0) in vec3 position;\nlayout(lo
 fragmentSource : string
 fragmentSource = "#version 300 es\nprecision highp float;\nin vec3 color;\nout vec4 fragmentColor;\nvoid main() { fragmentColor = vec4(color, 1.0); }"
 
-createContext : Canvas -> Effect<{}, never, Option<GL>>
+error NoCanvas { id: string }
+error NoContext { reason: string }
+error ShaderCreateFailed { stage: string }
+error ShaderCompileFailed { stage: string }
+error ProgramCreateFailed { reason: string }
+error ProgramLinkFailed { reason: string }
+error MissingUniform { name: string }
+error BufferCreateFailed { resource: string }
+
+-- failUnless is one flat step for a bool check: ok when passed, the failure otherwise.
+failUnless = (passed, failure) -> match passed {
+  true -> ok(()),
+  false -> err(failure)
+}
+
+createContext : Canvas -> Effect<{}, NoContext, GL>
 -- Workaround F5: comparisons provide bool values in record expressions.
 createContext = node -> do {
   contextOption <- sync(() -> getContext(node, "webgl2", {
@@ -18,115 +33,74 @@ createContext = node -> do {
     powerPreference: "high-performance",
     preserveDrawingBuffer: 0 == 1
   })),
-  match contextOption {
-    None -> ok(None),
-    Some { value: gl } -> ok(match getParameter(gl, stencilBits(gl)) >= 8 {
-      true -> Some { value: gl },
-      false -> None
-    })
-  }
+  gl <- Option.orFail(contextOption, NoContext { reason: "webgl2 is unavailable" }),
+  failUnless(getParameter(gl, stencilBits(gl)) >= 8, NoContext { reason: "fewer than 8 stencil bits" }),
+  ok(gl)
 }
 
-compileShader : (GL, int, string) -> Effect<{}, never, Option<ShaderHandle>>
-compileShader = (gl, kind, source) -> do {
+compileShader : (GL, int, string, string) -> Effect<{}, (ShaderCreateFailed | ShaderCompileFailed), ShaderHandle>
+compileShader = (gl, kind, stage, source) -> do {
   shaderOption <- sync(() -> createShader(gl, kind)),
-  match shaderOption {
-    None -> ok(None),
-    Some { value: shader } -> do {
-      sync(() -> shaderSource(gl, shader, source)),
-      sync(() -> compileShaderRaw(gl, shader)),
-      ok(match getShaderParameter(gl, shader, compileStatus(gl)) {
-        true -> Some { value: shader },
-        false -> None
-      })
-    }
-  }
+  shader <- Option.orFail(shaderOption, ShaderCreateFailed { stage: stage }),
+  sync(() -> shaderSource(gl, shader, source)),
+  sync(() -> compileShaderRaw(gl, shader)),
+  failUnless(getShaderParameter(gl, shader, compileStatus(gl)), ShaderCompileFailed { stage: stage }),
+  ok(shader)
 }
 
 type Shader = { program: ProgramHandle, angle: UniformHandle }
 
--- Friction F6: nested Option matches handle nullable WebGL resources; see FRICTION.md.
-createShaderProgram : (GL, string, string) -> Effect<{}, never, Option<Shader>>
+createShaderProgram : (GL, string, string) -> Effect<{}, (ShaderCreateFailed | ShaderCompileFailed | ProgramCreateFailed | ProgramLinkFailed | MissingUniform), Shader>
 createShaderProgram = (gl, vertexSource, fragmentSource) -> do {
-  vertexOption <- compileShader(gl, vertexShaderType(gl), vertexSource),
-  match vertexOption {
-    None -> ok(None),
-    Some { value: vertex } -> do {
-      fragmentOption <- compileShader(gl, fragmentShaderType(gl), fragmentSource),
-      match fragmentOption {
-        None -> ok(None),
-        Some { value: fragment } -> do {
-          programOption <- sync(() -> createProgram(gl)),
-          match programOption {
-            None -> ok(None),
-            Some { value: program } -> do {
-              sync(() -> attachShader(gl, program, vertex)),
-              sync(() -> attachShader(gl, program, fragment)),
-              sync(() -> linkProgram(gl, program)),
-              sync(() -> deleteShader(gl, vertex)),
-              sync(() -> deleteShader(gl, fragment)),
-              match getProgramParameter(gl, program, linkStatus(gl)) {
-                false -> ok(None),
-                true -> match getUniformLocation(gl, program, "angle") {
-                  None -> ok(None),
-                  Some { value: angle } -> ok(Some { value: Shader { program: program, angle: angle } })
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
+  vertex <- compileShader(gl, vertexShaderType(gl), "vertex", vertexSource),
+  fragment <- compileShader(gl, fragmentShaderType(gl), "fragment", fragmentSource),
+  programOption <- sync(() -> createProgram(gl)),
+  program <- Option.orFail(programOption, ProgramCreateFailed { reason: "createProgram returned null" }),
+  sync(() -> attachShader(gl, program, vertex)),
+  sync(() -> attachShader(gl, program, fragment)),
+  sync(() -> linkProgram(gl, program)),
+  sync(() -> deleteShader(gl, vertex)),
+  sync(() -> deleteShader(gl, fragment)),
+  failUnless(getProgramParameter(gl, program, linkStatus(gl)), ProgramLinkFailed { reason: "linkProgram reported failure" }),
+  angle <- Option.orFail(getUniformLocation(gl, program, "angle"), MissingUniform { name: "angle" }),
+  ok(Shader { program: program, angle: angle })
 }
 
 type Mesh = { vao: VertexArrayHandle, vbo: BufferHandle, ibo: BufferHandle, vertices: Float32Buffer, indices: Uint32Buffer, indexCount: int }
 
-createMesh : GL -> Effect<{}, never, Option<Mesh>>
+createMesh : GL -> Effect<{}, BufferCreateFailed, Mesh>
 createMesh = gl -> do {
   vaoOption <- sync(() -> createVertexArray(gl)),
-  match vaoOption {
-    None -> ok(None),
-    Some { value: vao } -> do {
-      vertexBufferOption <- sync(() -> createBuffer(gl)),
-      match vertexBufferOption {
-        None -> ok(None),
-        Some { value: vertexBuffer } -> do {
-          indexBufferOption <- sync(() -> createBuffer(gl)),
-          match indexBufferOption {
-            None -> ok(None),
-            Some { value: indexBufferHandle } -> do {
-              -- Workaround F4: the nullable unbind argument cannot cross as Option, so this single-use VAO remains bound.
-              sync(() -> bindVertexArray(gl, vao)),
-              sync(() -> bindBuffer(gl, arrayBuffer(gl), vertexBuffer)),
-              vertices <- ok(makeVertices(())),
-              indices <- ok(makeIndices(())),
-              sync(() -> bufferDataFloat(gl, arrayBuffer(gl), vertices, staticDraw(gl))),
-              sync(() -> enableVertexAttribArray(gl, 0)),
-              -- Workaround F5: bool literals are pattern-only, so this comparison supplies false.
-              sync(() -> vertexAttribPointer(gl, 0, 3, floatType(gl), 0 == 1, 44, 0)),
-              sync(() -> enableVertexAttribArray(gl, 1)),
-              sync(() -> vertexAttribPointer(gl, 1, 3, floatType(gl), 0 == 1, 44, 12)),
-              sync(() -> enableVertexAttribArray(gl, 2)),
-              sync(() -> vertexAttribPointer(gl, 2, 2, floatType(gl), 0 == 1, 44, 24)),
-              sync(() -> enableVertexAttribArray(gl, 3)),
-              sync(() -> vertexAttribPointer(gl, 3, 3, floatType(gl), 0 == 1, 44, 32)),
-              sync(() -> bindBuffer(gl, elementArrayBuffer(gl), indexBufferHandle)),
-              sync(() -> bufferDataIndex(gl, elementArrayBuffer(gl), indices, staticDraw(gl))),
-              ok(Some { value: Mesh {
-                vao: vao,
-                vbo: vertexBuffer,
-                ibo: indexBufferHandle,
-                vertices: vertices,
-                indices: indices,
-                indexCount: indexBufferLength(indices)
-              } })
-            }
-          }
-        }
-      }
-    }
-  }
+  vao <- Option.orFail(vaoOption, BufferCreateFailed { resource: "vertex array" }),
+  vertexBufferOption <- sync(() -> createBuffer(gl)),
+  vertexBuffer <- Option.orFail(vertexBufferOption, BufferCreateFailed { resource: "vertex buffer" }),
+  indexBufferOption <- sync(() -> createBuffer(gl)),
+  indexBufferHandle <- Option.orFail(indexBufferOption, BufferCreateFailed { resource: "index buffer" }),
+  -- Workaround F4: the nullable unbind argument cannot cross as Option, so this single-use VAO remains bound.
+  sync(() -> bindVertexArray(gl, vao)),
+  sync(() -> bindBuffer(gl, arrayBuffer(gl), vertexBuffer)),
+  vertices <- ok(makeVertices(())),
+  indices <- ok(makeIndices(())),
+  sync(() -> bufferDataFloat(gl, arrayBuffer(gl), vertices, staticDraw(gl))),
+  sync(() -> enableVertexAttribArray(gl, 0)),
+  -- Workaround F5: bool literals are pattern-only, so this comparison supplies false.
+  sync(() -> vertexAttribPointer(gl, 0, 3, floatType(gl), 0 == 1, 44, 0)),
+  sync(() -> enableVertexAttribArray(gl, 1)),
+  sync(() -> vertexAttribPointer(gl, 1, 3, floatType(gl), 0 == 1, 44, 12)),
+  sync(() -> enableVertexAttribArray(gl, 2)),
+  sync(() -> vertexAttribPointer(gl, 2, 2, floatType(gl), 0 == 1, 44, 24)),
+  sync(() -> enableVertexAttribArray(gl, 3)),
+  sync(() -> vertexAttribPointer(gl, 3, 3, floatType(gl), 0 == 1, 44, 32)),
+  sync(() -> bindBuffer(gl, elementArrayBuffer(gl), indexBufferHandle)),
+  sync(() -> bufferDataIndex(gl, elementArrayBuffer(gl), indices, staticDraw(gl))),
+  ok(Mesh {
+    vao: vao,
+    vbo: vertexBuffer,
+    ibo: indexBufferHandle,
+    vertices: vertices,
+    indices: indices,
+    indexCount: indexBufferLength(indices)
+  })
 }
 
 drawMesh : (GL, Shader, Mesh, float) -> Effect<{}, never, unit>
@@ -160,29 +134,18 @@ renderFrame = (gl, shader, mesh) -> do {
   renderFrame(gl, shader, mesh)
 }
 
-main = do {
-  match canvas("canvas") {
-    None -> ok(()),
-    Some { value: node } -> do {
-      contextOption <- createContext(node),
-      match contextOption {
-        None -> ok(()),
-        Some { value: gl } -> do {
-          shaderOption <- createShaderProgram(gl, vertexSource, fragmentSource),
-          match shaderOption {
-            None -> ok(()),
-            Some { value: shader } -> do {
-              meshOption <- createMesh(gl),
-              match meshOption {
-                None -> ok(()),
-                Some { value: createdMesh } -> do {
-                  renderFrame(gl, shader, createdMesh)
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
+-- The boundary: a missing canvas, context or resource ends setup and draws nothing,
+-- as the program has always done. The error's tag says which step failed.
+start : Effect<{}, (NoCanvas | NoContext | ShaderCreateFailed | ShaderCompileFailed | ProgramCreateFailed | ProgramLinkFailed | MissingUniform | BufferCreateFailed), unit>
+start = do {
+  canvasOption <- ok(canvas("canvas")),
+  node <- Option.orFail(canvasOption, NoCanvas { id: "canvas" }),
+  gl <- createContext(node),
+  shader <- createShaderProgram(gl, vertexSource, fragmentSource),
+  mesh <- createMesh(gl),
+  renderFrame(gl, shader, mesh)
+}
+
+main = match start {
+  _ -> ok(())
 }

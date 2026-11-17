@@ -2642,7 +2642,11 @@ func (c *Checker) installPreludeOption() {
 	optionCon := types.Con{Module: PreludeOptionDeclID.Module, Name: PreludeOptionDeclID.Name, Params: []types.Param{{Name: "a"}}}
 	optionA := types.Apply{Con: optionCon, Args: []types.Type{absent}}
 	optionB := types.Apply{Con: optionCon, Args: []types.Type{present}}
+	// orFail turns a None into the failure it is given. The failure is a value union
+	// over a fresh row, so its case is the error's own tag (design.md#value-unions).
+	failures, _ := c.u.Union(c.freshRow())
 	c.env["Option"] = types.Record(types.Row(
+		types.Entry{Label: "orFail", Type: types.Function([]types.Type{optionA, failures}, types.EffectOf(types.Record(c.freshRow()), failures.Row(), absent))},
 		types.Entry{Label: "getOrElse", Type: types.Function([]types.Type{optionA, absent}, absent)},
 		types.Entry{Label: "map", Type: types.Function([]types.Type{optionA, types.Function([]types.Type{absent}, present)}, optionB)},
 		types.Entry{Label: "andThen", Type: types.Function([]types.Type{optionA, types.Function([]types.Type{absent}, optionB)}, optionB)},

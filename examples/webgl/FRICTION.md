@@ -26,12 +26,12 @@ drawing, plus a recurring requestAnimationFrame render loop.
 - **Closest:** `main.quill` uses `0 == 1` for false and `0 == 0` for true because `true` and `false` are accepted as patterns but not as expression atoms. The context options are a Quill record literal, and the stencil-bit minimum is checked in Quill with `getParameter` and `STENCIL_BITS`.
 - **Cost:** boolean values take comparisons whose purpose is not obvious at the call site.
 
-## F6 — Nested handling of nullable WebGL resources
+## F6 — Nested handling of nullable WebGL resources (resolved)
 
-- **Tag:** expressible but longer
+- **Tag:** resolved by `Option.orFail`
 - **Source:** WebGL creators such as `createShader`, `createProgram`, `createVertexArray`, and `createBuffer` return nullable handles. The TypeScript source uses non-null assertions (`!`) for these handles; `createContext` checks its nullable context and throws if WebGL2 is unavailable.
-- **Closest:** the Quill declarations expose creator results as `Effect<{}, never, Option<Handle>>`. `createShaderProgram`, `createMesh`, `createContext`, and `main` then match `Some` and `None` at each level.
-- **Cost:** setup becomes nested matches with a `None` branch at each level instead of the TypeScript's direct handle flow and early failures. The Quill demo returns `None`/ends setup without the source's diagnostic exceptions, so the pixel check is the visible failure signal.
+- **Closest:** the Quill declarations expose creator results as `Effect<{}, never, Option<Handle>>`. `Option.orFail(option, failure)` turns a `None` into a typed error, so `shader <- Option.orFail(made, ShaderCreateFailed { stage: stage })` is one flat step. A bool check (compile status, link status, stencil bits) uses the local helper `failUnless(passed, failure)`.
+- **Resolution:** `createShaderProgram` went from nine levels of nesting to a flat `do` block, and no `None -> ok(None)` arm is left. Each function's error row names what can fail (`ShaderCreateFailed`, `ShaderCompileFailed`, `ProgramLinkFailed`, `MissingUniform` and so on), and `main` matches on the whole row once. A missing resource still ends setup and draws nothing, as before. `failUnless` stays local until a second program needs it.
 
 ## Wins
 

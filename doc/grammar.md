@@ -1237,7 +1237,7 @@ first = xs -> Array.get(xs, 0)
 ```
 
 Without the import, the checker reports `S11: type Option is undeclared`. The import
-also brings the `Option` functions (`getOrElse`, `map`, `andThen`, `isSome`, `isNone`),
+also brings the `Option` functions (`getOrElse`, `orFail`, `map`, `andThen`, `isSome`, `isNone`),
 the `Result` type with its Functor and Monad instances, and the members whose type
 names `Option`: `Array.get`, `Array.head`, `String.head`, `Int.parse`, `Int.fromFloat`
 and `Float.parse`.
@@ -1248,6 +1248,7 @@ and `Float.parse`.
 | `ok` | `a -> Effect<{}, never, a>` | lifts a value |
 | `err` | no first-class type | a direct call infers the typed failure from its argument |
 | `expect` | no first-class type | `expect(c)` with `c: bool` has type `Effect<{}, ExpectFailed, unit>`; see S25 |
+| `Option.orFail` | `(Option<a>, Union(ρ)) -> Effect<{}, ρ, a>` | Some gives `ok(value)`, None gives `err(failure)`; the failure is a value union, so its tag joins the error row |
 | `+` `-` `*` | `(int, int) -> int` and `(float, float) -> float` | |
 | `/` `%` | `(int, int) -> int` and `(float, float) -> float` | int demands `b != 0` (design.md#int-division) |
 | `++` | `(string, string) -> string` | |

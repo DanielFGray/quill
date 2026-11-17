@@ -2,9 +2,11 @@
 // compiler conventions, not part of the runtime's semantic surface.
 
 export { gen } from './effect.js';
+import { Succeed, Fail } from './effect.js';
 
 const option = {
   getOrElse: (opt, fallback) => opt._tag === "Some" ? opt.value : fallback,
+  orFail: (opt, failure) => opt._tag === "Some" ? Succeed(opt.value) : Fail(failure),
   isSome: (opt) => opt._tag === "Some",
   isNone: (opt) => opt._tag === "None",
   map: (opt, f) => opt._tag === "Some" ? { _tag: "Some", value: f(opt.value) } : { _tag: "None" },
