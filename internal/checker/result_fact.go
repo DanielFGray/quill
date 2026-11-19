@@ -617,7 +617,7 @@ func (c *Checker) intervalForType(t types.Type) (decider.Interval, bool) {
 	if !ok {
 		return decider.Interval{}, false
 	}
-	info, ok := c.refinements[r.Name]
+	info, ok := c.refinementNamed(r.Name)
 	if !ok {
 		return decider.Interval{}, false
 	}

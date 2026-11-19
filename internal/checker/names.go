@@ -2,6 +2,7 @@ package checker
 
 import (
 	"iter"
+	"maps"
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -42,6 +43,12 @@ func (s *moduleScope) bind(name string, id DeclarationID) {
 	s.bare[name] = id
 }
 
+// names yields each name the scope binds and the declaration it means, in no
+// fixed order.
+func (s *moduleScope) names() iter.Seq2[string, DeclarationID] {
+	return maps.All(s.bare)
+}
+
 func (c *Checker) declare(name string, span syntax.Span, module string) {
 	if existing, ok := c.scope.lookup(name); ok && !c.shadowableCore[existing] {
 		c.report(span, name, "S7: duplicate declaration", nil, nil)
@@ -80,6 +87,10 @@ type object struct {
 	monomorphic bool
 	// constructor is the declaration as a constructor of a declared type, or nil.
 	constructor *constructor
+	// alias is the declaration as a type alias, or nil.
+	alias *aliasInfo
+	// refinement is the declaration as a named refined type, or nil.
+	refinement *refinementInfo
 }
 
 // objectOf is the object of the declaration name means, or nil when the name
@@ -155,3 +166,34 @@ func (c *Checker) declaredConstructors() iter.Seq2[string, constructor] {
 		}
 	}
 }
+
+// aliasNamed is the type alias name means, if it means one.
+func (c *Checker) aliasNamed(name string) (aliasInfo, bool) {
+	if o := c.objectOf(name); o != nil && o.alias != nil {
+		return *o.alias, true
+	}
+	return aliasInfo{}, false
+}
+
+// refinementNamed is the named refined type name means, if it means one.
+func (c *Checker) refinementNamed(name string) (refinementInfo, bool) {
+	if o := c.objectOf(name); o != nil && o.refinement != nil {
+		return *o.refinement, true
+	}
+	return refinementInfo{}, false
+}
+
+// objectsWith yields each declaration whose object holds the fact field picks,
+// with that fact, in no fixed order.
+func objectsWith[T any](c *Checker, field func(*object) *T) iter.Seq2[DeclarationID, *T] {
+	return func(yield func(DeclarationID, *T) bool) {
+		for id, o := range c.objects {
+			if fact := field(o); fact != nil && !yield(id, fact) {
+				return
+			}
+		}
+	}
+}
+
+func aliasOf(o *object) *aliasInfo           { return o.alias }
+func refinementOf(o *object) *refinementInfo { return o.refinement }

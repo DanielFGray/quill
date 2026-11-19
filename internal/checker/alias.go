@@ -25,7 +25,7 @@ func (c *Checker) expandAliases(t types.Type) types.Type {
 
 // collectAlias records an alias before checking uses, including uses that appear earlier.
 func (c *Checker) collectAlias(d *syntax.AliasDecl) {
-	c.aliases[d.Name] = aliasInfo{
+	c.define(d.Name).alias = &aliasInfo{
 		identity: c.scope.id(d.Name),
 		params:   d.Params,
 		target:   c.aliasTarget(d),
@@ -41,26 +41,25 @@ func (c *Checker) checkAliasCycles() {
 		onStack
 		settled
 	)
-	state := map[string]int{}
-	var visit func(string)
-	visit = func(name string) {
-		state[name] = onStack
-		for _, used := range c.aliasUses(c.aliases[name].target) {
-			switch state[used] {
+	state := map[*aliasInfo]int{}
+	var visit func(*aliasInfo)
+	visit = func(alias *aliasInfo) {
+		state[alias] = onStack
+		for _, used := range c.aliasUses(alias.target) {
+			info := c.objectOf(used).alias
+			switch state[info] {
 			case unvisited:
-				visit(used)
+				visit(info)
 			case onStack:
-				info := c.aliases[used]
 				info.cyclic = true
-				c.aliases[used] = info
 				c.report(info.span, used, "S24: alias "+used+" is recursive", nil, nil)
 			}
 		}
-		state[name] = settled
+		state[alias] = settled
 	}
-	for name := range c.aliases {
-		if state[name] == unvisited {
-			visit(name)
+	for _, alias := range objectsWith(c, aliasOf) {
+		if state[alias] == unvisited {
+			visit(alias)
 		}
 	}
 }
@@ -168,7 +167,7 @@ func (c *Checker) aliasUses(target types.Type) []string {
 	var walk func(types.Type)
 	walk = func(t types.Type) {
 		if x, ok := t.(types.Apply); ok && x.Con.Module == "" {
-			if _, isAlias := c.aliases[x.Con.Name]; isAlias && !seen[x.Con.Name] {
+			if _, isAlias := c.aliasNamed(x.Con.Name); isAlias && !seen[x.Con.Name] {
 				seen[x.Con.Name] = true
 				used = append(used, x.Con.Name)
 			}
@@ -203,10 +202,10 @@ func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
 		x.Con = c.resolveConstructor(x.Con)
 		return c.rebuild(x, func(child types.Type) types.Type { return c.expand(child, expanding) })
 	}
-	if ref, isRefined := c.refinements[x.Con.Name]; isRefined {
+	if ref, isRefined := c.refinementNamed(x.Con.Name); isRefined {
 		return types.Refine(c.expand(ref.base, expanding), syntax.DeclaredName(x.Con.Name), ref.module)
 	}
-	info, isAlias := c.aliases[x.Con.Name]
+	info, isAlias := c.aliasNamed(x.Con.Name)
 	if !isAlias || len(x.Args) != len(info.params) {
 		typ := c.rebuild(t, func(child types.Type) types.Type { return c.expand(child, expanding) })
 		if applied, ok := typ.(types.Apply); ok {

@@ -306,7 +306,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				}
 				if ex.refinement != nil {
 					c.bindImportedDeclaration(local, ex.identity, n.Span)
-					c.refinements[local] = *ex.refinement
+					c.define(local).refinement = new(*ex.refinement)
 					c.typeParams[c.scope.id(local)] = ex.typeParams
 					typ, _, _ := c.localizeImportedExport(ex)
 					c.define(local).typ = typ
@@ -326,7 +326,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				if ex.alias != nil {
 					c.bindImportedDeclaration(local, ex.identity, n.Span)
 					c.typeParams[c.scope.id(local)] = ex.alias.params
-					c.aliases[local] = *ex.alias
+					c.define(local).alias = new(*ex.alias)
 					continue
 				}
 				names = append(names, local)
@@ -627,7 +627,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if !ok || !refined.Public {
 			continue
 		}
-		info := c.refinements[refined.Name]
+		info, _ := c.refinementNamed(refined.Name)
 		out[refined.Name] = export{typ: refinedNamespace(info.module, refined.Name, info.base), typeParams: refined.Params, refinement: &info, public: true, owner: c.file}
 	}
 	for name, id := range c.scope.bare {
@@ -650,13 +650,13 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		info := fact
 		out[name] = export{fact: &info, public: true, owner: c.file}
 	}
-	for name, alias := range c.aliases {
-		if !public[name] {
+	for id, alias := range objectsWith(c, aliasOf) {
+		if !public[id.Name] || c.scope.id(id.Name) != id {
 			continue
 		}
-		info := alias
+		info := *alias
 		info.target = c.expandAliases(alias.target)
-		out[name] = export{typeParams: alias.params, alias: &info, public: true, owner: c.file}
+		out[id.Name] = export{typeParams: alias.params, alias: &info, public: true, owner: c.file}
 	}
 	for name, declaration := range out {
 		declaration.identity = c.scope.id(name)
@@ -853,7 +853,7 @@ func (c *Checker) namespaceClashes(file *syntax.File) []Diagnostic {
 			clash = kind + " in this file"
 		} else if id, ok := c.scope.lookup(name); ok {
 			_, protocol := c.protocols[id]
-			_, refined := c.refinements[name]
+			_, refined := c.refinementNamed(name)
 			t, bound := c.valueType(name)
 			_, record := c.u.Resolve(t).(types.RecordType)
 			fields := bound && record

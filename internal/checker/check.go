@@ -435,7 +435,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			continue
 		}
 		c.checkRefinedDecl(refined)
-		info := c.refinements[refined.Name]
+		info, _ := c.refinementNamed(refined.Name)
 		if info.checked != nil {
 			c.resolveTypes(info.checked, c.u.Resolver())
 		}

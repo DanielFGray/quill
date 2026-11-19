@@ -114,7 +114,7 @@ func (c *Checker) refinementFacts(value syntax.Expr, t types.Type, depth int) []
 	switch refined := c.u.Head(t).(type) {
 	case types.Slotted:
 		if nominal, _, ok := types.NamedOuter(refined); ok {
-			if info, ok := c.refinements[nominal.Name]; ok {
+			if info, ok := c.refinementNamed(nominal.Name); ok {
 				facts = append(facts, fact{atom: substituteName(info.predicate, info.binder, value)})
 			}
 			break

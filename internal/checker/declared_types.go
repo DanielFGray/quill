@@ -189,9 +189,8 @@ func (c *Checker) checkPredicate(base types.Type, binder string, predicate synta
 // checkRefinedDecl checks a named refined type's predicate and keeps the checked
 // form so the emitter can write the type's check function.
 func (c *Checker) checkRefinedDecl(d *syntax.RefinedDecl) {
-	info := c.refinements[d.Name]
+	info := c.objectOf(d.Name).refinement
 	info.checked = c.checkPredicate(info.base, info.binder, info.predicate, d.Span)
-	c.refinements[d.Name] = info
 }
 
 func (c *Checker) instantiateConstructor(con constructor) (types.Type, map[string]types.Type) {

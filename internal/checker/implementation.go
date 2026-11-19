@@ -315,12 +315,12 @@ func importIdentity(c, dependency *Checker, name, local string) {
 	if params, found := dependency.typeParams[id]; found {
 		c.typeParams[id] = params
 	}
-	if alias, found := dependency.aliases[name]; found {
+	if alias, found := dependency.aliasNamed(name); found {
 		alias.target = dependency.expandAliases(alias.target)
-		c.aliases[local] = alias
+		c.define(local).alias = new(alias)
 	}
-	if refinement, found := dependency.refinements[name]; found {
+	if refinement, found := dependency.refinementNamed(name); found {
 		refinement.base = dependency.expandAliases(refinement.base)
-		c.refinements[local] = refinement
+		c.define(local).refinement = new(refinement)
 	}
 }

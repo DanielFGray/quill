@@ -37,8 +37,8 @@ func (c *Checker) valueNamesInScope(local map[string]localBinding) []string {
 	for name := range local {
 		names.add(name)
 	}
-	for name, id := range c.scope.bare {
-		if _, isValue := c.valueType(name); !isValue {
+	for name, id := range c.scope.names() {
+		if o := c.objects[id]; o == nil || o.typ == nil {
 			continue
 		}
 		switch id {
@@ -63,11 +63,10 @@ func (c *Checker) typeNamesInScope() []string {
 	for id := range c.adtNames {
 		names.add(id.Name)
 	}
-	for name := range c.aliases {
-		names.add(name)
-	}
-	for name := range c.refinements {
-		names.add(name)
+	for name, id := range c.scope.names() {
+		if o := c.objects[id]; o != nil && (o.alias != nil || o.refinement != nil) {
+			names.add(name)
+		}
 	}
 	return names.list
 }

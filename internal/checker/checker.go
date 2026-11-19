@@ -72,12 +72,10 @@ type Checker struct {
 	signaturePredicates map[string][]types.Predicate
 	publicSigs          map[string]bool
 	importedMarked      map[string]bool // imported bindings whose interface carries the stacksafe mark
-	aliases             map[string]aliasInfo
 	predicateAliases    map[string]predicateAliasInfo
 	valueExpanding      map[FactKey]bool // predicates whose body is being checked as a value
 	facts               map[string]factInfo
 	allFacts            map[FactKey]factInfo
-	refinements         map[string]refinementInfo
 	declaredRefinements map[FactKey]refinementInfo // every refined type this module's types can name, imported ones included, by declaring module and name
 	writtenAliases      map[string][]string
 	unionMembers        map[DeclarationID][]string        // exported to another module; exhaustiveness reads constructors
@@ -219,7 +217,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUn
 	c := &Checker{
 		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), scope: newModuleScope(), objects: map[DeclarationID]*object{}, open: map[string]bool{},
 		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
-		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, valueExpanding: map[FactKey]bool{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
+		publicSigs: map[string]bool{}, predicateAliases: map[string]predicateAliasInfo{}, valueExpanding: map[FactKey]bool{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[decider.Key]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},

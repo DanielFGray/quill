@@ -73,7 +73,7 @@ func (c *Checker) sourceSlice(span syntax.Span) string {
 func (c *Checker) registerRefinement(name string, info refinementInfo) {
 	info.module = c.file
 	info.text = c.sourceSlice(info.predicate.Info().Span)
-	c.refinements[name] = info
+	c.define(name).refinement = new(info)
 	c.declaredRefinements[FactKey{c.file, name}] = info
 }
 
