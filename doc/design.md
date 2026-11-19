@@ -3967,13 +3967,13 @@ names its module.
    main pass, so a use above its import reads the same.
 2. **Checking.** A namespace import binds one namespace in the [module
    scope](#checker-scope): `Ns.name` means the public declaration `name` of the
-   namespace's module, and the checker writes nothing per member. So `Time.Zone` and a
-   braced `Zone` are one identity and one object. A constructor's tag, a match's
-   exhaustiveness and the label of an error row (`Effect<{}, Geo.TooBig, int>`) use the
-   name the identity was declared with, so a qualified constructor matches in the
-   declaring module and a qualified error meets its bare spelling. A protocol may be
-   qualified in a constraint and an `implement` head (`implement Geo.Sized<Box>`,
-   P14d), and `Geo.Sized.size` names its method.
+   namespace's module. The scope holds one entry for the namespace, not one per
+   member, so `Time.Zone` and a braced `Zone` are one identity and one object. A
+   constructor's tag, a match's exhaustiveness and the label of an error row
+   (`Effect<{}, Geo.TooBig, int>`) use the name the identity was declared with, so a
+   qualified constructor matches in the declaring module and a qualified error meets
+   its bare spelling. A protocol may be qualified in a constraint and an `implement`
+   head (`implement Geo.Sized<Box>`, P14d), and `Geo.Sized.size` names its method.
 3. **A service label stays bare.** A namespace import binds a module's service under
    its declared label, and the default layer comes with it (user decision 2026-10-29,
    `ts-c1ccb8`). A label is a key of a requirement row, and a row is compared by its
@@ -4318,7 +4318,7 @@ new kind of name cost a write to each of them. Namespace imports (commit f597d9f
 `Ns.name` key into each table and recovered the declared name from the text at 18 sites.
 Measured on 2026-11-19 against go/types, which is about the same size (24.9k lines
 against 23.9k): function sizes match (p50 11, p90 38, p99 108 lines), but `checker.go`
-was 7,214 lines against go/types' largest file of 1,387, and `Checker` had 76 fields and
+was 7,214 lines against go/types' largest file of 1,387, and `Checker` had 77 fields and
 476 methods against 29 and 199.
 
 **Evidence.** Go's type checker keeps one `Scope` of `Object`s per package, keyed by
