@@ -4268,23 +4268,32 @@ values take precedence over core foreign bindings of the same name.
 
 The checker answers "what does this name mean?" in one place. A module's scope maps
 each name to the identity of a declaration (`DeclarationID`, its module and declared
-name). An object, one per identity, holds every fact the checker knows about that
-declaration. The state of the check in progress is a third thing, kept apart from both.
+name). An object, one per identity, holds the facts about that declaration that a
+name from another module can reach. The state of the check in progress is a third
+thing, kept apart from both.
 
 1. **The scope.** It holds the bare names of the module: its own declarations, the
    core, the prelude, and each name a braced or brace-less import brings. It also holds
    each namespace, as the public names of one module, and the names that two brace-less
    imports bring at different identities, which mean nothing (S15). The lookup rule is:
    a bare name is looked up in the bare names; `Ns.name` is looked up in the namespace
-   `Ns`. A [namespace import](#namespace-imports) is that rule and one entry, so the
-   checker writes nothing per member, and `Time.Zone` and a braced `Zone` resolve to one
+   `Ns`. A [namespace import](#namespace-imports) is that rule and one scope entry,
+   not one entry per member, and `Time.Zone` and a braced `Zone` resolve to one
    identity and so to one object. The declared name is the identity's name, so a tag,
-   a row label and exhaustiveness read it from the identity, not from the text.
-2. **The object.** It holds the facts about one declaration: its type and scheme,
-   whether it is monomorphic, its constructor, alias, refinement, fact or predicate
-   alias, its signature and the predicates and aliases the signature names, its foreign
-   member, and whether it is `pub`, `assume`d or stacksafe-marked. An import
-   localizes a declaration into the importer once, however many names reach it. Two
+   a row label and exhaustiveness ask the scope for it (`declaredName`), not the text.
+2. **The object.** It holds the facts about one declaration that an import can
+   bring: its type and scheme, whether it is monomorphic, its constructor, the
+   constructors of a declared type, its alias, refinement, fact or predicate alias,
+   and whether an imported declaration is stacksafe-marked. An import writes each
+   fact on the object of the declaration's identity, so every name of the
+   declaration reads the same fact. Each name an import lists still localizes the
+   declaration's type variables, and the object keeps the last; localizing once per
+   declaration would renumber fresh type variables, which reach diagnostics.
+
+   The facts only the file's own declarations have stay in tables keyed by name:
+   signatures and their predicates, written aliases, `pub` signatures, `assume`d
+   names, foreign members and unfold bodies. A declaration of the file has one name,
+   and a signature can exist with no value, so it can name no declaration. Two more
    tables stay outside the object because they are not keyed by a name in scope: a
    service is keyed by its row label, which stays bare under a namespace, and the
    [module facts](#module-facts-two-kinds) and declared refinements are registries of
@@ -4293,8 +4302,8 @@ declaration. The state of the check in progress is a third thing, kept apart fro
    not yet bound, the placeholders of written unions, where each case of a join came
    from, and the context of the expression being inferred (the facts known at this
    point, the result fact being enforced, the entry form) live only while `check`
-   runs. They are one struct beside the scope and the objects, so a reader sees which
-   fields a finished module still carries.
+   runs. They are one struct, `checkState`, beside the scope and the objects, so a
+   reader sees which fields a finished module still carries.
 4. **Files by concern.** The checker's code is split into one file per concern
    (expressions, calls, declarations, built-ins, names), and a test holds `checker.go`'s
    line count and the `Checker` field count at or below their current values.
