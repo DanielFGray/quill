@@ -30,15 +30,6 @@ func (c *Checker) substituteArguments(t types.Type, names []string, predicates [
 	})
 }
 
-// argumentPredicates is the predicate each argument of a call stands for.
-func (c *Checker) argumentPredicates(arguments []syntax.Expr, local map[string]localBinding) []types.PredicateExpr {
-	predicates := make([]types.PredicateExpr, len(arguments))
-	for i, argument := range arguments {
-		predicates[i] = c.argumentPredicate(argument, local)
-	}
-	return predicates
-}
-
 // argumentPredicate is the predicate an argument stands for once a call
 // substitutes it. A pure term keeps the binding ID of each name it reads. Any
 // other argument, such as an effect, a lambda or a call that is not pure, has no

@@ -5225,11 +5225,34 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		entry := c.entryFormOf(n.Function, local)
 		// Argument k stands for parameter k in every later parameter's type and in
 		// the result (design.md#lemmas). One predicate per argument serves both.
-		predicates := c.argumentPredicates(n.Arguments, local)
+		// An argument's predicate is read only once the argument is inferred:
+		// pureTerm types a call it has not seen as a call outside any body, which
+		// would resolve the argument's local names as globals. An argument still
+		// uninferred when a later parameter needs it is a lambda, which has no
+		// predicate of its own and stands for a fresh name.
 		names := function.ParameterNames()
+		predicates := make([]types.PredicateExpr, len(n.Arguments))
+		predicateOf := func(i int) types.PredicateExpr {
+			if predicates[i] == nil {
+				if args[i] == nil {
+					c.bindingSeq++
+					predicates[i] = types.PredName{Name: c.sourceSlice(n.Arguments[i].Info().Span), ID: c.bindingSeq}
+				} else {
+					predicates[i] = c.argumentPredicate(n.Arguments[i], local)
+				}
+			}
+			return predicates[i]
+		}
 		parameters = slices.Clone(parameters)
-		for i := 1; i < len(parameters); i++ {
-			parameters[i] = c.substituteArguments(parameters[i], names[:min(i, len(names))], predicates[:i])
+		substituteEarlier := func(i int) {
+			if i == 0 || i >= len(parameters) {
+				return
+			}
+			earlier := make([]types.PredicateExpr, i)
+			for k := range earlier {
+				earlier[k] = predicateOf(k)
+			}
+			parameters[i] = c.substituteArguments(parameters[i], names[:min(i, len(names))], earlier)
 		}
 		// Infer non-lambda arguments first. Their types can determine callback
 		// parameter types, which lets field access in a lambda see its record.
@@ -5273,6 +5296,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				continue
 			}
 			inferStart := len(c.diagnostics)
+			substituteEarlier(i)
 			if args[i] == nil {
 				args[i] = c.infer(arg, local, parameters[i])
 			}
@@ -5291,6 +5315,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				}
 			}
 			inferStart := len(c.diagnostics)
+			substituteEarlier(i)
 			expectedArg := parameters[i]
 			c.pendingEntry = entry
 			if i == 2 && c.isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
@@ -5315,6 +5340,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		// Arguments determine protocol outputs before a caller reads fields or
 		// applies another operator to this result.
 		c.improveKnownInstances(c.activePredicates)
+		for i := range predicates {
+			predicateOf(i)
+		}
 		checked := &Call{ExprInfo: info(c.substituteArguments(c.u.Resolve(function.Result()), names, predicates)), Function: fn, Arguments: args}
 		c.recordRecursiveCall(n, checked)
 		return checked
