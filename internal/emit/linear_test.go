@@ -220,6 +220,14 @@ readAndRecur = xs -> match xs {
   [x, ...rest] -> Array.length(rest) + readAndRecur(rest)
 }
 
+-- The lambda is emitted outside the loop, so a rest it reads needs a real array
+-- and the recursion through it would copy at every step.
+inLambda : Array<int> -> int
+inLambda = xs -> match xs {
+  [] -> 0,
+  [x, ...rest] -> Array.fold(Array.map([1], e -> inLambda(rest) + e), x, (a, b) -> a + b)
+}
+
 -- The rest escapes but the branch returns, so it copies once and the rewrite
 -- stands.
 escapeAndReturn : Array<int> -> Array<int>
@@ -235,6 +243,7 @@ escapeAndReturn = xs -> match xs {
 		"wrongSpread":  {"spread is not last in its array literal"},
 		"escape":       {"rest escapes a branch that recurses"},
 		"readAndRecur": {"rest escapes a branch that recurses"},
+		"inLambda":     {"rest is read inside a lambda in an arm that recurses"},
 		"left":         {"rest is passed through mutual recursion", "spread call uses mutual recursion"},
 	}
 	got := map[string][]string{}
@@ -253,5 +262,119 @@ escapeAndReturn = xs -> match xs {
 	// stands for, so that function carries no site.
 	if sites := got["escapeAndReturn"]; len(sites) != 0 {
 		t.Errorf("escapeAndReturn sites = %v, want none", sites)
+	}
+}
+
+// A lambda is emitted outside the worker's loop, so a read of a rest or of the
+// consumed parameter inside one cannot ride the loop's offset. Each function
+// below reads one of them from a lambda; the worker must hand the lambda a real
+// array, or decline the rewrite, and never name a binding the loop dropped.
+const linearLambdaSource = `
+type Pt = Pt { x: int, y: int }
+
+carried : Array<int> -> int
+carried = xs -> match xs {
+  [] -> 0,
+  [i, ...rest] -> Array.fold(Array.flatMap([1], (e, j) -> [e + carried(rest)]), i, (a, b) -> a + b)
+}
+
+carriedInLoop : Array<int> -> int
+carriedInLoop = xs -> match xs {
+  [] -> 0,
+  [1, ...rest] -> carriedInLoop(rest),
+  [i, ...rest] -> Array.fold(Array.map([1], e -> carriedInLoop(rest) + e), i, (a, b) -> a + b)
+}
+
+carriedWhileBuilding : Array<int> -> Array<int>
+carriedWhileBuilding = xs -> match xs {
+  [] -> [],
+  [i, ...rest] -> [i, ...Array.flatMap([1], (e, k) -> carriedWhileBuilding(rest))]
+}
+
+nestedMatchOnRest : Array<int> -> int
+nestedMatchOnRest = xs -> match xs {
+  [] -> 0,
+  [i, ...rest] -> Array.fold(Array.map([1], e -> match rest { [] -> e, [j, ...r] -> e + j }), nestedMatchOnRest(rest), (a, b) -> a + b)
+}
+
+matchedParameter : Array<int> -> int
+matchedParameter = xs -> match xs {
+  [] -> 0,
+  [i, ...rest] -> matchedParameter(rest) + Array.fold(Array.map([1], e -> match xs { [] -> e, [j, ...r] -> e + j }), 0, (a, b) -> a + b)
+}
+
+restOnlyReadInLambda : Array<int> -> int
+restOnlyReadInLambda = xs -> match xs {
+  [] -> 0,
+  [1, ...rest] -> restOnlyReadInLambda(rest),
+  [i, ...rest] -> Array.fold(Array.map([1], e -> Array.length(rest) + e), i, (a, b) -> a + b)
+}
+
+restOnlyReadInLambdaBuilding : Array<int> -> Array<int>
+restOnlyReadInLambdaBuilding = xs -> match xs {
+  [] -> [],
+  [1, ...rest] -> [0, ...restOnlyReadInLambdaBuilding(rest)],
+  [i, ...rest] -> Array.map(rest, e -> e + i)
+}
+
+elementOnlyReadInLambda : Array<int> -> int
+elementOnlyReadInLambda = xs -> match xs {
+  [] -> 0,
+  [i, ...rest] -> Array.fold(Array.map([1], e -> e + i), elementOnlyReadInLambda(rest), (a, b) -> a + b)
+}
+
+nestedElementsInLambda : Array<Array<int>> -> int
+nestedElementsInLambda = xs -> match xs {
+  [] -> 0,
+  [[], ...rest] -> nestedElementsInLambda(rest),
+  [[a, ...inner], ...rest] -> Array.fold(Array.map([1], e -> e + a + Array.length(inner)), nestedElementsInLambda(rest), (p, q) -> p + q)
+}
+
+fieldOnlyReadInLambda : Array<Pt> -> int
+fieldOnlyReadInLambda = xs -> match xs {
+  [] -> 0,
+  [Pt { x, y }, ...rest] -> Array.fold(Array.map([1], e -> e + x + y), fieldOnlyReadInLambda(rest), (p, q) -> p + q)
+}
+`
+
+func TestLambdaReadsOfARestOrTheParameterNeverNameADroppedBinding(t *testing.T) {
+	program := checkSource(t, "linear-lambda.quill", linearLambdaSource)
+	js := Emit(program, absRuntime(t))
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "program.mjs"), []byte(js), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := `import * as p from './program.mjs';
+const pt = (x, y) => ({ x, y });
+process.stdout.write(JSON.stringify([
+  p.carried([1, 2, 3]),
+  p.carriedInLoop([1, 5, 2]),
+  p.carriedWhileBuilding([1, 2]),
+  p.nestedMatchOnRest([1, 2, 3]),
+  p.matchedParameter([1, 2]),
+  p.restOnlyReadInLambda([1, 5, 2]),
+  p.restOnlyReadInLambdaBuilding([1, 2, 3]),
+  p.elementOnlyReadInLambda([1, 2]),
+  p.nestedElementsInLambda([[1, 2], [3]]),
+  p.fieldOnlyReadInLambda([pt(1, 2)]),
+]));`
+	runner := filepath.Join(dir, "run.mjs")
+	if err := os.WriteFile(runner, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s\n%s", err, out, js)
+	}
+	want := `[9,9,[1,2],8,5,7,[0,5],5,7,4]`
+	if got := strings.TrimSpace(string(out)); got != want {
+		t.Fatalf("node result = %s, want %s\n%s", got, want, js)
+	}
+	// A lambda that reads only a binding the pattern itself holds does not
+	// change the loop, so the offset worker stays.
+	for _, name := range []string{"elementOnlyReadInLambda", "fieldOnlyReadInLambda"} {
+		if !strings.Contains(js, "export const "+name+" = (xs) => $linear") {
+			t.Errorf("%s lost its offset worker:\n%s", name, js)
+		}
 	}
 }

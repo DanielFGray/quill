@@ -1279,7 +1279,8 @@ func linearRestSlices(body checker.Expr, rest, target string, offset arrayOffset
 // a value the emitter must produce rather than an offset it can carry: the
 // array argument of a saturated self call and the scrutinee of a nested array
 // match both travel as an offset, and a bare rest standing as a whole branch is
-// the base case a building worker's loop pushes from the offset.
+// the base case a building worker's loop pushes from the offset. A read inside a
+// lambda always escapes, because the lambda has no loop to carry it.
 func escapingUses(body checker.Expr, rest string, loop *tailContext, arrayIndex int) []*checker.Name {
 	nested := map[*checker.Name]bool{}
 	walk(body, func(expr checker.Expr) bool {
@@ -1300,10 +1301,11 @@ func escapingUses(body checker.Expr, rest string, loop *tailContext, arrayIndex 
 		}
 	}
 	baseCase := baseCaseRests(body, rest, loop.output != "")
+	captured := lambdaNames(body)
 	var escaping []*checker.Name
 	walk(body, func(expr checker.Expr) bool {
 		ref, ok := expr.(*checker.Name)
-		if !ok || ref.Text != rest || nested[ref] || carried[ref] || baseCase[ref] {
+		if !ok || ref.Text != rest || (!captured[ref] && (nested[ref] || carried[ref] || baseCase[ref])) {
 			return true
 		}
 		escaping = append(escaping, ref)

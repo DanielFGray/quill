@@ -331,7 +331,13 @@ func restFailureReason(match *checker.Match, functionBody, armBody checker.Expr,
 		return "rest is passed at the wrong self-call argument position"
 	}
 	uses, offsets := restUses(armBody, rest, function, len(params), arrayIndex)
+	captured := false
+	for name := range lambdaNames(armBody) {
+		captured = captured || name.Text == rest
+	}
 	switch {
+	case captured && hasSelfCall(armBody, function, len(params)):
+		return "rest is read inside a lambda in an arm that recurses"
 	case uses == 0:
 		return "rest binding is unused"
 	case escapingBranchRecurses(armBody, rest, function, len(params), arrayIndex, bindings):
@@ -473,8 +479,13 @@ func hasNonTailSelfCall(body checker.Expr, name string, arity int) bool {
 	return total > len(tailSelfCalls(body, name, arity))
 }
 
+// parameterUsedOnlyAsMatchScrutinee reports whether every read of a parameter is
+// the scrutinee of a match the worker emits in its own loop. A read inside a
+// lambda is not: the lambda is emitted outside the loop, so its match would read
+// the whole array from index zero instead of from the worker's offset.
 func parameterUsedOnlyAsMatchScrutinee(body checker.Expr, name string) bool {
 	valid, uses := true, 0
+	captured := lambdaNames(body)
 	scrutinees := map[checker.Expr]bool{}
 	walk(body, func(expr checker.Expr) bool {
 		if candidate, ok := expr.(*checker.Match); ok {
@@ -490,7 +501,7 @@ func parameterUsedOnlyAsMatchScrutinee(body checker.Expr, name string) bool {
 			return true
 		}
 		uses++
-		if !scrutinees[expr] {
+		if !scrutinees[expr] || captured[ref] {
 			valid = false
 		}
 		return valid
@@ -595,6 +606,25 @@ func escapesToMutual(body checker.Expr, rest, function string, bindings map[stri
 	return mutual
 }
 
+// lambdaNames lists the Name nodes that sit inside a lambda body. The emitter
+// writes a lambda with no enclosing loop, so a read there can use neither a
+// loop offset nor a rest's offset: it needs the array itself.
+func lambdaNames(root checker.Expr) map[*checker.Name]bool {
+	out := map[*checker.Name]bool{}
+	walk(root, func(expr checker.Expr) bool {
+		if lambda, ok := expr.(*checker.Lambda); ok {
+			walk(lambda.Body, func(inner checker.Expr) bool {
+				if ref, ok := inner.(*checker.Name); ok {
+					out[ref] = true
+				}
+				return true
+			})
+		}
+		return true
+	})
+	return out
+}
+
 // referencesIn counts a name's occurrences in an expression.
 func referencesIn(body checker.Expr, name string) int {
 	count := 0
@@ -611,6 +641,8 @@ func referencesIn(body checker.Expr, name string) int {
 // carry as an offset: the scrutinee of a nested array match, and the array
 // argument of a saturated self call at the parameter's own position. A use as
 // any other call's argument escapes, because that callee holds its own array.
+// A use inside a lambda always escapes: the lambda is emitted outside the loop,
+// so it has no offset to carry and needs a real array.
 func restUses(body checker.Expr, rest, function string, arity, arrayIndex int) (uses, offsets int) {
 	nested := map[*checker.Name]bool{}
 	walk(body, func(expr checker.Expr) bool {
@@ -622,12 +654,16 @@ func restUses(body checker.Expr, rest, function string, arity, arrayIndex int) (
 		return true
 	})
 	calls := maximalCalls(body)
+	captured := lambdaNames(body)
 	walk(body, func(expr checker.Expr) bool {
 		ref, ok := expr.(*checker.Name)
 		if !ok || ref.Text != rest {
 			return true
 		}
 		uses++
+		if captured[ref] {
+			return true
+		}
 		if nested[ref] {
 			offsets++
 			return true
