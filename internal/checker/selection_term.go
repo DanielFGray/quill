@@ -189,3 +189,42 @@ func (c *Checker) siblingNames(parent DeclarationID) []string {
 	slices.SortFunc(names, func(a, b string) int { return c.constructors[a].ordinal - c.constructors[b].ordinal })
 	return names
 }
+
+// selectionTermFacts lists the refinements that every selection in goal holds, read from the
+// type of the selection's base now: a refined field's predicate is a fact about `base.field`
+// whatever bound the base (a parameter, a let, a match arm, a do binding, a lambda) and
+// however late its type was solved (design.md#refinement-decider).
+func (c *Checker) selectionTermFacts(goal syntax.Expr) []fact {
+	var facts []fact
+	var walk func(x syntax.Expr)
+	walk = func(x syntax.Expr) {
+		switch n := x.(type) {
+		case *syntax.Unary:
+			walk(n.Operand)
+		case *syntax.Binary:
+			walk(n.Left)
+			walk(n.Right)
+		case *syntax.Call:
+			for _, argument := range n.Arguments {
+				walk(argument)
+			}
+		case *syntax.Select:
+			walk(n.Value)
+			if field := c.selectedFieldType(n); field != nil {
+				facts = append(facts, c.refinementFacts(n, field, selectionDepth)...)
+			}
+		}
+	}
+	walk(goal)
+	return facts
+}
+
+// factsFor lists the facts in hand at this point as atoms, with the refinements of the
+// selections that goal reads.
+func (c *Checker) factsFor(goal syntax.Expr) []syntax.Expr {
+	known := c.knownFactsAt(nil)
+	for _, f := range c.selectionTermFacts(goal) {
+		known = append(known, f.atom)
+	}
+	return known
+}

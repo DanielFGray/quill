@@ -28,3 +28,10 @@
 ../../regress/refine-bound-bool-map-accepted.quill delete ")" -> (P41 Args) #0
 ../../regress/signed-row-variable-helper-accepted.quill delete "}" -> (P18 BracedFields) #0
 ../../regress/signed-row-variable-two-values-accepted.quill delete "}" -> (P18 BracedFields) #0
+../../regress/predicate-call-literal-accepted.quill delete ")" -> (P41 Args) #0
+../../regress/predicate-call-literal-accepted.quill delete ")" -> (P41 Args) #1
+../../regress/predicate-call-literal-accepted.quill delete ")" -> (P41 Args) #2
+../../regress/predicate-call-literal-accepted.quill insert "(" -> (P41 Args) #0
+../../regress/predicate-call-literal-rejected.quill delete ")" -> (P41 Args) #0
+../../regress/predicate-call-literal-rejected.quill delete ")" -> (P41 Args) #1
+../../regress/predicate-call-literal-rejected.quill delete ")" -> (P41 Args) #2

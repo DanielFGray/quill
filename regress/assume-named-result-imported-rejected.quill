@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: assume-named-result-imported-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Int.toString(y) is string, and Day needs String.length(s) == 10. Check it: Day.check(Int.toString(y))
+-- feature: modules
+-- role: must-reject
+-- note: design.md#assume. A named refined type is nominal: a module that imports it enters it only through its check, and assume does not state it there.
+import "quill/prelude"
+import "assume-named-result-lib.quill" { Day }
+assume fmt : (y: int) -> Day
+fmt = y -> Int.toString(y)
+main = ok(())

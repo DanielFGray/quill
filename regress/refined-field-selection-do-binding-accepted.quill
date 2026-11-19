@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refined-field-selection-do-binding-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A refined field's predicate is a fact about its selection when a do step binds the base.
+import "quill/prelude"
+type N = { k: int where p -> p >= 1, n: int }
+usen : (k: int) -> int requires k >= 1
+usen = k -> k
+mke : (k: int) -> Effect<{}, never, N> requires k >= 1
+mke = k -> ok(N { k, n: 0 })
+viaDo : (k: int) -> Effect<{}, never, int> requires k >= 1
+viaDo = k -> do { m <- mke(k), ok(usen(m.k)) }
+main = ok(())

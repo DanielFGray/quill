@@ -96,8 +96,17 @@ func (e *emitter) boundaryGuard(who guardSubject, t types.Type, names guardScope
 	case types.Primitive:
 		return "(" + value + ") => { " + intViolation(who.here, value) + " return " + value + "; }", true
 	case types.Slotted:
-		if _, refinedBase, ok := types.NamedOuter(t); ok {
-			return e.boundaryGuard(who, refinedBase, names)
+		if named, refinedBase, ok := types.NamedOuter(t); ok {
+			guard, guarded := e.boundaryGuard(who, refinedBase, names)
+			test, tested := e.namedViolation(who, named, value)
+			if !tested {
+				return guard, guarded
+			}
+			tester := "(" + value + ") => { " + test + " return " + value + "; }"
+			if guarded {
+				return "(" + value + ") => (" + guard + ")((" + tester + ")(" + value + "))", true
+			}
+			return tester, true
 		}
 		inline, inlineBase, _ := types.WhereOuter(t)
 		return e.inlineGuard(who, inline, inlineBase, value, names)
@@ -148,7 +157,10 @@ func (e *emitter) classify(who guardSubject, t types.Type) need {
 			return needTest
 		}
 	case types.Slotted:
-		if _, refinedBase, ok := types.NamedOuter(t); ok {
+		if named, refinedBase, ok := types.NamedOuter(t); ok {
+			if _, tested := e.namedViolation(who, named, "v"); tested {
+				return max(needTest, e.need(who, refinedBase))
+			}
 			return e.need(who, refinedBase)
 		}
 		_, inlineBase, _ := types.WhereOuter(t)

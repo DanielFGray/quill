@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: refined-field-selection-let-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A refined field's predicate is a fact about its selection when a let binds the base, as when a parameter does.
+import "quill/prelude"
+type N = { k: int where p -> p >= 1, n: int }
+usen : (k: int) -> int requires k >= 1
+usen = k -> k
+mkn : (k: int) -> N requires k >= 1
+mkn = k -> N { k, n: 0 }
+viaLet : (k: int) -> int requires k >= 1
+viaLet = k -> { let m = mkn(k); usen(m.k) }
+viaNested : (k: int) -> int requires k >= 1
+viaNested = k -> { let m = mkn(k); let w = { inner: m }; usen(w.inner.k) }
+main = ok(())

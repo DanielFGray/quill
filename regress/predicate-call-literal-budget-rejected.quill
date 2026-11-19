@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: predicate-call-literal-budget-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- diagnostic: Check it: Slow.check(40)
+-- role: must-reject
+-- note: design.md#closed-evaluation. A call whose evaluation exceeds the step budget is not proved, and the compiler stops at the budget; the diagnostic is the ordinary one that offers Slow.check, and it does not name the call as false.
+
+fib : (n: int) -> int
+let rec fib = n -> if n <= 1 then n else fib(n - 1) + fib(n - 2)
+
+type Slow = int where n -> fib(n) >= 0
+
+tooBig : Slow = 40

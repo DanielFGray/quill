@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: predicate-calls-function-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#predicate-calls. A refinement predicate may call a pure top-level function of its module: the type's check runs it, and a value of the type carries the call as its fact.
+
+isCalendarDay : (s: string) -> bool
+isCalendarDay = s -> String.length(s) == 10
+
+type IsoDate = string where s -> isCalendarDay(s)
+
+next : (day: IsoDate) -> bool
+next = day -> isCalendarDay(day)
+
+same : (a: IsoDate, b: IsoDate) -> bool
+same = (a, b) -> a == b

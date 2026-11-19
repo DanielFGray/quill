@@ -3,6 +3,7 @@ package checker
 import (
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"quill/internal/syntax"
@@ -36,7 +37,11 @@ type assumption struct {
 	// stated, so a refinement a call inside the body demands of its argument still has to
 	// be proved.
 	declared []types.Where
-	found    map[string]bool
+	// declaredNamed holds the named refined types of the declared type that this module
+	// declares. A named refined type is nominal, so only its own module may state it
+	// (design.md#assume); the same type written in an importing module is proved or checked.
+	declaredNamed []types.Named
+	found         map[string]bool
 	// returned holds the expressions whose value the body returns: the body, a returned
 	// lambda's body, and the argument of a returned `ok`. Only a comparison made there may take a
 	// declared refinement as stated; an argument to a call inside the body is a demand and needs a
@@ -62,6 +67,11 @@ func (c *Checker) checkAssumed(name string, span syntax.Span, body syntax.Expr, 
 	types.MapInlines(declared, func(inline types.Where, _ types.Type, _ []string) types.Where {
 		a.declared = append(a.declared, inline)
 		return inline
+	})
+	types.EachNamed(declared, func(named types.Named) {
+		if named.Module == c.file {
+			a.declaredNamed = append(a.declaredNamed, named)
+		}
 	})
 	c.assumption = a
 	defer func() { c.assumption = nil }()
@@ -186,12 +196,50 @@ func (c *Checker) inferAssumeCall(n *syntax.Call, local map[string]localBinding,
 	}
 	base := c.u.Resolve(value.Info().Type)
 	binder, stated := "_", predicate
-	if types.Equal(base, types.Bool) {
+	isBool := types.Equal(base, types.Bool)
+	if isBool {
 		binder, stated = "b", types.PredImplies{Left: types.PredName{Name: "b"}, Right: predicate}
+	} else if term, isTerm := c.pureTerm(n.Arguments[0], local); isTerm {
+		// The refinement a value carries speaks of the value itself, so a part of a larger
+		// value (a record field, an array element) that the value flows into meets it by
+		// its binder, as it meets a refinement written in a type.
+		binder, stated = abstractTerm(predicate, term)
 	}
 	value.Info().Type = types.InlineWhere(base, binder, stated)
+	if c.assumeCalls == nil {
+		c.assumeCalls = map[*syntax.Call]bool{}
+	}
+	c.assumeCalls[n] = true
+	if !isBool {
+		c.knownFacts = append(c.knownFacts, c.proofFact(predicate))
+	}
 	c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: c.currentBindingName, Fact: types.PredicateString(predicate, nil), Span: n.Span, Predicate: predicate})
 	return value
+}
+
+// assumeAsValue rewrites a demand so each `assume(value, P)` in it reads as its value: the
+// term of the call is the term of its first argument, and P is a known fact about that term
+// from the call on (inferAssumeCall adds it).
+func (c *Checker) assumeAsValue(x syntax.Expr) syntax.Expr {
+	switch n := x.(type) {
+	case *syntax.Unary:
+		return &syntax.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: c.assumeAsValue(n.Operand)}
+	case *syntax.Binary:
+		return &syntax.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: c.assumeAsValue(n.Left), Right: c.assumeAsValue(n.Right), Identity: n.Identity}
+	case *syntax.Select:
+		return &syntax.Select{ExprInfo: n.ExprInfo, Value: c.assumeAsValue(n.Value), Field: n.Field, Constructor: n.Constructor}
+	case *syntax.Call:
+		if c.assumeCalls[n] {
+			return c.assumeAsValue(n.Arguments[0])
+		}
+		arguments := make([]syntax.Expr, len(n.Arguments))
+		for i, argument := range n.Arguments {
+			arguments[i] = c.assumeAsValue(argument)
+		}
+		return &syntax.Call{ExprInfo: n.ExprInfo, Function: n.Function, Arguments: arguments}
+	default:
+		return x
+	}
 }
 
 // isAssumeCall reports whether a call is the expression form `assume(value, P)`.
@@ -435,22 +483,113 @@ type statedAt struct {
 	members    []string
 }
 
-// takeAsStated is the assumption's answer to a declared inline refinement that a returned
-// value does not carry: it lists the fact as an obligation of the member the value leads
-// to and takes it as stated. It answers false outside a comparison of a returned value
-// (stated is nil), and for a refinement the declared type does not state, which the body
-// must prove. at is the record labels below the compared value.
-func (c *Checker) takeAsStated(stated *statedAt, at []string, expected types.Where) bool {
-	if stated == nil || !slices.ContainsFunc(stated.assumption.declared, func(w types.Where) bool { return inlineText(w) == inlineText(expected) }) {
+// takeAsStated is the assumption's answer to a declared refinement that a returned value
+// does not carry: it lists the fact as an obligation of the member the value leads to and
+// takes it as stated. The refinement is an inline one the declared type states, or a named
+// refined type that this module declares. It answers false outside a comparison of a returned
+// value (stated is nil), and for a refinement the declared type does not state, which the
+// body must prove. at is the record labels below the compared value.
+func (c *Checker) takeAsStated(stated *statedAt, at []string, expected types.Qualifier) bool {
+	if stated == nil {
 		return false
 	}
 	members, span := obligationMember(stated.compared, at)
-	c.statedResult(stated.assumption.name, append(slices.Clone(stated.members), members...), span, expected.Predicate)
-	return true
+	member := append(slices.Clone(stated.members), members...)
+	switch r := expected.(type) {
+	case types.Where:
+		if !slices.ContainsFunc(stated.assumption.declared, func(w types.Where) bool { return inlineText(w) == inlineText(r) }) {
+			return false
+		}
+		c.statedResult(stated.assumption.name, member, span, r.Predicate)
+		return true
+	case types.Named:
+		if !slices.Contains(stated.assumption.declaredNamed, r) {
+			return false
+		}
+		c.statedNamed(stated.assumption.name, member, span, r)
+		return true
+	}
+	return false
+}
+
+// statedNamed lists the obligation that a value is of the named refined type r, once per
+// member. The fact reads as the type's name, and a checked build tests the declared type.
+func (c *Checker) statedNamed(binding string, at []string, span syntax.Span, r types.Named) {
+	member := strings.Join(at, ".")
+	key := member + " " + r.Name
+	if c.assumption.found[key] {
+		return
+	}
+	c.assumption.found[key] = true
+	c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: binding, Member: member, Fact: r.Name, Span: span, Declaration: true})
 }
 
 // inlineText is the key by which an inline refinement a flow demands is matched against
 // the ones the assumed declaration states: its binder and printed predicate.
 func inlineText(w types.Where) string {
 	return w.Binder + " -> " + types.PredicateString(w.Predicate, nil)
+}
+
+// abstractTerm writes a fresh binder in place of term wherever predicate reads it, so
+// `within(tree, at)` about the value `at` becomes `v -> within(tree, v)`. A predicate that
+// does not read the term keeps the unnamed binder.
+func abstractTerm(predicate, term types.PredicateExpr) (string, types.PredicateExpr) {
+	taken := map[string]bool{}
+	mapPredNames(predicate, func(name types.PredName) types.PredicateExpr {
+		taken[name.Name] = true
+		return name
+	})
+	binder := "v"
+	for i := 1; taken[binder]; i++ {
+		binder = "v" + strconv.Itoa(i)
+	}
+	found := false
+	var replace func(types.PredicateExpr) types.PredicateExpr
+	replace = func(p types.PredicateExpr) types.PredicateExpr {
+		if sameTerm(p, term) {
+			found = true
+			return types.PredName{Name: binder}
+		}
+		switch n := p.(type) {
+		case types.PredUnary:
+			n.Operand = replace(n.Operand)
+			return n
+		case types.PredBinary:
+			n.Left, n.Right = replace(n.Left), replace(n.Right)
+			return n
+		case types.PredImplies:
+			n.Left, n.Right = replace(n.Left), replace(n.Right)
+			return n
+		case types.PredSelect:
+			n.Value = replace(n.Value)
+			return n
+		case types.PredCall:
+			arguments := make([]types.PredicateExpr, len(n.Arguments))
+			for i, argument := range n.Arguments {
+				arguments[i] = replace(argument)
+			}
+			n.Arguments = arguments
+			return n
+		}
+		return p
+	}
+	abstracted := replace(predicate)
+	if !found {
+		return "_", predicate
+	}
+	return binder, abstracted
+}
+
+// sameTerm reports whether two predicate terms are the same name, by binding, or the same
+// field selections of one.
+func sameTerm(a, b types.PredicateExpr) bool {
+	switch x := a.(type) {
+	case types.PredName:
+		y, ok := b.(types.PredName)
+		return ok && x.Name == y.Name && x.ID == y.ID
+	case types.PredSelect:
+		y, ok := b.(types.PredSelect)
+		return ok && x.Field == y.Field && sameTerm(x.Value, y.Value)
+	}
+	return false
 }

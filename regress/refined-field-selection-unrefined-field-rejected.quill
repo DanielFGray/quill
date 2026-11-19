@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: refined-field-selection-unrefined-field-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: usen requires m.n >= 1, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#refinement-decider. A selection of a field with no refinement gets no fact from the base's refined fields.
+import "quill/prelude"
+type N = { k: int where p -> p >= 1, n: int }
+usen : (k: int) -> int requires k >= 1
+usen = k -> k
+mkn : (k: int) -> N requires k >= 1
+mkn = k -> N { k, n: 0 }
+viaLet : (k: int) -> int requires k >= 1
+viaLet = k -> { let m = mkn(k); usen(m.n) }
+main = ok(())

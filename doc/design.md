@@ -1172,8 +1172,11 @@ that the checker knows to hold at a point in the program.
    linear arithmetic (`-n.acc`, `0 - n.acc`) and in the strict-bound step. Two
    selections are one term when their base bindings and field paths are equal
    (`decider.Key`), so `n.a.b` and `n.b` are two terms and a fact about `n.acc` says
-   nothing of `n.other`. A refined field of a parameter's record type holds its
-   refinement, as a refined parameter does. The checker's branch narrowing
+   nothing of `n.other`. A refined field holds its refinement in every selection of it,
+   whatever binds the base (a parameter, a `let`, a match arm, a `do` step, a lambda
+   parameter): when a demand is discharged, the checker reads the type of each selection's
+   base then, so a base whose type is solved late has it too
+   (`selectionTermFacts`). The checker's branch narrowing
    (`narrowBranch`) takes the same key and the same int test, so a refined int name
    is bounded by a branch condition as an `int` name is, and a selection feeds the
    interval bounds a range fold reads. A precondition inferred for an unannotated
@@ -1553,7 +1556,9 @@ that the checker knows to hold at a point in the program.
     omitted fields stand for fresh terms.
 
     Outside a [lemma](#lemmas), the checker never reads a function's body to prove a
-    fact about a call to it.
+    fact about a call to it. The one other use of a body is [closed
+    evaluation](#closed-evaluation): it runs a body on literal arguments and states no
+    equation.
 14. <a id="lemmas"></a>**Lemmas.** A lemma is a top-level function, with one parameter list, whose result is
     `Proof<P>`. Its parameters stand for "every value", so the logic needs no
     quantifier. Its `requires` is the hypothesis, `match` and `if` are its case splits,
@@ -1729,6 +1734,86 @@ bodiless fact is [owned by its module](#module-facts-two-kinds), as in Noonan's 
 2017](https://doi.org/10.1145/3009837.3009856)); Vazou, Tanter and Van Horn ([OOPSLA 2018](https://arxiv.org/abs/1807.02132)); Rondon, Kawaguchi and Jhala, ["Liquid
 Types" (PLDI 2008)](https://doi.org/10.1145/1379022.1375602); [rauchg/gdp-ts](https://github.com/rauchg/gdp-ts) (2026).
 
+<a id="predicate-calls"></a>
+
+### A refinement predicate calls the module's pure functions
+
+Approved 2026-11-19 (ts-8154f6). `type IsoDate = string where s -> isCalendarDay(s)` is a
+type whose predicate calls a function.
+
+1. **Scope.** A predicate sees the pure top-level functions of its module and of what the
+   module imports. The checker types the predicate after every value has its type, and it
+   types the values that a predicate reaches before the other values, so a demand on a value
+   of the type knows each callee's type. A call to an Effect function has the type Effect,
+   and a predicate must be a bool, so it is refused as before.
+2. **Meaning.** The decider reads the call as an opaque term, and congruence applies: equal
+   arguments give equal results. `T.check` runs the predicate, so it runs the function, and
+   a checked build renders it with the module's own binding. Nothing in the emitter changed.
+3. **An importer reads the declaring module's function.** The predicate that an importer
+   holds names each value with its declaring module (`syntax.Name.Module`), because the same
+   spelling can mean another function in the importer. The importer does not type that call
+   (the call stays an opaque term there), and [closed evaluation](#closed-evaluation) runs
+   the declaring module's body.
+4. **A type and a function that names it are a cycle.** If the predicate of `T` reaches a
+   function whose type names `T`, `T` would be defined by a function that already assumes
+   `T`. The checker refuses it and names the path: `refinement cycle: Day -> make -> Day`. A
+   longer path through a second refined type of the module is refused in the same way.
+
+Status: built. `program/tasks/entry.quill` states `IsoDate` this way
+(`program/tasks/DEFECTS.md`, D2). Unvalidated: a predicate that calls a function of another
+module is tested with two small modules (`internal/checker/closed_eval_test.go`), and
+`program/tasks` has one module that declares a predicate function.
+
+<a id="closed-evaluation"></a>
+
+### A call on literals is evaluated at compile time
+
+A call in a demand whose arguments are all literals names one value. The checker runs the
+call, as the checked build would run it, and the decider reads the value:
+`isCalendarDay("2026-10-15")` is `true`, and `isCalendarDay("2026-02-30")` is `false`.
+
+1. **Three outcomes.** A value that is true meets the demand. A value that is false refuses
+   it, and the diagnostic names the call: `"2026-02-30" is string, and IsoDate needs
+   isCalendarDay(s). isCalendarDay("2026-02-30") is false.` A run that cannot continue
+   leaves the demand unproved, with the ordinary message that offers `T.check`. The checker
+   never guesses a value.
+2. **The run ends, and the demand stays unproved, when** the budget runs out (20,000 steps,
+   65,536 allocated string units and array elements, and 200 nested calls), or when it meets
+   anything it does not reproduce exactly: a float, an effect, a protocol method or
+   constraint, a `requires` other than the divisor facts of `/` and `%` (which the run
+   tests where it divides), a kernel it does not list, an int outside ±(2^53 - 1), `-0`, a
+   string that holds a lone surrogate, or an index or count outside a kernel's domain. The
+   longest real call, `isCalendarDay` on a leap day, takes 87 steps.
+3. **The kernels are read from the emitter.** `String.length`, `contains`, `startsWith`,
+   `take`, `drop`, `dropEnd`, `split`, `join`; `Int.max`, `min`, `isNumeral`, `fromNumeral`,
+   `parse`, `toString`; `Array.length`, `at`, `get`, `fold`, `any`, `all`, `filter`; and
+   `Option.getOrElse`, `map`, `andThen`. Each follows the JavaScript in
+   `internal/emit/kernels.go` (strings count UTF-16 code units, `%` takes the dividend's
+   sign, `Int.isNumeral` is `^-?\d+$` and a safe int). This is a second table beside the
+   emitter's, because the type-level interpreter (`spike/typelevel`) interprets types and
+   not expressions, the unfolder of a [lemma](#lemmas) is symbolic and runs only the
+   functions of one module, and `internal/gen/eval.go` runs its own tree and has no
+   `String.split` or `Int.parse`. Evaluation is in `internal/checker/closed_eval.go`.
+4. **A run is not a proof from a body.** The checker runs the body on closed values and
+   states no equation. [Let equations](#let-equations) says that the checker reads no body
+   to prove a fact about a call outside a lemma, and a run is the one other use of a body: a
+   call with a name in its arguments is never run, and it stays an opaque term.
+5. **The fold is every demand's.** `foldClosedCalls` runs on each conjunct before the decider
+   reads it, so a `requires isSmall(3)` demand folds in the same way as a refinement. The
+   [string length fold](#string-length-fold) is this rule's `String.length` kernel, and has
+   no code of its own.
+
+The method is proof by logical evaluation at its simplest case, a closed term (Vazou,
+Polikarpova, Jhala and Peyton Jones, ["Refinement Reflection: Complete Verification with
+SMT", POPL 2018](https://doi.org/10.1145/3158141)); the [unfolder](#lemmas) is the same
+method for a term with names.
+
+Measured on 2026-11-19: `quill check program/tasks/entry.quill` printed 20 diagnostics
+before and 11 after. The nine that went are the unbound `isCalendarDay`, the predicate that
+was not a bool, and seven literals. The 11 left are `Date` and `Zone` (D1, the standard
+library), `within` (D3), and the `assume` of `format` (D2). Unvalidated: the budget numbers
+rest on one function, and no measurement shows a predicate near them.
+
 <a id="module-facts"></a>
 
 ### Opaque types, module-owned facts and assume
@@ -1819,10 +1904,18 @@ one.
      member is written `assume name : Type` inside the block, and the member counts as one
      obligation. A check atom, such as an alias over a service's check, is no fact of the
      module, so `assume` of it is refused. The expression `assume(value, P)` gives the
-     value the fact P (a bool value states P only when true).
+     value the fact P (a bool value states P only when true). The term of the call is
+     the term of `value`, so P is a known fact about `value` from the call on, in its own
+     branch: `usel(assume(at, within(at)))` meets `usel`'s `requires within(at)`, and a
+     record field of type `Path where p -> within(p)` takes `assume(at, within(at))`.
    - **What it accepts.** It accepts only the result facts the checker cannot prove, and
      it reports which: the declared type is checked against the body once, and a result
-     refinement the body does not carry is taken as stated and listed. An `assume` with
+     refinement the body does not carry is taken as stated and listed. A named refined type
+     in the declared result is taken the same way, when the module declares the type: the type
+     is nominal, so its own module may state it (`assume fmt : (y: int) -> Day` in the module
+     that declares `Day`), and every other module enters it only through its check. The
+     obligation reads as the type's name (`assumed: fmt states Day`). An `assume` with
+
      nothing to state is refused as unnecessary. A refinement a call inside the body
      demands of its argument is not taken, so it still needs a proof. A refinement is taken only where the body returns the value (the body, a returned lambda's body, the argument of a returned `ok`), so a call argument never meets it. A layer body proves a member fact where the checker can: the in-memory `insert` builds
      its post with `author: Some { value: viewer.id }`, which proves `canEdit`. Its `select`
@@ -1836,7 +1929,7 @@ one.
      and `isOwner` in the memory layer. It lists five: the in-memory `select` as well, for the reason above.
    - **Checked run.** `quill build -checked` tests each assumed result whose predicate is
      pure ([checked run](#checked-run)). A bodiless fact cannot be tested at run time. That
-     is a stated limit: for it the list is the whole audit. The test reads the declared type of the `assume`d binding or foreign member and wraps its value (a function's result, a record field, an array element, an Effect's value). A fact with a body, written in a declared type, is not tested yet: the checker hands emit no expanded, typed predicate for it, so a checked build refuses the module and names the fact. Two more shapes are refused in a checked build, each by name: the expression form `assume(value, P)` when P holds a conjunct a run could test (the checker drops the call, so emit cannot wrap it), and an `assume`d binding emitted as a shared loop (a linear array worker), where the wrapper has no place to stand. A release build emits both unchanged.
+     is a stated limit: for it the list is the whole audit. The test reads the declared type of the `assume`d binding or foreign member and wraps its value (a function's result, a record field, an array element, an Effect's value). A named refined type that the module declares is tested by the type's own predicate (`Day.holds`) where the declared type holds it in a result. A fact with a body, written in a declared type, is not tested yet: the checker hands emit no expanded, typed predicate for it, so a checked build refuses the module and names the fact. Two more shapes are refused in a checked build, each by name: the expression form `assume(value, P)` when P holds a conjunct a run could test (the checker drops the call, so emit cannot wrap it), and an `assume`d binding emitted as a shared loop (a linear array worker), where the wrapper has no place to stand. A release build emits both unchanged.
 4. <a id="any-implementation-valid"></a>**Any implementation that satisfies a service's
    surface is valid.** A service whose surface states a fact needs no owning module for
    its layers. A bodiless fact is the exception: only its declaring module may state it in a service result ([item 2, Owner](#module-facts-two-kinds)). A fake cannot forge the fact, because its body must produce the refined
@@ -3544,7 +3637,10 @@ one JavaScript expression and nothing else ([speed and size first](#speed-and-si
    on a real program.
 
 <a id="string-length-fold"></a>
-10. **A string literal's length is folded like a numeric literal.** The checker rewrites
+10. **A string literal's length is folded like a numeric literal.** This is the
+    `String.length` kernel of [closed evaluation](#closed-evaluation), which has the one
+    rule for every call on literals (`foldClosedCalls`); a string with a backslash is not
+    closed, because its escapes are not decoded. The checker rewrites
     `String.length("hello")` in a demand to the int `5` before the decider reads it, so a
     literal meets a refinement on `String.length` (`type Body = string where s ->
     String.length(s) >= 1`). The count is UTF-16 code units of the decoded literal,

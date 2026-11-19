@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: refined-field-selection-match-arm-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A refined field's predicate is a fact about its selection when a match arm binds the base.
+import "quill/prelude"
+type N = { k: int where p -> p >= 1, n: int }
+usen : (k: int) -> int requires k >= 1
+usen = k -> k
+viaMatch : (o: Option<N>) -> int
+viaMatch = o -> match o { Some { value: m } -> usen(m.k), None -> 0 }
+main = ok(())

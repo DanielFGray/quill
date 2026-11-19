@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: refined-field-selection-lambda-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#refinement-decider. A refined field's predicate is a fact about its selection when a lambda parameter, solved after the call's arguments, is the base.
+import "quill/prelude"
+type N = { k: int where p -> p >= 1, n: int }
+usen : (k: int) -> int requires k >= 1
+usen = k -> k
+viaLambda : (xs: Array<N>) -> Array<int>
+viaLambda = xs -> Array.map(xs, found -> usen(found.k))
+viaFind : (xs: Array<N>) -> int
+viaFind = xs -> match Array.find(xs, m -> m.n == 0) { Some { value: found } -> usen(found.k), None -> 0 }
+main = ok(())

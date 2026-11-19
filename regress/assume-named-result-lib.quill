@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: assume-named-result-lib
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: modules
+-- role: must-compile
+import "quill/prelude"
+pub type Day = string where s -> String.length(s) == 10

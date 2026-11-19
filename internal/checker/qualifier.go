@@ -138,11 +138,19 @@ func (c *Checker) holds(edge types.QEdge, r types.Qualifier) bool {
 	if edge.Guardable && s.value != nil && c.provedAt(s, r) {
 		return true
 	}
-	inline, isInline := r.(types.Where)
-	if !isInline || slices.ContainsFunc(edge.Lo.Members, func(m types.Qualifier) bool { _, w := m.(types.Where); return w }) {
+	_, stating := r.(types.Named)
+	if slices.ContainsFunc(edge.Lo.Members, func(m types.Qualifier) bool {
+		switch m.(type) {
+		case types.Where:
+			return true
+		case types.Named:
+			return stating
+		}
+		return false
+	}) {
 		return false
 	}
-	return c.takeAsStated(s.stated, edge.At, inline)
+	return c.takeAsStated(s.stated, edge.At, r)
 }
 
 // provedAt asks the decider whether refinement r holds of the site's value, under the

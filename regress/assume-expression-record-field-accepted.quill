@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: assume-expression-record-field-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#assume. A record field of a refined type takes assume(v, P) as v carrying P: the field's predicate over the value is proved from P.
+import "quill/prelude"
+alias Path = Array<int>
+fact within(at)
+alias Rooted = Path where p -> within(p)
+type Box = { at: Rooted }
+b : (at: Path) -> Box
+b = at -> Box { at: assume(at, within(at)) }
+main = ok(())

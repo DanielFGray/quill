@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: assume-named-result-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: modules
+-- role: must-compile
+-- note: design.md#assume. The module that declares a named refined type may state it of an assumed result: the obligation is listed, and a checked build tests the type's predicate.
+import "quill/prelude"
+type Day = string where s -> String.length(s) == 10
+assume fmt : (y: int) -> Day
+fmt = y -> Int.toString(y)
+main = ok(())

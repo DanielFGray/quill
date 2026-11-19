@@ -662,6 +662,9 @@ type Checker struct {
 	assumed     map[string]bool
 	assumption  *assumption
 	obligations []Obligation
+	// assumeCalls holds each `assume(value, P)` expression read so far. A demand reads one as
+	// its value (design.md#assume).
+	assumeCalls map[*syntax.Call]bool
 	// resultFactTail says the current expression is a tail path of the function
 	// whose result fact is being enforced.
 	resultFactTail bool
@@ -1021,7 +1024,7 @@ func (c *Checker) singleConstructorRecord(expected, actual types.Type) (types.Ty
 func (c *Checker) inlineImplied(inline types.Where, inlineBase types.Type, value syntax.Expr) bool {
 	args := map[string]syntax.Expr{}
 	if inline.Binder != "" {
-		args[inline.Binder] = value
+		args[inline.Binder] = c.assumeAsValue(value)
 	}
 	c.bindTaggedNames(inline.Predicate, args)
 	facts := c.knownFactsAt(nil)
@@ -1217,7 +1220,13 @@ func (c *Checker) predicateText(r types.Named) string {
 func (c *Checker) refinementMessage(r types.Named, actual types.Type, value syntax.Expr) string {
 	naming, check := c.valueText(value)
 	predicate := c.predicateText(r)
-	return naming + " is " + types.Print(actual) + ", and " + r.Name + " needs " + predicate + ". Check it: " + r.Name + ".check(" + check + ") returns Option<" + r.Name + ">."
+	refused := ""
+	if info, ok := c.declaredRefinements[FactKey{r.Module, r.Name}]; ok && value != nil {
+		if call := c.refusedCall(substituteName(info.predicate, info.binder, value)); call != "" {
+			refused = " " + call + " is false."
+		}
+	}
+	return naming + " is " + types.Print(actual) + ", and " + r.Name + " needs " + predicate + "." + refused + " Check it: " + r.Name + ".check(" + check + ") returns Option<" + r.Name + ">."
 }
 
 // demandSite is where a `requires` demand applies: the span a diagnostic points at, the
@@ -1322,8 +1331,8 @@ func (c *Checker) expandDemand(site demandSite, precondition *types.Precondition
 // demandHolds reports whether one conjunct of a requires demand is already
 // proven at the call: the facts in hand entail it, or the decider decides it.
 func (c *Checker) demandHolds(conjunct syntax.Expr) bool {
-	conjunct = c.foldStringLengths(conjunct)
-	if c.entails(conjunct, c.knownFactsAt(nil)) {
+	conjunct = c.foldClosedCalls(c.assumeAsValue(conjunct))
+	if c.entails(conjunct, c.factsFor(conjunct)) {
 		return true
 	}
 	return decider.DecidePredicateEnv(conjunct, c.bounds, c.bindings) == decider.True
@@ -1724,6 +1733,11 @@ func (c *Checker) equalsItself(t types.Type) bool {
 
 // calleeType is the declared type of a top-level function named by a call.
 func (c *Checker) calleeType(name *syntax.Name) types.Type {
+	// A name marked with another module is that module's value (qualifiedPredicate); this
+	// module's environment says nothing of it, so its call stays an opaque term.
+	if name.Module != "" && name.Module != c.file {
+		return nil
+	}
 	return c.env[name.Text]
 }
 
@@ -3033,7 +3047,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			c.validateType(d.Target, d.Span)
 		case *syntax.RefinedDecl:
 			c.validateType(d.Base, d.Span)
-			c.checkRefinedDecl(d)
 		case *syntax.ServiceDecl:
 			c.validateType(d.Type, d.Span)
 			if methods, ok := serviceSurface(c.expandAliases(d.Type)); ok {
@@ -3171,18 +3184,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			program.BodilessFacts[key] = true
 		}
 	}
-	for _, d := range file.Declarations {
-		refined, ok := d.(*syntax.RefinedDecl)
-		if !ok {
-			continue
-		}
-		info := c.refinements[refined.Name]
-		if info.checked != nil {
-			c.resolveTypes(info.checked, c.u.Resolver())
-		}
-		program.RefinedTypes = append(program.RefinedTypes, RefinedType{Name: refined.Name, Base: info.base, Binder: info.binder, Predicate: info.checked})
-		program.Refinements[refined.Name] = Refinement{Module: c.file, Text: info.text}
-	}
 	// Values are inferred in dependency order, then listed in source order.
 	checked := map[int]Binding{}
 	typingOrder, hazardOrder, hazardCycles := c.valueOrders(file.Declarations)
@@ -3205,6 +3206,21 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.finishRecursiveConstraints(group, file.Declarations, checked)
 		clear(c.open)
 	}
+	// A predicate reads the module's values, so it is typed once every value has its type.
+	for _, d := range file.Declarations {
+		refined, ok := d.(*syntax.RefinedDecl)
+		if !ok {
+			continue
+		}
+		c.checkRefinedDecl(refined)
+		info := c.refinements[refined.Name]
+		if info.checked != nil {
+			c.resolveTypes(info.checked, c.u.Resolver())
+		}
+		program.RefinedTypes = append(program.RefinedTypes, RefinedType{Name: refined.Name, Base: info.base, Binder: info.binder, Predicate: info.checked})
+		program.Refinements[refined.Name] = Refinement{Module: c.file, Text: info.text}
+	}
+	c.checkPredicateCycles(file.Declarations)
 	program.Bindings = nil
 	for i, d := range file.Declarations {
 		switch d.(type) {

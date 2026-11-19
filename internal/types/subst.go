@@ -546,6 +546,8 @@ type typeMapper struct {
 	variable func(Type) Type
 	effect   func(Apply) Apply
 	inline   func(Where, Type, []string) Where
+	// named sees each named refinement a Slotted type carries; it changes nothing.
+	named func(Named)
 	// precondition rewrites the `requires` demand of each function type, with the parameter
 	// names of that function and of those around it as bound.
 	precondition func(*Precondition, []string) *Precondition
@@ -577,6 +579,13 @@ type scopedKey struct {
 	node     nodeIdentity
 	bound    string
 	polarity int
+}
+
+// EachNamed calls f for each named refinement written anywhere in t.
+func EachNamed(t Type, f func(Named)) {
+	m := typeMapper{nodes: map[scopedKey]Type{}, named: f}
+	m.variable = func(v Type) Type { return v }
+	m.mapType(t)
 }
 
 // MapInlines rewrites every inline refinement in t with f, leaving the shape of t
@@ -690,6 +699,13 @@ func (m *typeMapper) mapType(t Type) Type {
 			for i, member := range members {
 				if where, ok := member.(Where); ok {
 					members[i] = m.inline(where, node.below(i), m.bound)
+				}
+			}
+		}
+		if m.named != nil {
+			for _, member := range members {
+				if named, ok := member.(Named); ok {
+					m.named(named)
 				}
 			}
 		}

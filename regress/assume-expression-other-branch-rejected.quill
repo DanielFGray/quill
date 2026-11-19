@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: assume-expression-other-branch-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: usel requires within(at), which is not known here
+-- feature: modules
+-- role: must-reject
+-- note: design.md#assume. The fact an assume(v, P) states holds from the call on, in its own branch: the other branch of the same if does not have it.
+import "quill/prelude"
+alias Path = Array<int>
+fact within(at)
+usel : (at: Path) -> int requires within(at)
+usel = at -> 1
+e = (at, c) -> if c then usel(assume(at, within(at))) else usel(at)
+main = ok(())

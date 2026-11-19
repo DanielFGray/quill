@@ -56,6 +56,22 @@ func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string, [][]str
 				seenHazard[j] = true
 			}
 		}
+	}
+	// A refinement predicate calls the module's values, and a demand on a value of the
+	// refined type needs each callee's type (is it pure?). So the values a predicate
+	// reaches are typed before every value that is not one of them.
+	reached := predicateReach(decls, names)
+	for _, i := range nodes {
+		if reached[i] {
+			continue
+		}
+		for j := range reached {
+			if !slices.Contains(typingEdges[i], j) {
+				typingEdges[i] = append(typingEdges[i], j)
+			}
+		}
+	}
+	for _, i := range nodes {
 		slices.Sort(typingEdges[i])
 	}
 	typing := stronglyConnected(nodes, typingEdges)
@@ -68,6 +84,41 @@ func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string, [][]str
 		}
 	}
 	return typing, nameGroups, hazardCycles(decls, hazardEdges, hazard)
+}
+
+// predicateReach is the set of value declarations (by index into decls) that some
+// refinement predicate of the module reaches.
+func predicateReach(decls []syntax.Decl, names map[string]int) map[int]bool {
+	var roots []reference
+	for _, d := range decls {
+		if refined, ok := d.(*syntax.RefinedDecl); ok {
+			roots = append(roots, references(refined.Predicate, map[string]bool{refined.Binder: true})...)
+		}
+	}
+	return valueReach(decls, names, roots)
+}
+
+// valueReach is the set of value declarations that roots name, and that the bodies of
+// those declarations name in turn.
+func valueReach(decls []syntax.Decl, names map[string]int, roots []reference) map[int]bool {
+	reached := map[int]bool{}
+	var queue []int
+	visit := func(refs []reference) {
+		for _, ref := range refs {
+			if j, ok := names[ref.name]; ok && !reached[j] {
+				reached[j] = true
+				queue = append(queue, j)
+			}
+		}
+	}
+	visit(roots)
+	for len(queue) > 0 {
+		i := queue[0]
+		queue = queue[1:]
+		_, body, _ := valueDeclName(decls[i])
+		visit(references(body, nil))
+	}
+	return reached
 }
 
 func isFunctionDecl(d syntax.Decl) bool {

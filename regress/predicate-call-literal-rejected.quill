@@ -1,0 +1,30 @@
+-- quill-regress
+-- id: predicate-call-literal-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- role: must-reject
+-- diagnostic: isCalendarDay("2026-02-30") is false
+-- note: design.md#closed-evaluation. A literal whose call to the predicate's function is false is refused, and the diagnostic names that call.
+import "quill/prelude"
+
+isCalendarDay = s -> match String.split(s, "-") {
+  [y, m, d] ->
+    String.length(y) == 4 and String.length(m) == 2 and String.length(d) == 2 and
+    (match (Int.parse(y), Int.parse(m), Int.parse(d)) {
+      (Some { value: year }, Some { value: month }, Some { value: day }) ->
+        month >= 1 and month <= 12 and day >= 1 and day <= daysInMonth(year, month),
+      _ -> false
+    }),
+  _ -> false
+}
+
+daysInMonth = (year, month) ->
+  if month == 2 then (if isLeap(year) then 29 else 28)
+  else Array.get([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], month - 1) |> Option.getOrElse(31)
+
+isLeap = year -> year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+type IsoDate = string where s -> isCalendarDay(s)
+
+febThirty : IsoDate = "2026-02-30"

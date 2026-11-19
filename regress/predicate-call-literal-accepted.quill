@@ -1,0 +1,33 @@
+-- quill-regress
+-- id: predicate-call-literal-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#closed-evaluation. A literal meets a predicate that calls a function when the call, run on the literal as the checked build runs it, is true. The function is program/tasks isCalendarDay, which reads its parts with String.split and Int.parse and checks the month length with a leap-year rule.
+import "quill/prelude"
+
+isCalendarDay : (s: string) -> bool
+isCalendarDay = s -> match String.split(s, "-") {
+  [y, m, d] ->
+    String.length(y) == 4 and String.length(m) == 2 and String.length(d) == 2 and
+    (match (Int.parse(y), Int.parse(m), Int.parse(d)) {
+      (Some { value: year }, Some { value: month }, Some { value: day }) ->
+        month >= 1 and month <= 12 and day >= 1 and day <= daysInMonth(year, month),
+      _ -> false
+    }),
+  _ -> false
+}
+
+daysInMonth : (year: int, month: int) -> int
+daysInMonth = (year, month) ->
+  if month == 2 then (if isLeap(year) then 29 else 28)
+  else Array.get([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], month - 1) |> Option.getOrElse(31)
+
+isLeap : (year: int) -> bool
+isLeap = year -> year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+type IsoDate = string where s -> isCalendarDay(s)
+
+plain : IsoDate = "2026-10-15"
+leapDay : IsoDate = "2028-02-29"
+lastDay : IsoDate = "2026-12-31"

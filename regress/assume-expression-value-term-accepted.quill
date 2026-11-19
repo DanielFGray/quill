@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: assume-expression-value-term-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#assume. The term of assume(v, P) is v's term, so P is a fact about v where the call is used: a call that requires P of v accepts the assumed value.
+import "quill/prelude"
+alias Path = Array<int>
+fact within(at)
+usel : (at: Path) -> int requires within(at)
+usel = at -> 1
+e = (at) -> usel(assume(at, within(at)))
+main = ok(())

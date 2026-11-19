@@ -103,6 +103,22 @@ func (e *emitter) factViolation(subject guardSubject, inline types.Where, inline
 	return violation(condition, message, "String("+value+")"), true
 }
 
+// namedViolation is the test of a named refined type in the result of an `assume`d binding:
+// the module that declares the type may state it of a result (design.md#assume), and a checked
+// build runs the type's own predicate on the value. A type of another module is not stated by
+// this one, so nothing tests it here.
+func (e *emitter) namedViolation(who guardSubject, named types.Named, value string) (string, bool) {
+	if !who.facts || who.lemma {
+		return "", false
+	}
+	ref, declared := e.refinements[named.Name]
+	if !declared || ref.Module != e.modulePath {
+		return "", false
+	}
+	message := strconv.Quote(who.name + " was assumed to return a " + named.Name + "; result ")
+	return violation("!"+named.Name+".holds("+value+")", message, "String("+value+")"), true
+}
+
 // lemmaArguments is the JavaScript that renders the arguments a lemma was called with, as
 // JSON keyed by parameter name.
 func lemmaArguments(scope guardScope) string {

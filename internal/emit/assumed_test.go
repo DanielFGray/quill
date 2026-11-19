@@ -194,3 +194,51 @@ f = n -> assume(n, positive(n))
 		t.Fatalf("refused = %v, want pick, other and the assume expression", module.Refused)
 	}
 }
+
+const assumedNamedResultSource = `import "quill/prelude"
+type Day = string where s -> String.length(s) == 10
+
+assume format : (y: int) -> Day
+format = y -> Int.toString(y)
+
+main = ok(format(%s))
+`
+
+// A checked build tests a named refined type that an assumed binding states of its result, by
+// the type's own predicate; a release build trusts the declaration (design.md#assume).
+func TestCheckedRunTestsAnAssumedNamedResult(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		year    string
+		checked bool
+		want    string
+	}{
+		{"a result that holds", "1234567890", true, "1234567890"},
+		{"a result that fails", "2026", true, "format was assumed to return a Day; result 2026"},
+		{"a release build trusts it", "2026", false, "2026"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := strings.Replace(assumedNamedResultSource, "%s", test.year, 1)
+			js := EmitModule(checkSource(t, "app.quill", source), absRuntime(t), Origin{Name: "app.quill", Source: source}, Options{Checked: test.checked}).JS
+			dir := foreignDir(t, js)
+			runner := `try {
+  const { $run } = await import("./program.mjs");
+  const exit = await $run();
+  const [value, ok] = exit.value();
+  process.stdout.write(ok ? String(value) : String(exit.cause()[0].message ?? exit.cause()[0]));
+} catch (error) {
+  process.stdout.write(error.message);
+}`
+			if err := os.WriteFile(filepath.Join(dir, "run.mjs"), []byte(runner), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runNode(t, dir)
+			if err != nil {
+				t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, js)
+			}
+			if !strings.Contains(out, test.want) {
+				t.Errorf("printed %q, want %q\nmodule:\n%s", out, test.want, js)
+			}
+		})
+	}
+}

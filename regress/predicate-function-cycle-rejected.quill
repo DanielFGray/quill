@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: predicate-function-cycle-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement-types
+-- diagnostic: refinement cycle: Day -> make -> Day
+-- role: must-reject
+-- note: design.md#predicate-calls. A predicate may not call a function whose type names the type the predicate defines: Day would be defined by a function that already assumes Day.
+import "quill/prelude"
+
+type Day = string where s -> make(s) == None
+
+make : (s: string) -> Option<Day>
+make = s -> Day.check(s)
