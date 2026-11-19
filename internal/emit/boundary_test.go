@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"quill/internal/checker"
-	"quill/internal/syntax"
 	"quill/internal/testutil"
 )
 
@@ -126,41 +124,15 @@ pub bump = (x, n) -> x + x
 // constructor's name as its tag, `Wrap` and not `Lib.Wrap`, so the guard of an export tests
 // the fields under that tag (design.md#namespace-imports).
 func TestCheckIntTestsDataOfANamespace(t *testing.T) {
-	lib, errors := syntax.Parse("lib.quill", "pub type Box = Empty | Wrap { n: int }\n")
-	if len(errors) != 0 {
-		t.Fatal(errors)
-	}
-	app, errors := syntax.Parse("main.quill", `import "lib.quill" as Lib
+	_, run := emitCheckIntModules(t,
+		quillModule{"lib.quill", "pub type Box = Empty | Wrap { n: int }\n"},
+		quillModule{"main.quill", `import "lib.quill" as Lib
 pub inBox : Lib.Box -> int
 pub inBox = b -> match b { Lib.Empty -> 0, Lib.Wrap { n: k } -> k }
-`)
-	if len(errors) != 0 {
-		t.Fatal(errors)
-	}
-	programs, diagnostics := checker.CheckAll([]*syntax.File{lib, app})
-	if len(diagnostics) != 0 {
-		t.Fatal(diagnostics)
-	}
-	dir := t.TempDir()
-	for _, name := range []string{"lib.quill", "main.quill"} {
-		js := EmitModule(programs[name], absRuntime(t), Origin{Name: name}, Options{CheckInt: true}).JS
-		if err := os.WriteFile(filepath.Join(dir, strings.TrimSuffix(name, ".quill")+".js"), []byte(js), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`const m = await import('./main.js');
-try { m.inBox({ _tag: 'Wrap', n: 2 ** 53 }); process.stdout.write('no throw'); } catch (e) { process.stdout.write(e.message); }`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
-	if err != nil {
-		t.Fatalf("node: %v\n%s", err, output)
-	}
-	if want := "int argument of inBox out of range: 9007199254740992"; string(output) != want {
+`})
+	output := run(`const m = await import('./main.js');
+try { m.inBox({ _tag: 'Wrap', n: 2 ** 53 }); process.stdout.write('no throw'); } catch (e) { process.stdout.write(e.message); }`)
+	if want := "int argument of inBox out of range: 9007199254740992"; output != want {
 		t.Fatalf("guard outcome = %q, want %q", output, want)
 	}
 }

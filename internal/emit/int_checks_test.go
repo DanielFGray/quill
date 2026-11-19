@@ -99,49 +99,67 @@ process.stdout.write(JSON.stringify(outcomes));`
 // under -check-int that dictionary body must carry the integer check the
 // direct path applies to the same operator (design.md#numbers-and-conditions).
 func TestPrimitiveDictionaryIntCheck(t *testing.T) {
-	lib, errors := syntax.Parse("lib.quill", "pub sum = (a, b) -> a + b\n")
-	if len(errors) != 0 {
-		t.Fatal(errors)
+	js, run := emitCheckIntModules(t,
+		quillModule{"lib.quill", "pub sum = (a, b) -> a + b\n"},
+		quillModule{"main.quill", `import "lib.quill" { sum }
+main = ok(sum(9007199254740991, 2))`})
+	assertContains(t, js["main.quill"], `({ add: (a, b) => $checkInt("+", a, b) })`)
+	output := run(`try {
+  await import('./main.js');
+  process.stdout.write('no throw');
+} catch (error) {
+  process.stdout.write('threw: ' + error.message);
+}`)
+	if want := "threw: int + out of range: 9007199254740991 + 2"; output != want {
+		t.Fatalf("generic sum outcome = %q, want %q", output, want)
 	}
-	app, errors := syntax.Parse("main.quill", `import "lib.quill" { sum }
-main = ok(sum(9007199254740991, 2))`)
-	if len(errors) != 0 {
-		t.Fatal(errors)
+}
+
+// quillModule is one source file of a program that emitCheckIntModules checks.
+type quillModule struct{ name, source string }
+
+// emitCheckIntModules checks the modules as one program, emits each under -check-int
+// beside the others as name.js, and returns the JavaScript by module name and a run
+// function. run executes a script in that directory with node, so the script imports
+// a module as './name.js', and returns what it printed.
+func emitCheckIntModules(t *testing.T, modules ...quillModule) (map[string]string, func(script string) string) {
+	t.Helper()
+	files := make([]*syntax.File, 0, len(modules))
+	for _, module := range modules {
+		file, errors := syntax.Parse(module.name, module.source)
+		if len(errors) != 0 {
+			t.Fatal(errors)
+		}
+		files = append(files, file)
 	}
-	programs, diagnostics := checker.CheckAll([]*syntax.File{lib, app})
+	programs, diagnostics := checker.CheckAll(files)
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
-
 	dir := t.TempDir()
-	for _, name := range []string{"lib.quill", "main.quill"} {
-		js := EmitModule(programs[name], absRuntime(t), Origin{Name: name}, Options{CheckInt: true}).JS
-		if name == "main.quill" {
-			assertContains(t, js, `({ add: (a, b) => $checkInt("+", a, b) })`)
-		}
-		if err := os.WriteFile(filepath.Join(dir, strings.TrimSuffix(name, ".quill")+".js"), []byte(js), 0o600); err != nil {
+	js := map[string]string{}
+	for _, module := range modules {
+		js[module.name] = EmitModule(programs[module.name], absRuntime(t), Origin{Name: module.name}, Options{CheckInt: true}).JS
+		if err := os.WriteFile(filepath.Join(dir, strings.TrimSuffix(module.name, ".quill")+".js"), []byte(js[module.name]), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	runner := filepath.Join(dir, "run.mjs")
-	if err := os.WriteFile(runner, []byte(`try {
-  await import('./main.js');
-  process.stdout.write('no throw');
-} catch (error) {
-  process.stdout.write('threw: ' + error.message);
-}`), 0o600); err != nil {
-		t.Fatal(err)
+	run := func(script string) string {
+		t.Helper()
+		runner := filepath.Join(dir, "run.mjs")
+		if err := os.WriteFile(runner, []byte(script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
+		if err != nil {
+			t.Fatalf("node: %v\n%s", err, output)
+		}
+		return string(output)
 	}
-	output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
-	if err != nil {
-		t.Fatalf("node: %v\n%s", err, output)
-	}
-	if want := "threw: int + out of range: 9007199254740991 + 2"; string(output) != want {
-		t.Fatalf("generic sum outcome = %q, want %q", output, want)
-	}
+	return js, run
 }
 
 // -check-int tests each int a foreign member returns, at any depth the declared result reaches,
