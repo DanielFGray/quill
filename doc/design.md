@@ -1939,6 +1939,24 @@ An effectful fact meets this demand as evidence that its check succeeded. The
 Sources: [Ada 2012 contracts](https://www.adaic.org/ada-resources/standards/). Moy, Dimoulas and Felleisen, ["Effectful Software
 Contracts" (POPL 2024)](https://doi.org/10.1145/3632930). [Liquid Haskell](https://github.com/ucsd-progsys/liquidhaskell)'s dependent function types.
 
+<a id="unreachable"></a>
+
+### unreachable marks a dead branch
+
+The prelude member `unreachable : (why: string) -> a requires false` is the typed form of
+a branch that cannot run. Its `requires false` is an ordinary [precondition](#preconditions),
+so a call is accepted only where the facts in scope [imply](#implication) false, which is a
+branch the [decider](#refinement-decider) proves dead. `if n > 0 then n else if n <= 0 then 0
+else unreachable("dead")` is accepted; `n -> unreachable("live")` is refused with
+`unreachable requires false, which is not known here`. The result type is a free type
+variable, so the call fits any position.
+
+A call emits as a call of the runtime's `Unreachable`, which throws `new Error(why)`. No
+checked program reaches the throw: it is what a wrong proof would surface as.
+
+Source: LiquidHaskell's `die :: {v:String | false} -> a`, "Typing Dead Code" in the
+"Refinement Types" chapter of the [LiquidHaskell tutorial](https://ucsd-progsys.github.io/liquidhaskell-tutorial/book.pdf).
+
 <a id="checked-run"></a>
 
 ### Checked run

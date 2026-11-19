@@ -69,7 +69,7 @@ export { Observe } from './observe.js';
 export { Now, Sleep, YieldNow, Settle } from './clock.js';
 
 export { RefNew, RefGet, RefSet, RefEq } from './ref.js';
-export { DataEqual } from './data.js';
+export { DataEqual, Unreachable } from './data.js';
 export { MapNew, MapHas, MapGet, MapSet, MapRemove, MapValues, MapKeys, MapEntries } from './value_map.js';
 
 // The bracket and the row it holds.

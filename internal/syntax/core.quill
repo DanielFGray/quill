@@ -107,6 +107,11 @@ import foreign js global {
 import runtime {
   acquireRelease : (acquire: Effect<r, e, a>, release: (a, Exit<a>) -> Effect<r, e, unit>) -> Effect<r, e, a> as "AcquireRelease",
 
+  -- unreachable marks a branch the facts in scope prove dead (design.md#unreachable).
+  -- Its precondition is false, so a call is accepted only where the checker proves
+  -- the branch is never taken; the throw is what a broken proof would surface as.
+  unreachable : (why: string) -> a requires false as "Unreachable",
+
   -- The run forms (design.md#effect-callbacks) are how a host callback runs an Effect.
   -- A Runner holds the services and the scope of the fiber that makes it. Each call
   -- below starts a fiber in that scope, so closing the scope interrupts what is

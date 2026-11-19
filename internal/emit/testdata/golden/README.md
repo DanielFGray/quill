@@ -129,6 +129,7 @@ All imports below come from the two named modules; every import in a golden is l
 | `fromNullable` | `runtime/js/emitter.js` | `(value) => Option` | design.md#nullable-option, S23; the one conversion a declared `Option<a>` result gets: a host answer that is null or undefined becomes `{ _tag: "None" }` |
 | `Perform` | `runtime/js/index.js` | `(thunk, typed) => Effect` | design.md#effect-members, design.md#js-error, design.md#sync-or-async; a whole host call: capture what it throws, then adopt what it answers, both on the channel `typed` names |
 | `MakeRunner` | `runtime/js/index.js` | `() => Effect<Runner>` | design.md#effect-callbacks; the core member `makeRunner`, read off the running fiber; `RunWith`, `RunExitWith` and `ForkWith` take the runner |
+| `Unreachable` | `runtime/js/index.js` | `(why) => never` | design.md#unreachable; the core member `unreachable`, whose precondition is false, so a checked program never reaches the throw |
 
 The current runtime's `Catch` passes the typed error value to the handler, not a Cause; the
 arm-by-arm tag tests use that contract. `CatchTag`, Map keys and `DataEqual` read flat `_tag`

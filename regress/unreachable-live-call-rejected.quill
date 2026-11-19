@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: unreachable-live-call-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unreachable requires false, which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#unreachable. A call on a branch the facts do not prove dead is refused, so the throw is never a way to skip a case.
+import "quill/prelude"
+
+clamp : (n: int) -> int = n -> unreachable("live")

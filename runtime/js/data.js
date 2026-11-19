@@ -105,3 +105,9 @@ function hashTokens(tokens) {
 }
 
 export { DataEqual, dataTokens, equalTokens, hashTokens };
+
+// A call to Quill's unreachable is accepted only where the checker proves its branch
+// dead (design.md#unreachable), so this throw is never reached by a checked program.
+export function Unreachable(why) {
+  throw new Error(why);
+}
