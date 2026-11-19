@@ -1393,7 +1393,11 @@ that the checker knows to hold at a point in the program.
    arithmetic, a select, a pure call) substitutes
    as a predicate whose names carry their binding IDs. Any other argument, such as an
    effect, a lambda or a call that is not pure, substitutes a fresh name that no
-   written predicate uses, so a fact about it proves no goal. A parameter's own Proof
+   written predicate uses, so a fact about it proves no goal. The same substitution
+   applies to the parameters: argument k replaces parameter k in the type of every
+   later parameter, so `reply(me, rows)` checks `rows` against `Array<Item where i ->
+   mine(me, i)>`, and `reply(me + 1, rows)` does not. A service member call follows
+   the same rule. A parameter's own Proof
    names the lambda's parameter bindings, so the body reads them by binding even where a
    `let` rebinds the spelling. A function type inside a parameter's type binds its own
    parameter names, so a name in its Proof is that function's parameter, never an

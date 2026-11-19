@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: select-refined-named-record-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: A refined type is below its base, so a field read on a value of a refined named record reads the base's fields.
+import "quill/prelude"
+type Item = { owner: int, n: int }
+fact mine(who, item) = item.owner == who
+read : (who: int, item: Item where i -> mine(who, i)) -> int
+read = (who, item) -> item.n
+main = ok(())

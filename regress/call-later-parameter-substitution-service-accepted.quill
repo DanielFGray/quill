@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: call-later-parameter-substitution-service-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: A service member call substitutes its arguments into the later parameters' refinements by the same rule as a function call.
+import "quill/prelude"
+type Item = { owner: int, n: int }
+fact mine(who, item) = item.owner == who
+service out : { reply: (who: int, items: Array<Item where i -> mine(who, i)>) -> unit }
+send : (me: int, rows: Array<Item where i -> mine(me, i)>) -> Effect<{ out }, never, unit>
+send = (me, rows) -> out.reply(me, rows)
+main = ok(())

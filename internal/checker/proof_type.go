@@ -12,22 +12,31 @@ import (
 // identity in the type (design.md#proof-values), so a do step reads the fact from
 // the type of the effect it runs, whatever form the effect takes.
 
-// applyCallResult is the type a call has: the callee's result with each argument
-// substituted for the parameter it binds, in every Proof the result carries. This
-// is the dependent application rule (Rondon, Kawaguchi and Jhala, "Liquid Types",
-// PLDI 2008, https://doi.org/10.1145/1375581.1375602, rule T-App).
-func (c *Checker) applyCallResult(function types.Func, arguments []syntax.Expr, local map[string]localBinding) types.Type {
-	names := function.ParameterNames()
-	repl := make(map[string]types.PredicateExpr, len(names))
-	for i, name := range names {
-		if i < len(arguments) {
-			repl[name] = c.argumentPredicate(arguments[i], local)
+// substituteArguments is the dependent application rule (Rondon, Kawaguchi and
+// Jhala, "Liquid Types", PLDI 2008, https://doi.org/10.1145/1375581.1375602, rule
+// T-App): t with each parameter name in names replaced by the predicate of the
+// argument that binds it, in every refinement t carries. A call applies it to the
+// result and to every parameter after the one an argument binds.
+func (c *Checker) substituteArguments(t types.Type, names []string, predicates []types.PredicateExpr) types.Type {
+	repl := make(map[string]types.PredicateExpr, len(predicates))
+	for i, predicate := range predicates {
+		if i < len(names) {
+			repl[names[i]] = predicate
 		}
 	}
-	return types.MapInlines(c.u.Resolve(function.Result()), func(inline types.Where, inlineBase types.Type, bound []string) types.Where {
+	return types.MapInlines(t, func(inline types.Where, inlineBase types.Type, bound []string) types.Where {
 		inline.Predicate = substitutePredNames(inline.Predicate, repl, append(append([]string(nil), bound...), inline.Binder))
 		return inline
 	})
+}
+
+// argumentPredicates is the predicate each argument of a call stands for.
+func (c *Checker) argumentPredicates(arguments []syntax.Expr, local map[string]localBinding) []types.PredicateExpr {
+	predicates := make([]types.PredicateExpr, len(arguments))
+	for i, argument := range arguments {
+		predicates[i] = c.argumentPredicate(argument, local)
+	}
+	return predicates
 }
 
 // argumentPredicate is the predicate an argument stands for once a call
@@ -77,38 +86,16 @@ func predicateOpName(kind syntax.Kind) (string, bool) {
 	return "", false
 }
 
-// tagParameterProofs rewrites the Proof predicates in each parameter's type so that
-// they name this lambda's parameter bindings. A signature's Proof names its
+// tagParameterProofs rewrites the refinements in each parameter's type so that
+// they name this lambda's parameter bindings. A signature's refinement names its
 // parameters by spelling, and the body may rebind those spellings (design.md#proof-values).
 func (c *Checker) tagParameterProofs(child map[string]localBinding, names []string) {
 	for _, name := range names {
 		binding := child[name]
-		binding.typ = tagProofNames(binding.typ, child, names)
+		binding.typ = tagResultNames(binding.typ, child, names)
 		child[name] = binding
 		c.bindingTypes[binding.id] = binding.typ
 	}
-}
-
-// tagProofNames rewrites the Proof predicates in t so that each spelled parameter
-// name in names carries that parameter's binding ID in child. A lambda's declared
-// result names its parameters the same way, so the body's expected type is tagged
-// with the same rewrite (design.md#proof-values).
-func tagProofNames(t types.Type, child map[string]localBinding, names []string) types.Type {
-	ids := make(map[string]int, len(names))
-	for _, name := range names {
-		ids[name] = child[name].id
-	}
-	// Each name keeps its own span: the occurrence in the signature is where a
-	// demand that fails on it points.
-	return types.MapInlines(t, proofMap(func(pred types.PredicateExpr, bound []string) types.PredicateExpr {
-		return mapPredNames(pred, func(name types.PredName) types.PredicateExpr {
-			id, ok := ids[name.Name]
-			if !ok || name.ID != 0 || slices.Contains(bound, name.Name) {
-				return name
-			}
-			return types.PredName{Name: name.Name, ID: id, At: name.At}
-		})
-	}))
 }
 
 // tagResultNames gives parameter references in a function result their binding
@@ -128,19 +115,6 @@ func tagResultNames(t types.Type, child map[string]localBinding, names []string)
 		})
 		return inline
 	})
-}
-
-// proofMap lifts a predicate rewrite to the Proof refinements of a type: a
-// refinement whose base is unit. Other refinements are left as they are. bound
-// is the parameter names of the function types around the refinement.
-func proofMap(rewrite func(pred types.PredicateExpr, bound []string) types.PredicateExpr) func(types.Where, types.Type, []string) types.Where {
-	return func(inline types.Where, inlineBase types.Type, bound []string) types.Where {
-		if !types.Equal(inlineBase, types.Unit) {
-			return inline
-		}
-		inline.Predicate = rewrite(inline.Predicate, bound)
-		return inline
-	}
 }
 
 // substitutePredNames replaces each name that repl keys and that refers to an

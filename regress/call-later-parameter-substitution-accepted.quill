@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: call-later-parameter-substitution-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: A call substitutes each argument for the parameter it binds in the later parameters' refinements too (design.md#lemmas), so rows refined by mine(me, _) meets the parameter refined by mine(who, _) once who is me.
+import "quill/prelude"
+type Item = { owner: int, n: int }
+fact mine(who, item) = item.owner == who
+reply : (who: int, items: Array<Item where i -> mine(who, i)>) -> int
+reply = (who, items) -> Array.length(items)
+plain : (me: int, rows: Array<Item where i -> mine(me, i)>) -> int
+plain = (me, rows) -> reply(me, rows)
+one : (who: int, item: Item where i -> mine(who, i)) -> int
+one = (who, item) -> 0
+single : (me: int, row: Item where i -> mine(me, i)) -> int
+single = (me, row) -> one(me, row)
+main = ok(())

@@ -5223,6 +5223,14 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			return &Call{ExprInfo: info(c.u.Resolve(function.Result())), Function: fn, Arguments: args}
 		}
 		entry := c.entryFormOf(n.Function, local)
+		// Argument k stands for parameter k in every later parameter's type and in
+		// the result (design.md#lemmas). One predicate per argument serves both.
+		predicates := c.argumentPredicates(n.Arguments, local)
+		names := function.ParameterNames()
+		parameters = slices.Clone(parameters)
+		for i := 1; i < len(parameters); i++ {
+			parameters[i] = c.substituteArguments(parameters[i], names[:min(i, len(names))], predicates[:i])
+		}
 		// Infer non-lambda arguments first. Their types can determine callback
 		// parameter types, which lets field access in a lambda see its record.
 		checkArgument := func(i int, arg syntax.Expr, av Expr, inferStart int) {
@@ -5307,7 +5315,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		// Arguments determine protocol outputs before a caller reads fields or
 		// applies another operator to this result.
 		c.improveKnownInstances(c.activePredicates)
-		checked := &Call{ExprInfo: info(c.applyCallResult(function, n.Arguments, local)), Function: fn, Arguments: args}
+		checked := &Call{ExprInfo: info(c.substituteArguments(c.u.Resolve(function.Result()), names, predicates)), Function: fn, Arguments: args}
 		c.recordRecursiveCall(n, checked)
 		return checked
 	case *syntax.Construct:
@@ -5474,27 +5482,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		// record's fields (design.md#refined-types-are-nominal). The result keeps a
 		// refinement only when the field's own type is one.
 		if c.isRefinement(resolved) {
-			base := c.refinementBase(resolved)
-			if record, ok := base.(types.RecordType); ok {
-				base = c.u.Resolve(record.Row())
-			}
-			if row, ok := base.(types.RowExtend); ok {
-				for {
-					if row.Label == n.Field {
-						fieldType := c.u.Resolve(row.Value())
-						return &Select{ExprInfo: info(fieldType), Value: v, Field: n.Field}
-					}
-					tail, ok := c.u.Resolve(row.Tail()).(types.RowExtend)
-					if !ok {
-						break
-					}
-					row = tail
-				}
-				if _, open := c.u.Head(row.Tail()).(types.RowVar); !open {
-					c.report(n.Span, n.Field, "S8: record has no such field", nil, c.u.Resolve(resolved))
-					return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
-				}
-			}
+			resolved = c.refinementBase(resolved)
 		}
 
 		if record, ok := resolved.(types.RecordType); ok {

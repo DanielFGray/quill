@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: call-later-parameter-impure-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: reply expects
+-- feature: refinement-types
+-- role: must-reject
+-- note: An argument that is not the bare name, such as me + 1, binds a later parameter to a different value than me, so rows refined by mine(me, _) does not meet mine(who, _).
+import "quill/prelude"
+type Item = { owner: int, n: int }
+fact mine(who, item) = item.owner == who
+reply : (who: int, items: Array<Item where i -> mine(who, i)>) -> int
+reply = (who, items) -> Array.length(items)
+plain : (me: int, rows: Array<Item where i -> mine(me, i)>) -> int
+plain = (me, rows) -> reply(me + 1, rows)
+main = ok(())
