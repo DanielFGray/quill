@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: fact-bodiless-as-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: isOwnerOf is a fact: name it in requires, in a result refinement or in a Proof, not as a value
+-- feature: modules
+-- role: must-reject
+-- note: design.md#module-facts. A bodiless fact has no body to run, so a call of it as a value stays refused.
+import "quill/prelude"
+import "fact-lib.quill" { isOwnerOf }
+
+owns : (who: int, org: int) -> bool
+owns = (who, org) -> isOwnerOf(who, org)
+main = ok(())

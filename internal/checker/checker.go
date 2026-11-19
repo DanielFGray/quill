@@ -583,6 +583,7 @@ type Checker struct {
 	importedMarked      map[string]bool     // imported bindings whose interface carries the stacksafe mark
 	aliases             map[string]aliasInfo
 	predicateAliases    map[string]predicateAliasInfo
+	valueExpanding      map[FactKey]bool // predicates whose body is being checked as a value
 	facts               map[string]factInfo
 	allFacts            map[FactKey]factInfo
 	refinements         map[string]refinementInfo
@@ -719,7 +720,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUn
 	c := &Checker{
 		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
-		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
+		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, valueExpanding: map[FactKey]bool{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[decider.Key]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
@@ -1908,17 +1909,17 @@ func predicateToSyntax(pred types.PredicateExpr, args map[string]syntax.Expr) sy
 		}
 		return &syntax.Name{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Text: p.Name, Module: p.Module}
 	case types.PredInt:
-		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: syntax.IntLit, Value: p.Text}
+		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At), Type: types.Int}, Kind: syntax.IntLit, Value: p.Text}
 	case types.PredString:
-		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: syntax.StringLit, Value: p.Text}
+		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At), Type: types.String}, Kind: syntax.StringLit, Value: p.Text}
 	case types.PredFloat:
-		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: syntax.FloatLit, Value: p.Text}
+		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At), Type: types.Float}, Kind: syntax.FloatLit, Value: p.Text}
 	case types.PredBool:
 		kind, value := syntax.False, "false"
 		if p.Value {
 			kind, value = syntax.True, "true"
 		}
-		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At)}, Kind: kind, Value: value}
+		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At), Type: types.Bool}, Kind: kind, Value: value}
 	case types.PredUnit:
 		return &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: syntaxSpan(p.At), Type: types.Unit}, Kind: syntax.Unit}
 	case types.PredRecord:
@@ -5162,6 +5163,11 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 	case *syntax.Lambda:
 		return c.inferLambda(n, local, expected, nil)
 	case *syntax.Call:
+		if !c.readingPredicate {
+			if body, isPredicate := c.expandPredicateValue(n, local); isPredicate {
+				return c.inferExpandedPredicate(n, body, local, expected)
+			}
+		}
 		if c.isAssumeCall(n, local) {
 			return c.inferAssumeCall(n, local, info)
 		}

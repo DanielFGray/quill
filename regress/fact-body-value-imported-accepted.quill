@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: fact-body-value-imported-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#module-facts. An imported fact with a body called as a value expands in the importing module, as program/posts filters rows by canSee; its body's constructors are imported too.
+import "quill/prelude"
+import "fact-lib.quill" { Post, Public, Private, canSee }
+
+visible : (reader: int, posts: Array<Post>) -> Array<Post>
+visible = (reader, posts) -> Array.fold(posts, [], (acc, p) -> if canSee(reader, p) then [...acc, p] else acc)
+main = ok(())

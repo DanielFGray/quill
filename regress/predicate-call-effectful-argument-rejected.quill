@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: predicate-call-effectful-argument-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: the argument of big must be pure
+-- feature: predicate-aliases
+-- role: must-reject
+-- note: design.md#predicate-aliases. A predicate call is its body with the arguments substituted, so an argument with an effect is refused rather than run once per read.
+import "quill/prelude"
+alias big(n) = n > 10 and n < 100
+probe : (n: int) -> Effect<{}, never, int>
+probe = n -> ok(n)
+check : (n: int) -> Effect<{}, never, bool>
+check = n -> ok(big(probe(n)))
+main = ok(())

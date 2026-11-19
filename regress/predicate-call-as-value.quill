@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: predicate-call-as-value
+-- outcome: ACCEPTED
+-- feature: predicate-aliases
+-- role: must-compile
+-- note: design.md#predicate-aliases. A call of a predicate with a body is its body with the arguments substituted, so `if big(n)` narrows as `if n > 10` does and `big(x)` is a bool in a fold.
+import "quill/prelude"
+alias big(n) = n > 10
+needsBig : (n: int) -> int requires big(n)
+needsBig = n -> n
+use : (n: int) -> int
+use = n -> if big(n) then needsBig(n) else 0
+keep : (xs: Array<int>) -> Array<int>
+keep = xs -> Array.fold(xs, [], (acc, x) -> if big(x) then [...acc, x] else acc)
+main = ok(())
+
+-- A parameter read twice by a body binds a non-name argument once.
+alias between(n) = n > 10 and n < 100
+inBand : (n: int) -> bool
+inBand = n -> between(n + 1)
+
+test "predicate call keeps the passing elements" = expect(keep([5, 11, 20]) == [11, 20])
+test "predicate call reads its argument once" = expect(inBand(10) and not inBand(99))

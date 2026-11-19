@@ -1322,8 +1322,13 @@ that the checker knows to hold at a point in the program.
    is called as `go()`, which passes the one unit argument. Where an alias body is a
    conjunction, a demand that names the alias is proved part by part, and a refusal names
    the parts that are not known: `requires goForLaunch(pad), of which weather.calm(pad) is
-   not known here`. Both forms of `alias` are names for the
-   checker only and emit nothing.
+   not known here`. An alias declaration emits nothing. A call of a predicate that has a
+   body, used as a value, is that body with the arguments substituted, so `if big(n)`
+   narrows as `if n > 10` does and `Array.map(xs, x -> big(x))` is a bool per element. The
+   checker makes the expansion once, for demands and for values; emit writes the checked
+   body. The arguments must be pure, and an argument the body reads twice is bound once
+   with a `let` unless it is a name, a literal or a field path. A predicate that names
+   itself has no value to read.
 6. <a id="narrowing"></a>**Narrowing.** Running a check, `ok <- c`, gives
    `ok : bool where b -> b => c`, joined with any result fact that the type of c
    declares. `if ok` makes the implied facts known in the then-branch. A false result
@@ -1750,9 +1755,12 @@ one.
      constructors it narrows on.
    - **Bodiless** a fact is an uninterpreted predicate: an atom the checker compares by
      name and argument identity and never expands.
-   - **As a value.** A fact named outside `requires`, a result refinement and a `Proof` is
-     refused, because it has no run-time value. The call form `canSee(reader, post)` in an
-     `if` is not built.
+   - **As a value.** A fact with a body called outside a demand is its body with the
+     arguments substituted ([predicate aliases](#predicate-aliases)), so a fake store
+     filters rows by `canSee(viewer, p)` and `if canEdit(viewer, p)` narrows as the body
+     does. An imported fact expands in the importing module, which imports the
+     constructors its body names. A bodiless fact named outside `requires`, a result
+     refinement and a `Proof` is refused, because it has no run-time value.
    - **Owner.** A claim to establish a bodiless fact in a module that does not declare it
      (a `Proof`, a result refinement whose body proves nothing, or a service or foreign
      declaration that states the fact in a result) reports "only the owner introduces it".

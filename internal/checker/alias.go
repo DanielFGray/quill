@@ -4,6 +4,7 @@
 package checker
 
 import (
+	"fmt"
 	"path"
 	"slices"
 
@@ -401,6 +402,94 @@ func (c *Checker) expandPredicateAliasSeen(expr syntax.Expr, seen map[FactKey]bo
 		return &syntax.Select{Value: c.expandPredicateAliasSeen(n.Value, seen), Field: n.Field, Constructor: n.Constructor}
 	}
 	return expr
+}
+
+// expandPredicateValue rewrites a call of a predicate that has a body (an `alias` or a
+// `fact` with a body) used as a value into the body, each parameter replaced by its
+// argument (design.md#predicate-aliases). The caller checks the result in place of the
+// call, so `if big(n)` narrows as `if n > 10` does and emit sees only the body.
+// A parameter the body reads more than once takes a `let` binding when its argument is
+// not a plain name, literal or field path, so the argument runs once. An effectful
+// argument is refused. ok is false when the call names no such predicate.
+func (c *Checker) expandPredicateValue(call *syntax.Call, local map[string]localBinding) (expanded syntax.Expr, ok bool) {
+	name, isName := call.Function.(*syntax.Name)
+	if !isName || name.Kind == syntax.UpperName {
+		return nil, false
+	}
+	if _, bound := local[name.Text]; bound && name.Module == "" {
+		return nil, false
+	}
+	if _, bound := c.env[name.Text]; bound && name.Module == "" {
+		return nil, false
+	}
+	info, found := c.aliasFor(name.Text, name.Module)
+	if !found {
+		return nil, false
+	}
+	refused := &syntax.Literal{ExprInfo: syntax.ExprInfo{Span: call.Span, Type: types.Bool}, Kind: syntax.False, Value: "false"}
+	key := FactKey{name.Module, name.Text}
+	if c.valueExpanding[key] {
+		c.report(call.Span, name.Text, name.Text+" is recursive: a recursive predicate has no value to read", nil, nil)
+		return refused, true
+	}
+	if !info.fitsExprs(call.Arguments) {
+		c.report(call.Span, name.Text, fmt.Sprintf("%s takes %d argument(s), not %d", name.Text, len(info.params), len(call.Arguments)), nil, nil)
+		return refused, true
+	}
+	args := make(map[string]syntax.Expr, len(info.params))
+	var bindings []syntax.LetBinding
+	for i, param := range info.params {
+		argument := call.Arguments[i]
+		if !c.pureTermCalls(argument) {
+			c.report(argument.Info().Span, name.Text, "the argument of "+name.Text+" must be pure: "+name.Text+" is its body with the arguments substituted", nil, nil)
+			return refused, true
+		}
+		if predicateReads(info.body, param) > 1 && !cheapTerm(argument) {
+			fresh := fmt.Sprintf("$arg%d", argument.Info().Span.Start.Offset)
+			bindings = append(bindings, syntax.LetBinding{Span: argument.Info().Span, Name: fresh, Value: argument})
+			argument = &syntax.Name{ExprInfo: syntax.ExprInfo{Span: argument.Info().Span}, Text: fresh}
+		}
+		args[param] = argument
+	}
+	body := predicateToSyntax(info.body, args)
+	if len(bindings) > 0 {
+		body = &syntax.LetExpr{ExprInfo: syntax.ExprInfo{Span: call.Span}, Bindings: bindings, Body: body}
+	}
+	return body, true
+}
+
+// inferExpandedPredicate checks the body expandPredicateValue made for a call, with the
+// predicate marked so a body that names itself is refused rather than expanded forever.
+func (c *Checker) inferExpandedPredicate(call *syntax.Call, body syntax.Expr, local map[string]localBinding, expected types.Type) Expr {
+	name := call.Function.(*syntax.Name)
+	key := FactKey{name.Module, name.Text}
+	c.valueExpanding[key] = true
+	defer delete(c.valueExpanding, key)
+	return c.infer(body, local, expected)
+}
+
+// predicateReads counts the places pred reads the name.
+func predicateReads(pred types.PredicateExpr, name string) int {
+	count := 0
+	mapPredNames(pred, func(n types.PredName) types.PredicateExpr {
+		if n.Name == name && n.Module == "" {
+			count++
+		}
+		return n
+	})
+	return count
+}
+
+// cheapTerm reports whether an expression is a name, a literal or a field path of one:
+// reading it twice costs nothing and has no effect.
+func cheapTerm(expr syntax.Expr) bool {
+	switch n := expr.(type) {
+	case *syntax.Name, *syntax.Literal:
+		return true
+	case *syntax.Select:
+		return cheapTerm(n.Value)
+	}
+	return false
 }
 
 func expandExprs(args []syntax.Expr, seen map[FactKey]bool, walk func(syntax.Expr, map[FactKey]bool) syntax.Expr) []syntax.Expr {
