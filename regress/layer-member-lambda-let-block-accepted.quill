@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: layer-member-lambda-let-block-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: expected-type-flow
+-- role: must-compile
+-- note: A block that ends in ok(...) passes the declared type to the ok argument, so a member lambda gets its parameter types from the service surface (design.md#expected-type-flow).
+type Post = { id: int, body: string }
+type PostUpdate = { body: string }
+service store : { update: (p: Post, values: PostUpdate) -> Post }
+layer : Effect<{}, never, { store }>
+layer = {
+  let k = 1;
+  ok({ store: { update: (p, values) -> { ...p, ...values } } })
+}

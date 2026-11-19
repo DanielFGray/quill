@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: layer-member-lambda-do-block-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: expected-type-flow
+-- role: must-compile
+-- note: A do block whose last step is ok(...) passes the declared type to it, the same as a plain ok(...) (design.md#expected-type-flow).
+type Post = { id: int, body: string }
+type PostUpdate = { body: string }
+service store : { update: (p: Post, values: PostUpdate) -> Post }
+layer : (n: int) -> Effect<{}, never, { store }>
+layer = n -> do {
+  k <- ok(n),
+  ok({ store: { update: (p, values) -> { ...p, ...values } } })
+}

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: layer-member-lambda-let-block-violation-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: string and int do not unify
+-- feature: expected-type-flow
+-- role: must-reject
+-- note: A member lambda in a block's ok(...) is held to the service surface, so a body that breaks it is refused at the lambda.
+type Post = { id: int, body: string }
+service store : { rename: (p: Post, body: string) -> Post }
+layer : Effect<{}, never, { store }>
+layer = {
+  let k = 1;
+  ok({ store: { rename: (p, body) -> { ...p, body: 1 } } })
+}

@@ -1265,7 +1265,7 @@ that the checker knows to hold at a point in the program.
    diagnostic points at the part and says `x expects int, but "y" has type string`,
    and a call adds which parameter the literal was destined for. A constructor field's type
    is the expected type of the literal given for it, as a parameter type is for a call
-   argument. Siblings with no expected type join under the same relation
+   argument. <a id="expected-type-flow"></a>The last expression of a block, `{ let x = e; last }` or `do { ...; last }`, carries the block's expected type the same way, so a member lambda in `ok({ store: { ... } })` at the end of a block takes its parameter types from the declared service surface, as it does in a plain `ok({ ... })`. Siblings with no expected type join under the same relation
    ([#union-joins](#union-joins)): `{ a: R1 }` and `{ a: int }` join to `{ a: int }`.
    **One subtype relation.** A refined type, nominal or inline, is below its base. The
    relation lifts through the fields of a closed record, the elements of a tuple, a

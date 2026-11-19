@@ -31,10 +31,11 @@ func (c *Checker) inferDo(expression *syntax.DoExpr, local map[string]localBindi
 	savedTail, savedKnown, savedFactTail := c.resultFactTail, c.knownFacts, c.factTail
 	for index, step := range expression.Steps {
 		c.factTail = step.Value
-		tail := expression.Result == nil && savedTail && index == len(expression.Steps)-1
+		last := expression.Result == nil && index == len(expression.Steps)-1
+		tail := last && savedTail
 		c.resultFactTail = tail
 		stepExpected := types.Type(nil)
-		if tail {
+		if last {
 			stepExpected = expected
 		}
 		value := c.infer(step.Value, child, stepExpected)
@@ -49,7 +50,7 @@ func (c *Checker) inferDo(expression *syntax.DoExpr, local map[string]localBindi
 	if expression.Result != nil {
 		c.factTail = expression.Result
 		c.resultFactTail = savedTail
-		c.inferBlockResult(expression, c.infer(expression.Result, child, nil), child, &state, savedTail)
+		c.inferBlockResult(expression, c.infer(expression.Result, child, expected), child, &state, savedTail)
 	}
 	// When Result is nil the last step is already checked in the loop above;
 	// checking it again here printed the same result-fact diagnostic twice.

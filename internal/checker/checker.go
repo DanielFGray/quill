@@ -2426,13 +2426,6 @@ func (c *Checker) proofResult(result types.Type) bool {
 	return ok && types.Equal(c.u.Head(proofBase), types.Unit)
 }
 
-func (c *Checker) proofExpected(expected types.Type) types.Type {
-	if c.proofResult(expected) {
-		return expected
-	}
-	return nil
-}
-
 // predicateOp maps a precondition operator string to its syntax token kind.
 func predicateOp(op string) syntax.Kind {
 	switch op {
@@ -5644,7 +5637,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		c.flow(n.Span, "range", types.Int, r.Info().Type, n.Hi)
 		return &Range{ExprInfo: info(c.seqType(types.Int)), Lo: l, Hi: r}
 	case *syntax.DoExpr:
-		return c.inferDo(n, local, c.proofExpected(expected))
+		return c.inferDo(n, local, expected)
 	case *syntax.ProvideExpr:
 		return c.inferProvide(n, local, info)
 	case *syntax.LetExpr:
