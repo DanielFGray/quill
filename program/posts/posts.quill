@@ -130,6 +130,7 @@ fixture : Fixture = Fixture {
 }
 
 -- Records what each fake receives.
+recording : unit -> Effect<{}, never, { replies: Ref<Array<Array<Post>>>, sent: Ref<Array<string>>, layer: Effect<{}, never, { http, email, billing }> }>
 recording = () -> {
   let replies = Ref.new([]);
   let sent = Ref.new([]);
