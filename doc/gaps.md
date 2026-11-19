@@ -16,6 +16,7 @@ A change to a count fails the gate until the ledger records it.
 program/catalog/catalog.quill foreign-trust=9
 program/posts/posts.quill assume=2
 program/posts/schema.quill assume=2
+program/tasks/entry.quill assume=3 checked-refused=1
 regress/assume-block-body-accepted.quill assume=1
 regress/assume-expression-owner-accepted.quill assume=1
 regress/assume-expression-record-field-accepted.quill assume=1

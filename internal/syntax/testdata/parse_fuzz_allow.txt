@@ -21,7 +21,6 @@
 # not named and the diagnostic stays at the later construct. The parser sees the
 # same tokens in both cases, so the pin records this miss.
 ../../program/posts/sql.quill delete ">" -> (P24 AppType) #0
-../../program/tasks/entry.quill delete ">" -> (P24 AppType) #0
 ../../regress/effect-value-positions.quill insert "(" -> (P41 Args) #0
 ../../regress/err-inferred-helper-tag-accepted.quill delete "}" -> (P19 Field) #0
 ../../regress/err-inferred-helper-tag-missing-rejected.quill delete "}" -> (P19 Field) #0
