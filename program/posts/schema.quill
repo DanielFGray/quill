@@ -104,7 +104,7 @@ pub service orgStore : {
 -- built.
 pub signedIn : (sessionId: string) -> Effect<{ sql }, (SqlError | Unauthenticated), { session }>
 pub signedIn = sessionId -> {
-  found <- sql.call(sessionId, "app_public.current_user", {});
+  found <- db.call(sessionId, "app_public.current_user", {});
   match found {
     Some { value: user } ->
       ok({ session: { viewer: () -> Viewer { id: user.id, role: user.role, session: sessionId } } }),
@@ -113,21 +113,24 @@ pub signedIn = sessionId -> {
 }
 
 pub assume postgresStores : Effect<{ sql }, never, { postStore, orgStore }>
-pub postgresStores = ok({
-  postStore: {
-    select: (viewer, filter) -> sql.select(viewer.session, "app_public.posts", filter),
-    insert: (viewer, values) -> sql.insert(viewer.session, "app_public.posts", values),
-    update: (viewer, filter, values) -> sql.update(viewer.session, "app_public.posts", filter, values),
-    delete: (viewer, filter) -> sql.delete(viewer.session, "app_public.posts", filter),
-    byIdAsOwner: id -> sql.callAsOwner("app_public.posts_by_id", id),
-    commentersAsOwner: post -> sql.callAsOwner("app_private.post_commenters", post)
-  },
-  orgStore: {
-    isOwner: (viewer, org) -> sql.call(viewer.session, "app_public.organizations_current_user_is_owner", org),
-    invite: (viewer, org, username) ->
-      sql.call(viewer.session, "app_public.invite_to_organization", { org, username })
-  }
-})
+pub postgresStores = {
+  db <- sql;
+  ok({
+    postStore: {
+      select: (viewer, filter) -> db.select(viewer.session, "app_public.posts", filter),
+      insert: (viewer, values) -> db.insert(viewer.session, "app_public.posts", values),
+      update: (viewer, filter, values) -> db.update(viewer.session, "app_public.posts", filter, values),
+      delete: (viewer, filter) -> db.delete(viewer.session, "app_public.posts", filter),
+      byIdAsOwner: id -> db.callAsOwner("app_public.posts_by_id", id),
+      commentersAsOwner: post -> db.callAsOwner("app_private.post_commenters", post)
+    },
+    orgStore: {
+      isOwner: (viewer, org) -> db.call(viewer.session, "app_public.organizations_current_user_is_owner", org),
+      invite: (viewer, org, username) ->
+        db.call(viewer.session, "app_public.invite_to_organization", { org, username })
+    }
+  })
+}
 
 -- ---------------------------------------------------------------------------
 -- Layers in memory, for tests. canSee has a body, so the fake proves it by

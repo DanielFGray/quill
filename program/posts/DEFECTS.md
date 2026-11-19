@@ -96,7 +96,7 @@ checker has not read these files past them.
 
 ## Found checking the whole program
 
-`quill check program/posts/posts.quill` parses every file and reports 27 errors.
+`quill check program/posts/posts.quill` parses every file; the check still fails on the open items below.
 `sql.quill` is a local, in-memory stand-in for the missing library `quill/sql`: the
 query builder (`column`, `eq`, `all`, `matches`) and the `sql` service.
 
@@ -112,18 +112,18 @@ Fixed in the checker, so the program now checks past them:
   program builds `Post`, `User`, `PostUpdate` and `Fixture` with their constructors.
 - A service member's result fact now implies what its body implies, so
   `createPost` passes a `canEdit` post where `canSee` is needed.
+- **P9 — a layer member that reads another service**: `postgresStores` reads `sql`
+  once with `db <- sql`, and its members close over `db`.
+- **P15 — a match whose arms read a service strips the surface's refinements**:
+  `notifyCommenters` checks.
 
 Still open, each with its own task:
 
-- **P9 — a layer member that reads another service** (schema.quill:118–128): a
-  layer will read `sql` once with `db <- sql` and its members close over `db`.
 - **P13 — lambda parameters take no annotation**: `(p: Post) -> …` does not parse.
   The grammar leaves it out on purpose (grammar.md, section 2), so this is a question.
 - **P14 — a field reader on a named record** (schema.quill:71 and :153, posts.quill
   `recording`): `p -> p.id` infers an open record, which does not unify with `Post`.
   A question: an early expected type, or a deferred field constraint.
-- **P15 — a match whose arms read a service strips the surface's refinements**
-  (posts.quill:92, `notifyCommenters`).
 - **P16 — a string literal for `Body`** (posts.quill:126, 127, 155): the imported
   refinement prints with an empty predicate, and the literal is not decided at compile
   time.
@@ -133,9 +133,9 @@ Still open, each with its own task:
 - **P18 — a `let` of a record literal loses the literal's field facts**
   (schema.quill:158): `insert` builds the post with `author: Some { value: viewer.id }`
   but `canEdit` is not known of it. Returning the literal directly is accepted.
-- **P19 — the in-memory `isOwner` does not establish `isOwnerOf`** (schema.quill:177).
-  This is the program's own gap: `isOwnerOf` has no body, so its declaring module
-  must state it with `assume` after the membership test.
+- **P19 — `assume` states nothing when the body is a block** (schema.quill:120, 121,
+  128, 158, 177): both store layers are `assume` declarations whose body starts with
+  `let` or `<-`, and the checker demands each surface fact instead of stating it.
 
 Changes the program already made to fit the language as it is: the id types use
 constructors `UserIdOf`, `PostIdOf` and `OrgIdOf` (a type and a constructor cannot
