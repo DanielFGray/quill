@@ -1,0 +1,21 @@
+{
+  "apiVersion": "roamancer/v2",
+  "name": "quill",
+  "build": { "memoryMB": 1536 },
+  "services": [
+    {
+      "name": "quill",
+      "image": "registry.cluster:5000/quill",
+      "hostPort": "dynamic",
+      "containerPort": 8080,
+      "healthCheck": { "type": "http", "path": "/" },
+      "cpu": 100,
+      "memoryMB": 64,
+      "networkMode": "bridge",
+      "routes": [{ "host": "quill.example.test" }],
+      "environment": [],
+      "connections": [],
+      "secrets": []
+    }
+  ]
+}

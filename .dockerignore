@@ -1,0 +1,12 @@
+# The build gets an exported git tree (no .git, no node_modules); these keep a local
+# `docker build .` equally small.
+.git
+**/node_modules
+**/dist
+playground/test-results
+playground/playwright-report
+.audit
+.pi
+.scratch
+spike
+bench
