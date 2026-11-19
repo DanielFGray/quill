@@ -147,7 +147,7 @@ func obligationMember(body syntax.Expr, at []string) ([]string, syntax.Span) {
 	return members, node.Info().Span
 }
 
-// recordOf is the record literal a body returns, through lambdas, `let` and `ok(...)`.
+// recordOf is the record literal a body returns, through lambdas, `let`, a block's last expression and `ok(...)`.
 func recordOf(node syntax.Expr) *syntax.RecordExpr {
 	for {
 		switch n := node.(type) {
@@ -157,6 +157,8 @@ func recordOf(node syntax.Expr) *syntax.RecordExpr {
 			node = n.Body
 		case *syntax.LetExpr:
 			node = n.Body
+		case *syntax.DoExpr:
+			node = n.Result
 		case *syntax.Call:
 			if name, isName := n.Function.(*syntax.Name); !isName || name.Text != "ok" || len(n.Arguments) != 1 {
 				return nil
@@ -313,6 +315,8 @@ func returnedValues(body syntax.Expr) map[syntax.Expr][]string {
 				node, members = n.Body, resultMembers(members)
 			case *syntax.LetExpr:
 				node = n.Body
+			case *syntax.DoExpr:
+				node = n.Result
 			case *syntax.RecordExpr:
 				if n.Base != nil {
 					return

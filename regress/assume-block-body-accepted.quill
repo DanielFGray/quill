@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: assume-block-body-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#assume. An assumed binding whose body is a block states its result fact at the block's last expression, as it does for the same body without the block.
+import "quill/prelude"
+fact owns(who, org)
+service orgs : { isOwner: (who: int, org: int) -> bool where b -> b => owns(who, org) }
+assume fake : (n: int) -> Effect<{}, never, { orgs }>
+fake = n -> { let r = Ref.new(0); ok({ orgs: { isOwner: (who, org) -> who == n } }) }
+main = ok(())
