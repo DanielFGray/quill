@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: named-record-update-two-constructors-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: has 2 constructors
+-- feature: record-update
+-- role: must-reject
+-- note: A type with several constructors has no fields common to all its values, so it has no record update.
+type Shape = Circle { r: int } | Square { s: int }
+grow : Shape -> Shape
+grow = s -> { ...s, r: 1 }

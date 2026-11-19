@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: named-record-update-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: record-update
+-- role: must-compile
+-- note: A named record updated at a field is a value of that type, built by its constructor; a type parameter may change (design.md#record-update).
+type Post = { id: int, body: string }
+type Box<a> = BoxOf { v: a, n: int }
+rename : (Post, string) -> Post
+rename = (p, b) -> { ...p, body: b }
+convert : Box<int> -> Box<string>
+convert = b -> { ...b, v: "x" }

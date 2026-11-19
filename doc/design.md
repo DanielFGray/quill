@@ -1783,8 +1783,8 @@ one.
      refinement the body does not carry is taken as stated and listed. An `assume` with
      nothing to state is refused as unnecessary. A refinement a call inside the body
      demands of its argument is not taken, so it still needs a proof. A refinement is taken only where the body returns the value (the body, a returned lambda's body, the argument of a returned `ok`), so a call argument never meets it. Today the body of a
-     layer proves no member fact, because the record argument of `ok(...)` is not given the
-     expected type and the checker cannot call a fact as a value to prove it by filtering;
+     layer proves no member fact, because the checker cannot call a fact as a value to prove
+     it by filtering (the record argument of `ok(...)` does meet the expected type, and its member lambdas get their parameter types from it);
      so the in-memory layer lists `select` and `insert` as well as `isOwner`.
    - **The obligation list.** The compiler lists every unproved result obligation with its
      location, one per obligation and not per keyword: an `assume postgresStores` counts
@@ -2193,6 +2193,18 @@ base lacks is refused, as in the first form. A closed row emits an explicit lite
 `{ a: base.a, b: base.b, f: e }`, with one shape and no iteration over properties; the
 second form binds `other` once and reads each of its fields. Only
 an open row copies.
+
+A base of a named record type T, a `type` with one constructor whose payload is a record
+(`type Post = { id: int, body: string }` included), gives a value of T built with T's
+constructor, in the same explicit-literal form. The base is bound once and each field
+that is not updated is read from it. Each updated field is checked against the type T
+declares for it, with T's type parameters instantiated afresh for the result, so a
+`Box<int>` updated at its `a`-typed field may give a `Box<string>`, as in Haskell's
+record update, and a field whose declared type names no parameter keeps its type. In the
+second form `other` is a named record or a structural record, and its fields must be a
+subset of T's. A type with several constructors has no record update and is refused, since
+its fields differ by case. Prior art: OCaml `{ p with f = e }`, Rust `T { f, ..p }`,
+[Haskell's record update](https://www.haskell.org/onlinereport/haskell2010/haskellch3.html#x8-490003.15).
 
 <a id="service-keys"></a>
 

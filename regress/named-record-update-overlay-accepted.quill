@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: named-record-update-overlay-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: record-update
+-- role: must-compile
+-- note: The second spread of a named record update may be a named record whose fields are a subset of the base's (design.md#record-update).
+type Post = { id: int, body: string }
+type PostUpdate = { body: string }
+apply : (Post, PostUpdate) -> Post
+apply = (p, u) -> { ...p, ...u }

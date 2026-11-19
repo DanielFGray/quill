@@ -4772,7 +4772,7 @@ func (c *Checker) inferOKExpected(call *syntax.Call, local map[string]localBindi
 // overlay's fields replace the base's, so the base must hold every one of them: the
 // base is unified with the same row a literal update of those fields demands. The
 // result is a let that binds the overlay once and an Update that reads each field from it.
-func (c *Checker) inferOverlayUpdate(n *syntax.RecordExpr, local map[string]localBinding, info func(types.Type) ExprInfo) Expr {
+func (c *Checker) inferOverlayUpdate(n *syntax.RecordExpr, base Expr, local map[string]localBinding, info func(types.Type) ExprInfo) Expr {
 	overlay := c.infer(n.Overlay, local, nil)
 	overlayType := c.u.Resolve(c.expandAliases(c.u.Resolve(overlay.Info().Type)))
 	entries := coreRecordEntries(overlayType)
@@ -4791,7 +4791,6 @@ func (c *Checker) inferOverlayUpdate(n *syntax.RecordExpr, local map[string]loca
 	for _, label := range labels {
 		inputRow = types.Member(label, c.freshType(), inputRow)
 	}
-	base := c.infer(n.Base, local, nil)
 	c.unify(n.Span, "record update", base.Info().Type, types.Record(inputRow))
 	name := fmt.Sprintf("$overlay%d", n.Span.Start.Offset)
 	bound := &Name{ExprInfo: ExprInfo{Span: n.Overlay.Info().Span, Type: overlayType}, Text: name}
@@ -4803,6 +4802,111 @@ func (c *Checker) inferOverlayUpdate(n *syntax.RecordExpr, local map[string]loca
 	}
 	update := &Update{ExprInfo: info(types.Record(output)), Base: base, Fields: fields}
 	return &Let{ExprInfo: update.ExprInfo, Bindings: []LetBinding{{Name: name, Value: overlay}}, Body: update}
+}
+
+// inferNamedUpdate checks `{ ...p, f: e }` and `{ ...p, ...q }` where p has a named
+// record type T (design.md#record-update). T's one constructor builds the result: the
+// base is read at one instantiation of T, the result is T at a second, fresh one, and
+// a field that is not updated is read from the base, so it ties the two instantiations
+// together at that field's type. It answers false when the base is not a named type,
+// and the structural rules take over.
+func (c *Checker) inferNamedUpdate(n *syntax.RecordExpr, base Expr, local map[string]localBinding, info func(types.Type) ExprInfo) (Expr, bool) {
+	app, ok := c.u.Head(base.Info().Type).(types.Apply)
+	if !ok {
+		return nil, false
+	}
+	constructors := c.constructorsOf(constructorID(app.Con))
+	if len(constructors) == 0 {
+		return nil, false
+	}
+	failed := func() (Expr, bool) { return &Record{ExprInfo: info(c.freshType())}, true }
+	if len(constructors) > 1 {
+		c.report(n.Span, "record update", fmt.Sprintf("record update: %s has %d constructors, and only a type with one constructor has fields to update", types.Print(c.u.Resolve(base.Info().Type)), len(constructors)), nil, nil)
+		return failed()
+	}
+	con := constructors[0]
+	if c.refuseOpaque(n.Span, con) {
+		return failed()
+	}
+	resultOf := func(t types.Type) types.Type {
+		if f, ok := t.(types.Func); ok {
+			return f.Result()
+		}
+		return t
+	}
+	oldType, oldFields := c.instantiateConstructor(con)
+	newType, newFields := c.instantiateConstructor(con)
+	c.unify(n.Span, "record update", resultOf(oldType), base.Info().Type)
+
+	baseName := fmt.Sprintf("$base%d", n.Span.Start.Offset)
+	bound := &Name{ExprInfo: ExprInfo{Span: n.Base.Info().Span, Type: base.Info().Type}, Text: baseName}
+	values := map[string]Expr{}
+	bindings := []LetBinding{{Name: baseName, Value: base}}
+	known := func(label string, span syntax.Span) bool {
+		if _, declared := newFields[label]; !declared {
+			c.report(span, label, fmt.Sprintf("record update: %s has no field %s", types.Print(c.u.Resolve(base.Info().Type)), label), nil, nil)
+			return false
+		}
+		return true
+	}
+	if n.Overlay != nil {
+		overlay := c.infer(n.Overlay, local, nil)
+		overlayType := c.u.Resolve(c.expandAliases(c.u.Resolve(overlay.Info().Type)))
+		var entries []types.Entry
+		if view, named := c.singleConstructorRecord(types.Record(types.RowEmpty{}), overlayType); named {
+			entries = coreRecordEntries(view)
+		} else {
+			entries = coreRecordEntries(overlayType)
+		}
+		if len(entries) == 0 {
+			c.report(n.Overlay.Info().Span, "record update", "record update: the second spread must be a record with fields", nil, nil)
+			return failed()
+		}
+		overlayName := fmt.Sprintf("$overlay%d", n.Span.Start.Offset)
+		overlayBound := &Name{ExprInfo: ExprInfo{Span: n.Overlay.Info().Span, Type: overlayType}, Text: overlayName}
+		bindings = append(bindings, LetBinding{Name: overlayName, Value: overlay})
+		for _, entry := range entries {
+			if !known(entry.Label, n.Overlay.Info().Span) {
+				continue
+			}
+			c.flow(n.Overlay.Info().Span, entry.Label, newFields[entry.Label], entry.Type, n.Overlay)
+			values[entry.Label] = &Select{ExprInfo: ExprInfo{Span: n.Overlay.Info().Span, Type: entry.Type}, Value: overlayBound, Field: entry.Label}
+		}
+	}
+	for _, field := range n.Fields {
+		if _, twice := values[field.Name]; twice {
+			c.report(field.Span, field.Name, "S12: duplicate record field", nil, nil)
+			continue
+		}
+		if !known(field.Name, field.Span) {
+			c.infer(field.Value, local, nil)
+			continue
+		}
+		value := c.infer(field.Value, local, newFields[field.Name])
+		c.flow(field.Span, field.Name, newFields[field.Name], value.Info().Type, field.Value)
+		values[field.Name] = value
+	}
+	ordered := make([]RecordField, 0, len(con.order))
+	for _, label := range con.order {
+		value, updated := values[label]
+		if !updated {
+			c.unify(n.Span, label, newFields[label], oldFields[label])
+			value = &Select{ExprInfo: ExprInfo{Span: n.Base.Info().Span, Type: oldFields[label]}, Value: bound, Field: label}
+		}
+		ordered = append(ordered, RecordField{Label: label, Value: value})
+	}
+	build := &Construct{ExprInfo: info(resultOf(newType)), Constructor: c.constructorName(con), Fields: ordered, Representation: con.repr}
+	return &Let{ExprInfo: build.ExprInfo, Bindings: bindings, Body: build}, true
+}
+
+// constructorName is the name a constructor value is written with.
+func (c *Checker) constructorName(con constructor) string {
+	for name, candidate := range c.constructors {
+		if candidate.parent == con.parent && candidate.ordinal == con.ordinal {
+			return name
+		}
+	}
+	return ""
 }
 
 func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBinding, expected types.Type) Expr {
@@ -5295,8 +5399,12 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			fields, entries := inferFields()
 			return &Record{ExprInfo: info(types.Record(types.Row(entries...))), Fields: fields}
 		}
+		base := c.infer(n.Base, local, nil)
+		if update, ok := c.inferNamedUpdate(n, base, local, info); ok {
+			return update
+		}
 		if n.Overlay != nil {
-			return c.inferOverlayUpdate(n, local, info)
+			return c.inferOverlayUpdate(n, base, local, info)
 		}
 		labels := make([]string, 0, len(n.Fields))
 		for _, field := range n.Fields {
@@ -5312,7 +5420,6 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			inputRow = types.Member(label, c.freshType(), inputRow)
 		}
 		input := types.Type(types.Record(inputRow))
-		base := c.infer(n.Base, local, nil)
 		c.unify(n.Span, "record update", base.Info().Type, input)
 		fields, _ := inferFields()
 		output := types.Type(tail)

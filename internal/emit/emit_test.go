@@ -243,6 +243,23 @@ updated = { ...base, ...patch }
 	}
 }
 
+// A named record update builds the type's value from the base's fields and the new
+// ones, and reads the base once.
+func TestNamedRecordUpdateBuildsTheConstructorValue(t *testing.T) {
+	program := checkSource(t, "named-record-update.quill", `
+type Post = { id: int, body: string }
+rename : (Post, string) -> Post
+rename = (p, b) -> { ...p, body: b }
+`)
+	src := Emit(program, absRuntime(t))
+	if !strings.Contains(src, "id: $$base") || !strings.Contains(src, ".id") {
+		t.Fatalf("named update must read the kept field from the bound base:\n%s", src)
+	}
+	if strings.Contains(src, "...p") {
+		t.Fatalf("named update emitted a spread:\n%s", src)
+	}
+}
+
 // Fields of one record type share one canonical order, so the literal reads
 // them in that order; the values themselves are still evaluated in source
 // order, which the temporaries here prove.

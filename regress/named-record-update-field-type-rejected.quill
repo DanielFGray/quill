@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: named-record-update-field-type-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: string and int do not unify
+-- feature: record-update
+-- role: must-reject
+-- note: An updated field is checked against the field type the named record declares.
+type Post = { id: int, body: string }
+bad : (Post, int) -> Post
+bad = (p, n) -> { ...p, body: n }
