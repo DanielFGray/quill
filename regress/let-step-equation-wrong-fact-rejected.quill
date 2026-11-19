@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: let-step-equation-wrong-fact-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: nothing is known of
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#let-equations. Control for let-step-equation-accepted: the let-bound value is a different owner, so the equation does not give the declared fact.
+import "quill/prelude"
+type Item = { owner: Option<int>, open: bool }
+fact mine(who, item) = item.owner == Some { value: who }
+make : (who: int) -> Item where i -> mine(who, i)
+make = who -> {
+  let item = Item { owner: None, open: false };
+  item
+}
+main = ok(())

@@ -79,6 +79,7 @@ func (c *Checker) inferBlockStep(expression *syntax.DoExpr, step syntax.Step, va
 		if c.addReturnedResultFact(value.Info().Type, step.Value, name, child) {
 			c.widenResultBinding(name, child)
 		}
+		c.addLetEquation(name, step.Value, child[name], value.Info().Type)
 		return Step{Name: name, Value: value, Kind: step.Kind}, true
 	case syntax.EffectStep, syntax.DiscardStep:
 		if !isEffect && !isMonad {

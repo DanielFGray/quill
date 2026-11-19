@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: let-step-equation-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#let-equations. A let step of a pure value in a block makes name == value known in the rest of the block, so returning the name proves what returning the literal proves.
+import "quill/prelude"
+type Item = { owner: Option<int>, open: bool }
+fact mine(who, item) = item.owner == Some { value: who }
+make : (who: int) -> Item where i -> mine(who, i)
+make = who -> {
+  let item = Item { owner: Some { value: who }, open: false };
+  item
+}
+main = ok(())

@@ -4979,7 +4979,7 @@ func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBin
 		if c.addReturnedResultFact(value.Info().Type, binding.Value, binding.Name, child) {
 			c.widenResultBinding(binding.Name, child)
 		}
-		c.addLetEquation(binding, child[binding.Name], value.Info().Type)
+		c.addLetEquation(binding.Name, binding.Value, child[binding.Name], value.Info().Type)
 	}
 	body := c.infer(expression.Body, child, expected)
 	if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(expression.Body) {
@@ -4993,14 +4993,14 @@ func (c *Checker) inferLet(expression *syntax.LetExpr, local map[string]localBin
 // pure: its type is not an Effect and equals itself (equalsItself), and every call in it is pure. The name keeps
 // its binding identity, so the decider reads the equation as a definition of
 // that binding (design.md#let-equations). An effectful value adds nothing.
-func (c *Checker) addLetEquation(binding syntax.LetBinding, local localBinding, valueType types.Type) {
+func (c *Checker) addLetEquation(name string, source syntax.Expr, local localBinding, valueType types.Type) {
 	// The name equals its value only where the value equals itself under the
 	// emitted ==: not a float scalar, whose === is false for NaN.
 	if !c.pureType(valueType) || isProofResult(valueType) || !c.equalsItself(valueType) {
 		return
 	}
 	pure := true
-	walkSyntaxUntil(binding.Value, func(node syntax.Expr) bool {
+	walkSyntaxUntil(source, func(node syntax.Expr) bool {
 		if call, ok := node.(*syntax.Call); ok && !c.pureCall(call) {
 			pure = false
 		}
@@ -5009,9 +5009,9 @@ func (c *Checker) addLetEquation(binding syntax.LetBinding, local localBinding, 
 	if !pure {
 		return
 	}
-	name := &syntax.Name{Text: binding.Name, Kind: syntax.LowerName}
-	c.bindings[name] = local.id
-	equation := &syntax.Binary{Operator: syntax.Equal, Left: name, Right: binding.Value, Identity: true}
+	ref := &syntax.Name{Text: name, Kind: syntax.LowerName}
+	c.bindings[ref] = local.id
+	equation := &syntax.Binary{Operator: syntax.Equal, Left: ref, Right: source, Identity: true}
 	c.knownFacts = append(append([]fact(nil), c.knownFacts...), fact{atom: equation})
 }
 
