@@ -85,18 +85,24 @@ func (c *Checker) recordForNamedRecord(expected, actual types.Type) (string, boo
 	if !ok {
 		return "", false
 	}
-	// The constructor's name is its key in c.constructors, and it may differ from
-	// the type's: `type Wrapper = | Box { v: int }` is built as Box { v: ... }.
+	// The constructor's name may differ from the type's: `type Wrapper = | Box { v:
+	// int }` is built as Box { v: ... }. The hint spells it as this file binds it,
+	// `Geo.Box` under a namespace.
 	parent := constructorID(app.Con)
-	var conName string
+	var declared DeclarationID
 	var con constructor
 	count := 0
 	for n, k := range c.constructorsOfType(parent) {
-		conName, con, count = n, k, count+1
+		declared, con, count = n, k, count+1
 	}
 	if count != 1 || c.foreignOpaque(con) || len(con.order) == 0 {
 		return "", false
 	}
+	spellings := c.scope.spellings(declared)
+	if len(spellings) == 0 {
+		return "", false
+	}
+	conName := spellings[0]
 	fields := make([]string, 0, len(con.order))
 	for _, field := range con.order {
 		fields = append(fields, field+": ...")

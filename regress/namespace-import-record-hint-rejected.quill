@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: namespace-import-record-hint-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: build it as Geo.TooBig { size: ... }
+-- feature: modules
+-- role: must-reject
+-- note: A record literal where a named record type is expected is refused, and the hint spells the constructor as this file binds it. The file reaches TooBig only through the namespace Geo, so the hint names Geo.TooBig, which the file can write (design.md#checker-scope).
+import "namespace-import-lib.quill" as Geo
+f : Geo.TooBig -> int
+f = e -> 0
+main = ok(f({ size: 1 }))

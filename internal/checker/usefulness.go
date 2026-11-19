@@ -523,8 +523,8 @@ func (c *Checker) constructorNames(typ types.Type) []string {
 		return nil
 	}
 	var names []string
-	for name := range c.constructorsOfType(constructorID(app.Con)) {
-		names = append(names, name)
+	for id := range c.constructorsOfType(constructorID(app.Con)) {
+		names = append(names, id.Name)
 	}
 	if len(names) == 0 {
 		names = c.unionMembers[constructorID(app.Con)]
@@ -756,8 +756,8 @@ func (c *Checker) constructorOfType(typ types.Type, name string) (constructor, b
 	if !isApply {
 		return constructor{}, false
 	}
-	for declared, con := range c.constructorsOfType(constructorID(app.Con)) {
-		if declared == name {
+	for id, con := range c.constructorsOfType(constructorID(app.Con)) {
+		if id.Name == name {
 			return con, true
 		}
 	}

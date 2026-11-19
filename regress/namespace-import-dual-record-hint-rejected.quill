@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: namespace-import-dual-record-hint-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: build it as TooBig { size: ... }
+-- feature: modules
+-- role: must-reject
+-- note: A braced import and a namespace import that reach one constructor reach one declaration, so the type has one constructor and the hint is given. It spells the constructor by its bare name, the first the file binds it under (design.md#checker-scope).
+import "namespace-import-lib.quill" { TooBig }
+import "namespace-import-lib.quill" as Geo
+f : Geo.TooBig -> int
+f = e -> 0
+main = ok(f({ size: 1 }))

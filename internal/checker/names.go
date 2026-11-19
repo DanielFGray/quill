@@ -5,6 +5,7 @@ import (
 	"maps"
 	"quill/internal/syntax"
 	"quill/internal/types"
+	"slices"
 	"strings"
 )
 
@@ -74,6 +75,22 @@ func (s *moduleScope) names() iter.Seq2[string, DeclarationID] {
 			}
 		}
 	}
+}
+
+// spellings lists each name the module binds id under: the bare name if the
+// module binds it to id, then `Ns.name` for each namespace that holds id, in
+// namespace order. A message that tells the author what to write uses the first.
+func (s *moduleScope) spellings(id DeclarationID) []string {
+	var names []string
+	if s.bare[id.Name] == id {
+		names = append(names, id.Name)
+	}
+	for _, prefix := range slices.Sorted(maps.Keys(s.namespaces)) {
+		if s.namespaces[prefix].members[id.Name] == id {
+			names = append(names, prefix+"."+id.Name)
+		}
+	}
+	return names
 }
 
 // namespace is one namespace import: the import, and each public declaration of
@@ -224,17 +241,16 @@ func (c *Checker) setConstructor(id DeclarationID, con constructor) {
 }
 
 // constructorsOfType yields each constructor of the declared type parent that the
-// module knows, under its declared name, which is its tag at run time. A
-// constructor the file reaches only through a namespace comes under its declared
-// name too.
-func (c *Checker) constructorsOfType(parent DeclarationID) iter.Seq2[string, constructor] {
-	return func(yield func(string, constructor) bool) {
+// module knows, by its identity. The identity's name is the declared name, which
+// is the tag at run time, whichever name the file binds the constructor under.
+func (c *Checker) constructorsOfType(parent DeclarationID) iter.Seq2[DeclarationID, constructor] {
+	return func(yield func(DeclarationID, constructor) bool) {
 		declaration := c.objects[parent]
 		if declaration == nil {
 			return
 		}
 		for _, id := range declaration.constructors {
-			if !yield(id.Name, *c.objects[id].constructor) {
+			if !yield(id, *c.objects[id].constructor) {
 				return
 			}
 		}

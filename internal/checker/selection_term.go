@@ -178,16 +178,16 @@ func isTypeVar(t types.Type) bool {
 	return ok
 }
 
-// siblingNames lists the declared names of a type's constructors in declaration order, so a
-// reading that visits each constructor gives one verdict whatever the map order.
-func (c *Checker) siblingNames(parent DeclarationID) []string {
-	ordinals := map[string]int{}
-	for name, con := range c.constructorsOfType(parent) {
-		ordinals[name] = con.ordinal
+// siblings lists the identities of a type's constructors in declaration order, so a
+// reading that visits each constructor gives one verdict whatever the import order.
+func (c *Checker) siblings(parent DeclarationID) []DeclarationID {
+	ordinals := map[DeclarationID]int{}
+	for id, con := range c.constructorsOfType(parent) {
+		ordinals[id] = con.ordinal
 	}
-	names := slices.Collect(maps.Keys(ordinals))
-	slices.SortFunc(names, func(a, b string) int { return ordinals[a] - ordinals[b] })
-	return names
+	ids := slices.Collect(maps.Keys(ordinals))
+	slices.SortFunc(ids, func(a, b DeclarationID) int { return ordinals[a] - ordinals[b] })
+	return ids
 }
 
 // selectionTermFacts lists the refinements that every selection in goal holds, read from the

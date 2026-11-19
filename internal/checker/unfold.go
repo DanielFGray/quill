@@ -996,25 +996,25 @@ func (u *unfoldRun) constructorOf(value syntax.Expr, name string) *syntax.Constr
 	if !ok {
 		return nil
 	}
-	// A probe is spelled with the qualifier written before name, so it reads as
-	// the term a match on name builds.
-	qualifier := name[:strings.LastIndexByte(name, '.')+1]
+	// The decider compares constructors by spelling, so each sibling is probed under
+	// every name the file binds it under. A fact can name it only by one of those.
 	var given *syntax.Construct
-	for _, declared := range u.c.siblingNames(pattern.parent) {
-		sibling := qualifier + declared
-		con, _ := u.c.constructorNamed(sibling)
-		fields := make([]syntax.PayloadField, len(con.order))
-		for i, field := range con.order {
-			fields[i] = syntax.PayloadField{Name: field, Value: u.c.constructorSelection(value, sibling, field)}
+	for _, id := range u.c.siblings(pattern.parent) {
+		con := *u.c.objects[id].constructor
+		for _, sibling := range u.c.scope.spellings(id) {
+			fields := make([]syntax.PayloadField, len(con.order))
+			for i, field := range con.order {
+				fields[i] = syntax.PayloadField{Name: field, Value: u.c.constructorSelection(value, sibling, field)}
+			}
+			probe := &syntax.Construct{Constructor: &syntax.Name{Text: sibling, Kind: syntax.UpperName}, Fields: fields}
+			if !u.holds(matchFactEqual(value, probe, true)) {
+				continue
+			}
+			if given != nil {
+				return nil
+			}
+			given = probe
 		}
-		probe := &syntax.Construct{Constructor: &syntax.Name{Text: sibling, Kind: syntax.UpperName}, Fields: fields}
-		if !u.holds(matchFactEqual(value, probe, true)) {
-			continue
-		}
-		if given != nil {
-			return nil
-		}
-		given = probe
 	}
 	return given
 }

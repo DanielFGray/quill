@@ -91,8 +91,8 @@ func (c *Checker) shapeCases(names []string) []shapeCase {
 func (c *Checker) casesOf(id DeclarationID) ([]shapeCase, types.Representation) {
 	var cases []shapeCase
 	representation := types.NotData
-	for name, ctor := range c.constructorsOfType(id) {
-		cases = append(cases, shapeCase{name: name, order: ctor.order, fields: ctor.fields})
+	for con, ctor := range c.constructorsOfType(id) {
+		cases = append(cases, shapeCase{name: con.Name, order: ctor.order, fields: ctor.fields})
 		representation = ctor.repr
 	}
 	slices.SortFunc(cases, func(a, b shapeCase) int { return strings.Compare(a.name, b.name) })
