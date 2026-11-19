@@ -325,7 +325,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					imported.fact = new(*ex.fact)
 					c.allFacts[FactKey{ex.fact.owner, n.Text}] = *ex.fact
 					if ex.fact.body != nil {
-						imported.predicateAlias = &predicateAliasInfo{name: local, params: ex.fact.params, body: ex.fact.body}
+						imported.predicateAlias = &predicateAliasInfo{params: ex.fact.params, body: ex.fact.body}
 					}
 					continue
 				}

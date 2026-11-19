@@ -343,7 +343,6 @@ func rebuildAll(children []types.Type, with func(types.Type) types.Type) []types
 // `alias mayRead(user, path) = P` names a predicate over its parameters. It emits
 // nothing; the checker expands it where a demand or a fact names it.
 type predicateAliasInfo struct {
-	name   string
 	params []string
 	body   types.PredicateExpr
 	span   syntax.Span
@@ -372,7 +371,7 @@ func (info predicateAliasInfo) fitsPredicates(arguments []types.PredicateExpr) b
 // collectPredicateAlias records a predicate alias before checking uses, including
 // uses that appear earlier.
 func (c *Checker) collectPredicateAlias(d *syntax.PredicateAliasDecl) {
-	c.define(d.Name).predicateAlias = &predicateAliasInfo{name: d.Name, params: d.Params, body: d.Body, span: d.Span}
+	c.define(d.Name).predicateAlias = &predicateAliasInfo{params: d.Params, body: d.Body, span: d.Span}
 }
 
 // expandPredicateAlias replaces every predicate-alias call in expr by what the
@@ -625,7 +624,7 @@ func (c *Checker) collectFact(d *syntax.FactDecl) {
 	if d.Body == nil {
 		return
 	}
-	c.define(d.Name).predicateAlias = &predicateAliasInfo{name: d.Name, params: d.Params, body: d.Body, span: d.Span}
+	c.define(d.Name).predicateAlias = &predicateAliasInfo{params: d.Params, body: d.Body, span: d.Span}
 	c.validateIntPredicate(d.Body, d.Span)
 }
 
@@ -702,7 +701,7 @@ func (c *Checker) aliasFor(name, module string) (predicateAliasInfo, bool) {
 		if !ok || fact.body == nil {
 			return predicateAliasInfo{}, false
 		}
-		return predicateAliasInfo{name: name, params: fact.params, body: fact.body}, true
+		return predicateAliasInfo{params: fact.params, body: fact.body}, true
 	}
 	info, ok := c.predicateAliasNamed(name)
 	return info, ok
