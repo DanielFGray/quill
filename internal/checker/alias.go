@@ -26,7 +26,7 @@ func (c *Checker) expandAliases(t types.Type) types.Type {
 // collectAlias records an alias before checking uses, including uses that appear earlier.
 func (c *Checker) collectAlias(d *syntax.AliasDecl) {
 	c.aliases[d.Name] = aliasInfo{
-		identity: c.identities[d.Name],
+		identity: c.scope.id(d.Name),
 		params:   d.Params,
 		target:   c.aliasTarget(d),
 		rows:     c.aliasRowParams(d.Target, d.Params),
@@ -106,7 +106,7 @@ type aliasInfo struct {
 // aliasTarget makes the declaration's parameters rigid until an application
 // substitutes its own arguments.
 func (c *Checker) aliasTarget(d *syntax.AliasDecl) types.Type {
-	owner := c.identities[d.Name]
+	owner := c.scope.id(d.Name)
 	var rigid func(types.Type) types.Type
 	rigid = func(t types.Type) types.Type {
 		if placeholder, ok := t.(types.Var); ok {
@@ -646,7 +646,7 @@ func (c *Checker) inferFactName(n *syntax.Name, info func(types.Type) ExprInfo) 
 	for i := range params {
 		params[i] = c.freshType()
 	}
-	return &Name{ExprInfo: info(types.Function(params, types.Bool)), Text: n.Text, Declaration: c.identities[n.Text]}, true
+	return &Name{ExprInfo: info(types.Function(params, types.Bool)), Text: n.Text, Declaration: c.scope.id(n.Text)}, true
 }
 
 // ownerNote explains an unestablished goal that names a bodiless fact another module
@@ -679,7 +679,7 @@ func (c *Checker) qualifyFacts(t types.Type) types.Type {
 		return mapPredNames(pred, func(name types.PredName) types.PredicateExpr {
 			if protocolFacts && name.Module == "" && name.ID == 0 && !slices.Contains(bound, name.Name) {
 				// A protocol named in a fact use keeps the module that declares it.
-				if id := c.identities[name.Name]; c.protocols[id].declaration != nil && len(c.protocols[id].declaration.Facts) > 0 {
+				if id := c.scope.id(name.Name); c.protocols[id].declaration != nil && len(c.protocols[id].declaration.Facts) > 0 {
 					name.Module = id.Module
 					return name
 				}

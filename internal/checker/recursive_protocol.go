@@ -19,8 +19,8 @@ func (c *Checker) finishRecursiveConstraints(group []int, declarations []syntax.
 	members := map[DeclarationID]int{}
 	for _, index := range group {
 		bind := checked[index]
-		if c.open[bind.Name] && c.identities[bind.Name] != (DeclarationID{}) {
-			members[c.identities[bind.Name]] = index
+		if c.open[bind.Name] && c.scope.id(bind.Name) != (DeclarationID{}) {
+			members[c.scope.id(bind.Name)] = index
 		}
 	}
 	for changed := true; changed; {

@@ -208,7 +208,7 @@ func (c *Checker) checkedBlock(expression *syntax.DoExpr, state blockInference) 
 	if state.mode == blockMonadEffect {
 		typ = types.EffectOf(types.Record(c.composeRows(expression.Span, state.requirements)), c.composeRows(expression.Span, state.effects), state.last)
 	} else if state.mode == blockMonadGeneric {
-		predicate := types.Predicate{Module: c.identities["Monad"].Module, Protocol: "Monad", Args: []types.Type{state.monad}}
+		predicate := types.Predicate{Module: c.scope.id("Monad").Module, Protocol: "Monad", Args: []types.Type{state.monad}}
 		c.activePredicates = append(c.activePredicates, predicate)
 		typ = applyMonad(state.monad, state.last)
 		return &Do{ExprInfo: ExprInfo{Span: expression.Span, Type: typ, Predicates: []types.Predicate{predicate}}, Steps: state.steps}

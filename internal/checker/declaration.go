@@ -15,7 +15,7 @@ func (c *Checker) collectDeclarations(declarations []syntax.Decl) {
 			if !name.isType {
 				continue
 			}
-			id := c.identities[name.name]
+			id := c.scope.id(name.name)
 			c.typeParams[id] = name.params
 			c.typeOwners[id] = c.file
 			if name.isADT {
@@ -100,7 +100,7 @@ func containsMutableType(t types.Type) bool {
 }
 
 func (c *Checker) namedConstructor(name string) types.Con {
-	id, found := c.identities[name]
+	id, found := c.scope.lookup(name)
 	if found {
 		// A type names its declaration, not the namespace it was reached through
 		// (design.md#namespace-imports).
@@ -113,7 +113,7 @@ func (c *Checker) namedConstructor(name string) types.Con {
 // carry their declaration, including when the declaring name is hidden locally.
 func (c *Checker) resolveConstructor(con types.Con) types.Con {
 	if con.Module == "" {
-		id, found := c.identities[con.Name]
+		id, found := c.scope.lookup(con.Name)
 		if !found {
 			return con
 		}
@@ -131,7 +131,7 @@ func (c *Checker) elaboratePredicates(predicates []types.Predicate) []types.Pred
 		if predicate.Module == "" {
 			// A qualified protocol name resolves to its declaration
 			// (design.md#namespace-imports).
-			id := c.identities[predicate.Protocol]
+			id := c.scope.id(predicate.Protocol)
 			predicate.Module = id.Module
 			if id.Name != "" {
 				predicate.Protocol = id.Name
@@ -149,7 +149,7 @@ func (c *Checker) elaboratePredicates(predicates []types.Predicate) []types.Pred
 func (c *Checker) elaborateProtocol(declaration *syntax.ProtocolDecl) *syntax.ProtocolDecl {
 	resolved := *declaration
 	resolved.Facts = append([]syntax.ProtocolFact(nil), declaration.Facts...)
-	self := c.identities[declaration.Name]
+	self := c.scope.id(declaration.Name)
 	resolved.Methods = append([]syntax.ProtocolMethod(nil), declaration.Methods...)
 	for i := range resolved.Methods {
 		resolved.Methods[i].Type = c.expandAliases(qualifyProtocolFactHeads(resolved.Methods[i].Type, declaration.Name, self, declaration.Facts))

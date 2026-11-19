@@ -33,7 +33,7 @@ func (c *Checker) entryFormOf(function syntax.Expr, local map[string]localBindin
 	if _, shadowed := local[name.Text]; shadowed {
 		return noEntry
 	}
-	switch c.identities[name.Text] {
+	switch c.scope.id(name.Text) {
 	case coreSync, coreTrySync:
 		return syncEntry
 	case corePromise, coreTryPromise:

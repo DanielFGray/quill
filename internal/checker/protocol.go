@@ -67,13 +67,13 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 				c.reportUnify(protocol.Span, protocol.Name, "protocol: cannot infer parameter kind: "+err.Error(), nil, nil, err)
 			}
 		}
-		c.validateProtocolFacts(protocol, c.protocols[c.identities[protocol.Name]].declaration)
-		info := c.protocols[c.identities[protocol.Name]]
+		c.validateProtocolFacts(protocol, c.protocols[c.scope.id(protocol.Name)].declaration)
+		info := c.protocols[c.scope.id(protocol.Name)]
 		info.paramKinds = make([]string, len(protocol.Params))
 		for i, parameter := range protocol.Params {
 			info.paramKinds[i] = c.u.KindOfVariable(parameter)
 		}
-		c.protocols[c.identities[protocol.Name]] = info
+		c.protocols[c.scope.id(protocol.Name)] = info
 	}
 	c.validateRequirementCycles(declarations)
 	for _, declaration := range declarations {
@@ -85,7 +85,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 			c.report(implementation.Span, implementation.Protocol, "derive: cannot derive "+implementation.Protocol+"; only the prelude's Decode and Encode derive", nil, nil)
 			continue
 		}
-		protocol, exists := c.protocols[c.identities[implementation.Protocol]]
+		protocol, exists := c.protocols[c.scope.id(implementation.Protocol)]
 		if !exists {
 			c.report(implementation.Span, implementation.Protocol, c.unboundMessage(implementation.Protocol, "protocol: unknown protocol", nil), nil, nil)
 			continue
@@ -107,7 +107,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 		if !c.validateFundepCoverage(protocol.declaration, implementation) {
 			continue
 		}
-		c.validateImplementationFacts(implementation, protocol, c.identities[implementation.Protocol])
+		c.validateImplementationFacts(implementation, protocol, c.scope.id(implementation.Protocol))
 		validHead := true
 		for i, argument := range implementation.Args {
 			if applied, ok := argument.(types.Apply); ok {
@@ -196,7 +196,7 @@ func (c *Checker) completeTypeConstructors(t types.Type) types.Type {
 
 func (c *Checker) validateProtocolConstraints(constraints []syntax.ProtocolConstraint) {
 	for _, constraint := range constraints {
-		protocol, ok := c.protocols[c.identities[constraint.Protocol]]
+		protocol, ok := c.protocols[c.scope.id(constraint.Protocol)]
 		if !ok {
 			c.report(constraint.Span, constraint.Protocol, c.unboundMessage(constraint.Protocol, "protocol: unknown protocol", nil), nil, nil)
 			continue
@@ -211,7 +211,7 @@ func (c *Checker) validateProtocolConstraints(constraints []syntax.ProtocolConst
 func (c *Checker) validateProtocolConstraintKinds(declarations []syntax.Decl) {
 	validate := func(constraints []syntax.ProtocolConstraint) {
 		for _, constraint := range constraints {
-			protocol, ok := c.protocols[c.identities[constraint.Protocol]]
+			protocol, ok := c.protocols[c.scope.id(constraint.Protocol)]
 			if !ok || len(constraint.Args) != len(protocol.declaration.Params) {
 				continue
 			}
@@ -280,7 +280,7 @@ func (c *Checker) validateRequirementCycles(declarations []syntax.Decl) {
 	}
 	for _, declaration := range declarations {
 		if protocol, ok := declaration.(*syntax.ProtocolDecl); ok {
-			visit(c.identities[protocol.Name])
+			visit(c.scope.id(protocol.Name))
 		}
 	}
 }
@@ -614,7 +614,7 @@ func (c *Checker) checkImplementationMethods(declarations []syntax.Decl) []Check
 		if !ok {
 			continue
 		}
-		protocol, exists := c.protocols[c.identities[implementation.Protocol]]
+		protocol, exists := c.protocols[c.scope.id(implementation.Protocol)]
 		if !exists || len(implementation.Args) != len(protocol.declaration.Params) {
 			continue
 		}

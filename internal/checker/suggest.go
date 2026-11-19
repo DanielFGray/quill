@@ -38,7 +38,7 @@ func (c *Checker) valueNamesInScope(local map[string]localBinding) []string {
 		names.add(name)
 	}
 	for name := range c.env {
-		switch c.identities[name] {
+		switch c.scope.id(name) {
 		case coreErr, coreExpect, coreProof:
 			continue
 		}

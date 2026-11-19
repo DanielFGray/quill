@@ -55,7 +55,7 @@ func (c *Checker) hasProtocolFacts() bool {
 // (a protocol-fact use that travelled through a type) selects by identity, and any
 // other by the name in scope.
 func (c *Checker) qualifierProtocol(qualifier *syntax.Name) (protocolInfo, DeclarationID, bool) {
-	id := c.identities[qualifier.Text]
+	id := c.scope.id(qualifier.Text)
 	if qualifier.Module != "" {
 		id = DeclarationID{Module: qualifier.Module, Name: qualifier.Text}
 	}
@@ -73,7 +73,7 @@ func (c *Checker) protocolFactUse(call types.PredCall) (factUse, bool) {
 	if !ok {
 		return factUse{}, false
 	}
-	id := c.identities[qualifier.Name]
+	id := c.scope.id(qualifier.Name)
 	if qualifier.Module != "" {
 		id = DeclarationID{Module: qualifier.Module, Name: qualifier.Name}
 	}

@@ -100,7 +100,7 @@ func (c *Checker) implementationInfo(declaration *syntax.ImplementDecl) (impleme
 	for i, argument := range declaration.Args {
 		args[i] = c.completeTypeConstructors(c.expandAliases(argument))
 	}
-	protocol := c.protocols[c.identities[declaration.Protocol]].declaration
+	protocol := c.protocols[c.scope.id(declaration.Protocol)].declaration
 	indices := determiningParameters(protocol)
 	var constructors []DeclarationID
 	valid := protocol != nil && len(args) == len(protocol.Params)
@@ -129,7 +129,7 @@ func (c *Checker) implementationInfo(declaration *syntax.ImplementDecl) (impleme
 	if c.isCoreDecl(declaration) {
 		owner = coreModule
 	}
-	key := NewImplementationKey(c.identities[declaration.Protocol], constructors...)
+	key := NewImplementationKey(c.scope.id(declaration.Protocol), constructors...)
 	return implementationInfo{declaration: declaration, key: key, args: args, head: head,
 		owner: owner, context: c.elaboratePredicates(syntaxPredicates(declaration.Context))}, valid
 }
@@ -171,7 +171,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 	coreChecker := newConfiguredChecker(coreModule, settings.config, settings.core, settings.coreUnions)
 	for _, declaration := range settings.core {
 		if protocol, ok := declaration.(*syntax.ProtocolDecl); ok {
-			protocols[coreChecker.identities[protocol.Name]] = coreChecker.prepareProtocol(protocol)
+			protocols[coreChecker.scope.id(protocol.Name)] = coreChecker.prepareProtocol(protocol)
 		}
 	}
 	implementations := map[ImplementationKey]implementationInfo{}
@@ -239,7 +239,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 			}
 			ids := map[string]DeclarationID{}
 			for name := range publicNames(targetFile) {
-				if id, found := dependency.identities[name]; found {
+				if id, found := dependency.scope.lookup(name); found {
 					ids[name] = id
 				}
 			}
@@ -264,7 +264,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 		}
 		for _, declaration := range declarations {
 			if protocol, ok := declaration.(*syntax.ProtocolDecl); ok {
-				protocols[c.identities[protocol.Name]] = c.prepareProtocol(protocol)
+				protocols[c.scope.id(protocol.Name)] = c.prepareProtocol(protocol)
 			}
 		}
 		resolvers[path] = c
@@ -307,11 +307,11 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 // the alias and refinement metadata it has in dependency. Implementation heads read
 // these before the module is checked.
 func importIdentity(c, dependency *Checker, name, local string) {
-	id, found := dependency.identities[name]
+	id, found := dependency.scope.lookup(name)
 	if !found {
 		return
 	}
-	c.identities[local] = id
+	c.scope.bind(local, id)
 	if params, found := dependency.typeParams[id]; found {
 		c.typeParams[id] = params
 	}

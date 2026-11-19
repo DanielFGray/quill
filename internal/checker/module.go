@@ -209,7 +209,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			}
 			return ids
 		})
-		c.ambiguousImports = ambiguous
+		c.scope.ambiguous = ambiguous
 		for _, d := range file.Declarations {
 			imp, ok := d.(*syntax.ImportDecl)
 			if !ok {
@@ -254,11 +254,11 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			switch {
 			case imp.Namespace != "":
 				listed = namespaceMembers(imp, dep)
-				if bound, ok := c.namespaces[imp.Namespace]; ok && modulepath.Resolve(path, bound.Path) != target {
+				if bound, ok := c.scope.namespaces[imp.Namespace]; ok && modulepath.Resolve(path, bound.Path) != target {
 					diagnostics = append(diagnostics, Diagnostic{File: path, Span: imp.NamespaceSpan, Name: imp.Namespace,
 						Message: "S7: namespace " + imp.Namespace + " already names " + strconv.Quote(bound.Path)})
 				}
-				c.namespaces[imp.Namespace] = imp
+				c.scope.namespaces[imp.Namespace] = imp
 			case !imp.Braced:
 				listed = brings[imp]
 			}
@@ -307,7 +307,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				if ex.refinement != nil {
 					c.bindImportedDeclaration(local, ex.identity, n.Span)
 					c.refinements[local] = *ex.refinement
-					c.typeParams[c.identities[local]] = ex.typeParams
+					c.typeParams[c.scope.id(local)] = ex.typeParams
 					typ, _, _ := c.localizeImportedExport(ex)
 					c.env[local] = typ
 					names = append(names, local)
@@ -325,7 +325,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				}
 				if ex.alias != nil {
 					c.bindImportedDeclaration(local, ex.identity, n.Span)
-					c.typeParams[c.identities[local]] = ex.alias.params
+					c.typeParams[c.scope.id(local)] = ex.alias.params
 					c.aliases[local] = *ex.alias
 					continue
 				}
@@ -354,9 +354,9 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					c.typeParams[ctor.parent] = ex.typeParams
 				}
 				if ex.typeHead {
-					c.typeParams[c.identities[local]] = ex.typeParams
-					c.adtNames[c.identities[local]] = true
-					c.typeOwners[c.identities[local]] = ex.owner
+					c.typeParams[c.scope.id(local)] = ex.typeParams
+					c.adtNames[c.scope.id(local)] = true
+					c.typeOwners[c.scope.id(local)] = ex.owner
 				}
 				if len(ex.unionMembers) > 0 {
 					c.unionMembers[ex.unionKey] = append([]string{}, ex.unionMembers...)
@@ -365,7 +365,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			importedRows = append(importedRows, dep.publicRow)
 			importRefs = append(importRefs, ImportRef{Path: target, Names: names})
 		}
-		if c.identities["Option"] == PreludeOptionDeclID {
+		if c.scope.id("Option") == PreludeOptionDeclID {
 			c.installPreludeOption()
 		}
 		diagnostics = append(diagnostics, c.namespaceClashes(file)...)
@@ -498,7 +498,7 @@ func collectProtocolExports(file *syntax.File, c *Checker) map[string]protocolIn
 	for _, declaration := range file.Declarations {
 		protocol, ok := declaration.(*syntax.ProtocolDecl)
 		if ok && protocol.Public {
-			protocols[protocol.Name] = c.protocols[c.identities[protocol.Name]]
+			protocols[protocol.Name] = c.protocols[c.scope.id(protocol.Name)]
 		}
 	}
 	return protocols
@@ -607,7 +607,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if !public[name] {
 			continue
 		}
-		isTypeHead := ctor.parent == c.identities[name]
+		isTypeHead := ctor.parent == c.scope.id(name)
 		ex := export{typ: ctor.typ, ctor: &constructor{typ: ctor.typ, fields: ctor.fields, order: ctor.order, parent: ctor.parent, opaque: ctor.opaque, repr: ctor.repr}, public: true, owner: c.file, typeHead: isTypeHead}
 		if params, ok := c.typeParams[ctor.parent]; ok {
 			ex.typeParams = params
@@ -629,7 +629,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		info := c.refinements[refined.Name]
 		out[refined.Name] = export{typ: refinedNamespace(info.module, refined.Name, info.base), typeParams: refined.Params, refinement: &info, public: true, owner: c.file}
 	}
-	for name, id := range c.identities {
+	for name, id := range c.scope.bare {
 		params, isType := c.typeParams[id]
 		if !isType {
 			continue
@@ -658,7 +658,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		out[name] = export{typeParams: alias.params, alias: &info, public: true, owner: c.file}
 	}
 	for name, declaration := range out {
-		declaration.identity = c.identities[name]
+		declaration.identity = c.scope.id(name)
 		declaration.shapes = c.exportTypeShapes(declaration)
 		declaration.parameters = c.u.Skolems(declaration.roots()...)
 		out[name] = declaration
@@ -716,17 +716,6 @@ func refinedNamespace(module, name string, base types.Type) types.Type {
 	return types.Record(types.Row(
 		types.Entry{Label: "check", Type: types.Function([]types.Type{base}, types.Apply{Con: types.Con{Module: PreludeOptionDeclID.Module, Name: PreludeOptionDeclID.Name, Params: []types.Param{{Name: "a"}}}, Args: []types.Type{refined}})},
 	))
-}
-
-func (c *Checker) importDeclaration(name string, id DeclarationID) {
-	c.identities[name] = id
-}
-
-func (c *Checker) bindImportedDeclaration(name string, id DeclarationID, span syntax.Span) {
-	if existing, ok := c.identities[name]; ok && existing.Module == coreModule && !c.shadowableCore[existing] {
-		c.report(span, name, "S7: duplicate declaration", nil, nil)
-	}
-	c.importDeclaration(name, id)
 }
 
 func modulePublicRow(file *syntax.File, program *Program, c *Checker) types.Type {
@@ -861,7 +850,7 @@ func (c *Checker) namespaceClashes(file *syntax.File) []Diagnostic {
 		clash := ""
 		if kind, ok := local[name]; ok {
 			clash = kind + " in this file"
-		} else if id, ok := c.identities[name]; ok {
+		} else if id, ok := c.scope.lookup(name); ok {
 			_, protocol := c.protocols[id]
 			_, refined := c.refinements[name]
 			t, bound := c.env[name]

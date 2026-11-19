@@ -60,6 +60,7 @@ type Checker struct {
 	file                string
 	source              string // the file's text, for value and predicate source spans
 	u                   *types.Unifier
+	scope               moduleScope
 	fresh               int
 	env                 map[string]types.Type
 	monomorphic         map[string]bool
@@ -68,14 +69,11 @@ type Checker struct {
 	namedTypeShapes     map[DeclarationID]*namedTypeShape
 	typeParams          map[DeclarationID][]types.Param
 	typeOwners          map[DeclarationID]string
-	identities          map[string]DeclarationID
 	shadowableCore      map[DeclarationID]bool
 	signatures          map[string]types.Type
 	signaturePredicates map[string][]types.Predicate
 	publicSigs          map[string]bool
-	ambiguousImports    map[string][]string           // names two brace-less imports bring at different identities; unbound here
-	namespaces          map[string]*syntax.ImportDecl // the import that binds each namespace (design.md#namespace-imports)
-	importedMarked      map[string]bool               // imported bindings whose interface carries the stacksafe mark
+	importedMarked      map[string]bool // imported bindings whose interface carries the stacksafe mark
 	aliases             map[string]aliasInfo
 	predicateAliases    map[string]predicateAliasInfo
 	valueExpanding      map[FactKey]bool // predicates whose body is being checked as a value
@@ -222,9 +220,9 @@ func newChecker(file string) *Checker {
 
 func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUnions []syntax.Union) *Checker {
 	c := &Checker{
-		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
-		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
-		publicSigs: map[string]bool{}, namespaces: map[string]*syntax.ImportDecl{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, valueExpanding: map[FactKey]bool{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
+		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), scope: newModuleScope(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
+		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
+		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, valueExpanding: map[FactKey]bool{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[decider.Key]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},

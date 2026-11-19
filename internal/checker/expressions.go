@@ -519,7 +519,7 @@ func (c *Checker) mutableCandidateExpr(expression syntax.Expr, candidates map[st
 		return c.mutableCandidateExpr(expression.Body, candidates)
 	case *syntax.Call:
 		if selectExpr, ok := expression.Function.(*syntax.Select); ok {
-			if base, ok := selectExpr.Value.(*syntax.Name); ok && (c.identities[base.Text] == CoreMapDeclarationID || c.identities[base.Text] == CoreRefDeclarationID) && selectExpr.Field == "new" {
+			if base, ok := selectExpr.Value.(*syntax.Name); ok && (c.scope.id(base.Text) == CoreMapDeclarationID || c.scope.id(base.Text) == CoreRefDeclarationID) && selectExpr.Field == "new" {
 				return true
 			}
 		}

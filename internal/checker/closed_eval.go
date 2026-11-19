@@ -329,7 +329,7 @@ func (r *closedRun) global(n *syntax.Name, owner *Checker) (*Checker, string) {
 	module, text := owner.file, n.Text
 	if n.Module != "" {
 		module = n.Module
-	} else if id, ok := owner.identities[n.Text]; ok {
+	} else if id, ok := owner.scope.lookup(n.Text); ok {
 		module, text = id.Module, id.Name
 	}
 	if module == coreModule || module == "" {
@@ -435,7 +435,7 @@ func (r *closedRun) isCore(name *syntax.Name, owner *Checker, env *closedEnv) bo
 	default:
 		return false
 	}
-	id, declared := owner.identities[name.Text]
+	id, declared := owner.scope.lookup(name.Text)
 	return !declared || id.Module == coreModule || (name.Text == "Option" && id == PreludeOptionDeclID)
 }
 

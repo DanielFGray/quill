@@ -73,7 +73,7 @@ func (c *Checker) unboundMessage(name, fallback string, candidates []string) str
 	if message := c.namespaceMessage(name); message != "" {
 		return message
 	}
-	paths, ambiguous := c.ambiguousImports[name]
+	paths, ambiguous := c.scope.ambiguous[name]
 	if ambiguous {
 		quoted := make([]string, len(paths))
 		for i, path := range paths {
@@ -92,7 +92,7 @@ func (c *Checker) unboundMessage(name, fallback string, candidates []string) str
 // name names a public member of the namespace's module or nothing
 // (design.md#namespace-imports).
 func (c *Checker) namespaceMessage(name string) string {
-	if imp, ok := c.namespaces[name]; ok {
+	if imp, ok := c.scope.namespaces[name]; ok {
 		return "S11: " + name + " is the namespace of " + strconv.Quote(imp.Path) + ", not a value or a type: name one of its members, as " + name + ".member"
 	}
 	dot := strings.IndexByte(name, '.')
@@ -100,7 +100,7 @@ func (c *Checker) namespaceMessage(name string) string {
 		return ""
 	}
 	namespace, member := name[:dot], name[dot+1:]
-	imp, ok := c.namespaces[namespace]
+	imp, ok := c.scope.namespaces[namespace]
 	if !ok {
 		return "S11: " + namespace + " is not a namespace this file imports, so " + name + " names nothing"
 	}

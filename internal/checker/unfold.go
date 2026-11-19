@@ -90,7 +90,7 @@ func (c *Checker) unfoldableFunction(call *syntax.Call) (unfoldable, string) {
 	if _, isConstructor := c.constructors[name.Text]; isConstructor {
 		return unfoldable{}, ""
 	}
-	id, known := c.identities[name.Text]
+	id, known := c.scope.lookup(name.Text)
 	if !known || id.Module == coreModule || id.Module == "" {
 		return unfoldable{}, ""
 	}

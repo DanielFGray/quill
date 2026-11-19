@@ -250,7 +250,7 @@ func (c *Checker) inferParamKinds(declarations []syntax.Decl) {
 	for changed := true; changed; {
 		changed = false
 		for _, td := range declared {
-			params := c.typeParams[c.identities[td.Name]]
+			params := c.typeParams[c.scope.id(td.Name)]
 			rows := c.adtRowParams(td, params)
 			for i := range params {
 				if rows[params[i].Name] && !params[i].Row {
@@ -258,13 +258,13 @@ func (c *Checker) inferParamKinds(declarations []syntax.Decl) {
 					changed = true
 				}
 			}
-			c.typeParams[c.identities[td.Name]] = params
+			c.typeParams[c.scope.id(td.Name)] = params
 		}
 	}
 	foreignTypes := map[DeclarationID]bool{}
 	for _, binding := range c.foreign {
 		if binding.Kind == syntax.ForeignType {
-			foreignTypes[c.identities[binding.Name]] = true
+			foreignTypes[c.scope.id(binding.Name)] = true
 		}
 	}
 	if len(foreignTypes) == 0 {

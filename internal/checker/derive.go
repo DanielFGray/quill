@@ -19,7 +19,7 @@ func (c *Checker) derivesProtocol(implementation *syntax.ImplementDecl) bool {
 	if !derivableProtocols[name] {
 		return false
 	}
-	id, bound := c.identities[name]
+	id, bound := c.scope.lookup(name)
 	return !bound || id == DeclarationID{Module: syntax.PreludePath, Name: name}
 }
 
@@ -210,7 +210,7 @@ func (c *Checker) derivationFault(d derivation, path string, t types.Type) strin
 // it has no Quill shape to read.
 func (c *Checker) isForeignType(id DeclarationID) bool {
 	for _, binding := range c.foreign {
-		if binding.Kind == syntax.ForeignType && c.identities[binding.Name] == id {
+		if binding.Kind == syntax.ForeignType && c.scope.id(binding.Name) == id {
 			return true
 		}
 	}

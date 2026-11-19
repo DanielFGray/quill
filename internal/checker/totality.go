@@ -317,7 +317,7 @@ func (c *Checker) functionFacts(name string) *functionFacts {
 			if params[name.Name] {
 				return name
 			}
-			id, known := c.identities[name.Name]
+			id, known := c.scope.lookup(name.Name)
 			if !known {
 				return name
 			}

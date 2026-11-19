@@ -97,7 +97,7 @@ func (c *Checker) seqType(element types.Type) types.Type {
 func (c *Checker) installPreludeBuiltins() {
 	for _, name := range []string{"Ref", "Map", "bytes", "true", "false", "Tuple2", "Tuple3"} {
 		id := DeclarationID{Module: coreModule, Name: name}
-		c.identities[name] = id
+		c.scope.bind(name, id)
 	}
 	c.typeParams[DeclarationID{Module: coreModule, Name: "bytes"}] = nil
 	c.typeParams[DeclarationID{Module: coreModule, Name: "Tuple2"}] = types.Tuple2.Params
@@ -106,7 +106,7 @@ func (c *Checker) installPreludeBuiltins() {
 		c.shadowableCore[DeclarationID{Module: coreModule, Name: name}] = true
 	}
 	refParameter := types.Param{}
-	c.typeParams[c.identities["Ref"]] = []types.Param{refParameter}
+	c.typeParams[c.scope.id("Ref")] = []types.Param{refParameter}
 	refType := func(value types.Type) types.Type {
 		return types.Apply{Con: c.namedConstructor("Ref"), Args: []types.Type{value}}
 	}
@@ -119,7 +119,7 @@ func (c *Checker) installPreludeBuiltins() {
 		types.Entry{Label: "eq", Type: types.Function([]types.Type{cellRef, cellRef}, types.Bool)},
 	))
 	keyParameter, valueParameter := types.Param{}, types.Param{}
-	c.typeParams[c.identities["Map"]] = []types.Param{keyParameter, valueParameter}
+	c.typeParams[c.scope.id("Map")] = []types.Param{keyParameter, valueParameter}
 	key, value := c.freshType(), c.freshType()
 	table := types.Apply{Con: c.namedConstructor("Map"), Args: []types.Type{key, value}}
 	c.env["Map"] = types.Record(types.Row(
@@ -301,7 +301,7 @@ func (c *Checker) isBuiltinErrCall(fn syntax.Expr, local map[string]localBinding
 	if _, shadowed := local[name.Text]; shadowed {
 		return false
 	}
-	return c.identities[name.Text] == coreErr
+	return c.scope.id(name.Text) == coreErr
 }
 
 func (c *Checker) isBuiltinOKCall(fn syntax.Expr, local map[string]localBinding) bool {
@@ -312,7 +312,7 @@ func (c *Checker) isBuiltinOKCall(fn syntax.Expr, local map[string]localBinding)
 	if _, shadowed := local[name.Text]; shadowed {
 		return false
 	}
-	return c.identities[name.Text] == coreOK
+	return c.scope.id(name.Text) == coreOK
 }
 
 // isBuiltinExpectCall reports whether fn names the core expect. A local binding
@@ -325,7 +325,7 @@ func (c *Checker) isBuiltinExpectCall(fn syntax.Expr, local map[string]localBind
 	if _, shadowed := local[name.Text]; shadowed {
 		return false
 	}
-	return c.identities[name.Text] == coreExpect
+	return c.scope.id(name.Text) == coreExpect
 }
 
 // expectCall checks expect(c) (S25). The condition is a bool. The call's
@@ -369,7 +369,7 @@ func (c *Checker) isCoreProofName(name *syntax.Name, local map[string]localBindi
 	if _, shadowed := local[name.Text]; shadowed {
 		return false
 	}
-	return c.identities[name.Text] == coreProof
+	return c.scope.id(name.Text) == coreProof
 }
 
 func (c *Checker) isSeqFoldSyntax(expression syntax.Expr) bool {
@@ -378,5 +378,5 @@ func (c *Checker) isSeqFoldSyntax(expression syntax.Expr) bool {
 		return false
 	}
 	base, ok := selection.Value.(*syntax.Name)
-	return ok && c.identities[base.Text] == CoreSeqDeclarationID && selection.Field == "fold"
+	return ok && c.scope.id(base.Text) == CoreSeqDeclarationID && selection.Field == "fold"
 }

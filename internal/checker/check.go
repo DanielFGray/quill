@@ -152,7 +152,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				c.foreign = append(c.foreign, c.collectForeignTypes(d, origin)...)
 			}
 		case *syntax.ProtocolDecl:
-			c.protocols[c.identities[d.Name]] = c.prepareProtocol(d)
+			c.protocols[c.scope.id(d.Name)] = c.prepareProtocol(d)
 		case *syntax.ImplementDecl:
 			// Implementations do not introduce value names. Their semantic
 			// validation runs after protocol and type declarations are collected.
@@ -181,7 +181,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			// The inferred params, not the parser's, state the kind of each
 			// parameter: a row parameter is rigid as a RowVar so its kind and
 			// lacks-set survive quantification (design.md#protocols).
-			owner := c.identities[d.Name]
+			owner := c.scope.id(d.Name)
 			params := c.typeParams[owner]
 			con := c.namedConstructor(d.Name)
 			app := types.Apply{Con: con}
@@ -209,7 +209,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					}
 					ct = types.Function([]types.Type{types.Record(types.Row(entries...))}, ct)
 				}
-				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: c.identities[d.Name], ordinal: ordinal, opaque: d.Opaque, repr: typeRepresentation(d)}
+				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: c.scope.id(d.Name), ordinal: ordinal, opaque: d.Opaque, repr: typeRepresentation(d)}
 				c.env[ctor.Name] = ct
 				members = append(members, ctor.Name)
 			}
@@ -227,9 +227,9 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 				errType = types.Function([]types.Type{types.Record(types.Row(entries...))}, errType)
 			}
-			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: c.identities[d.Name], repr: types.TaggedObject}
+			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: c.scope.id(d.Name), repr: types.TaggedObject}
 			c.env[d.Name] = errType
-			c.declareCases(c.identities[d.Name], []string{d.Name})
+			c.declareCases(c.scope.id(d.Name), []string{d.Name})
 		}
 	}
 	// S11 and the row portion of S12 are checked while their source declaration

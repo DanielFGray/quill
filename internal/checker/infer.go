@@ -48,7 +48,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 				}
 				typ, _ := c.instantiateConstructor(con)
-				return &Name{ExprInfo: info(typ), Text: syntax.DeclaredName(n.Text), Declaration: c.identities[n.Text], Representation: con.repr}
+				return &Name{ExprInfo: info(typ), Text: syntax.DeclaredName(n.Text), Declaration: c.scope.id(n.Text), Representation: con.repr}
 			}
 		}
 		if b, ok := local[n.Text]; ok {
@@ -57,7 +57,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			return &Name{ExprInfo: info(c.u.OpenPositiveEffects(b.typ)), Text: n.Text}
 		}
 		c.requireEntryForm(n)
-		declaration := c.identities[n.Text]
+		declaration := c.scope.id(n.Text)
 		if declaration == coreProof {
 			c.report(n.Span, n.Text, "this proof must establish an expected Proof type", nil, nil)
 			return &Literal{ExprInfo: info(types.Unit), Value: ""}
