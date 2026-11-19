@@ -1,0 +1,251 @@
+-- A pull-based stream (design.md#stream). A Stream says how to open a pull in a
+-- scope; a run makes the scope, opens the pull, pulls until End, and closes the
+-- scope with the run's exit however the run ends, so every resource the stream
+-- opened is released on success, failure and interruption. Nothing is produced
+-- until the consumer pulls, so a slow consumer slows the producer and no stage
+-- buffers.
+--
+-- A pull answers one Chunk of elements or End. A chunk may be empty; End is the only
+-- end signal, and a consumer never pulls again after it.
+import "quill/resource" { Scope, newScope, closeScope, scopeAddFinalizer, inScope, usingScope, exitSucceed }
+import "quill/concurrency" { forEach, Sequential }
+
+pub type Step<a> = Chunk { items: Array<a> } | End
+
+pub type Stream<r, e, a> = Source { open: Scope -> Effect<r, e, Effect<r, e, Step<a>>> }
+
+-- fromArray emits the whole array as one chunk.
+pub fromArray : Array<a> -> Stream<r, e, a>
+fromArray = items -> Source {
+  open: scope -> do {
+    sent <- ok(Ref.new(false)),
+    ok(do {
+      done <- ok(Ref.get(sent)),
+      if done then ok(End) else do {
+        ok(Ref.set(sent, true)),
+        ok(Chunk { items: items })
+      }
+    })
+  }
+}
+
+-- fromPull runs pull once per step, until it answers End. The pull is one Effect
+-- value run again at each step, so state it reads must be bound inside its do block:
+-- `if Ref.get(cell) then ...` outside a bind is read once, when the pull is built.
+pub fromPull : Effect<r, e, Step<a>> -> Stream<r, e, a>
+fromPull = pull -> Source { open: scope -> ok(pull) }
+
+-- fromReader acquires a handle when the stream opens, calls read once per pull until
+-- it answers End, and releases the handle when the scope the stream was opened in
+-- closes. Acquiring cannot be interrupted before the release is registered.
+pub fromReader : (acquire: Effect<r, e, h>, read: h -> Effect<r, e, Step<a>>, release: h -> Effect<r, never, unit>) -> Stream<r, e, a>
+fromReader = (acquire, read, release) -> Source {
+  open: scope -> do {
+    handle <- inScope(acquireRelease(acquire, (held, exit) -> release(held)), scope),
+    ok(do { read(handle) })
+  }
+}
+
+pub map : (Stream<r, e, a>, a -> b) -> Stream<r, e, b>
+map = (stream, f) -> mapChunks(stream, items -> ok(Array.map(items, f)))
+
+pub filter : (Stream<r, e, a>, a -> bool) -> Stream<r, e, a>
+filter = (stream, keep) -> mapChunks(stream, items -> ok(Array.filter(items, keep)))
+
+-- mapEffect runs f on each element in order, one at a time.
+pub mapEffect : (Stream<r, e, a>, a -> Effect<r, e, b>) -> Stream<r, e, b>
+mapEffect = (stream, f) -> mapChunks(stream, items -> forEach(items, f, { concurrency: Sequential }))
+
+-- take ends after n elements and does not pull again once it has them.
+pub take : (Stream<r, e, a>, int) -> Stream<r, e, a>
+take = (stream, n) -> Source {
+  open: scope -> do {
+    pull <- openIn(stream, scope),
+    left <- ok(Ref.new(n)),
+    ok(do {
+      wanted <- ok(Ref.get(left)),
+      if wanted <= 0 then ok(End) else do {
+        step <- pull,
+        match step {
+          Chunk { items: items } -> do {
+            kept <- ok(prefix(items, wanted)),
+            ok(Ref.set(left, wanted - Array.length(kept))),
+            ok(Chunk { items: kept })
+          },
+          End -> ok(End)
+        }
+      }
+    })
+  }
+}
+
+-- concat emits first, then second. First runs in a scope of its own, closed when
+-- first ends and before second opens, so first's resources are released before
+-- second acquires its own.
+pub concat : (Stream<r, e, a>, Stream<r, e, a>) -> Stream<r, e, a>
+concat = (first, second) -> Source {
+  open: scope -> do {
+    child <- newScope(()),
+    scopeAddFinalizer(scope, exit -> closeScope(child, exit)),
+    firstPull <- openIn(first, child),
+    phase <- ok(Ref.new(First { pull: firstPull })),
+    ok(do {
+      current <- ok(Ref.get(phase)),
+      match current {
+        Second { pull: pull } -> pull,
+        First { pull: pull } -> do {
+          step <- pull,
+          match step {
+            Chunk { items: items } -> ok(Chunk { items: items }),
+            End -> do {
+              closeScope(child, exitSucceed(())),
+              next <- openIn(second, scope),
+              ok(Ref.set(phase, Second { pull: next })),
+              next
+            }
+          }
+        }
+      }
+    })
+  }
+}
+
+-- splitLines cuts text into lines. A line ends at "\n", "\r\n" or a lone "\r", as
+-- the WHATWG event-stream format reads them, and the end of the text ends a last
+-- line that is not empty. A "\r\n" split across two chunks is one line end.
+pub splitLines : Stream<r, e, string> -> Stream<r, e, string>
+splitLines = stream -> Source {
+  open: scope -> do {
+    pull <- openIn(stream, scope),
+    state <- ok(Ref.new({ pending: "", afterReturn: false, ended: false })),
+    ok(do {
+      s <- ok(Ref.get(state)),
+      if s.ended then ok(End) else do {
+        step <- pull,
+        match step {
+          Chunk { items: items } -> ok(cutLines(state, s, String.join(items, ""))),
+          End -> do {
+            ok(Ref.set(state, { pending: "", afterReturn: false, ended: true })),
+            ok(if s.pending == "" then End else Chunk { items: [s.pending] })
+          }
+        }
+      }
+    })
+  }
+}
+
+-- runFold folds every element into one value.
+pub runFold : (Stream<r, e, a>, b, (b, a) -> b) -> Effect<r, e, b>
+runFold = (stream, initial, f) -> foldChunks(stream, initial, (acc, items) -> Array.fold(items, acc, f))
+
+pub runCollect : Stream<r, e, a> -> Effect<r, e, Array<a>>
+runCollect = stream -> do {
+  newestFirst <- foldChunks(stream, Empty, (rest, items) -> Link { items: items, rest: rest }),
+  ok(Array.flatMap(toArray(reverse(newestFirst, Empty)), (items, i) -> items))
+}
+
+-- runForEach runs f on each element in order, one at a time.
+pub runForEach : (Stream<r, e, a>, a -> Effect<r, e, unit>) -> Effect<r, e, unit>
+runForEach = (stream, f) -> usingScope(scope -> do {
+  pull <- openIn(stream, scope),
+  eachStep(pull, f)
+})
+
+type Phase<r, e, a> = First { pull: Effect<r, e, Step<a>> } | Second { pull: Effect<r, e, Step<a>> }
+
+-- Chunks collects chunks in O(1) per chunk; toArray's tail-modulo-cons shape
+-- compiles to one loop (design.md#arrays).
+type Chunks<a> = Empty | Link { items: Array<a>, rest: Chunks<a> }
+
+alias LineState = { pending: string, afterReturn: bool, ended: bool }
+
+openIn : (Stream<r, e, a>, Scope) -> Effect<r, e, Effect<r, e, Step<a>>>
+openIn = (stream, scope) -> match stream {
+  Source { open: open } -> open(scope)
+}
+
+mapChunks : (Stream<r, e, a>, Array<a> -> Effect<r, e, Array<b>>) -> Stream<r, e, b>
+mapChunks = (stream, f) -> Source {
+  open: scope -> do {
+    pull <- openIn(stream, scope),
+    ok(do {
+      step <- pull,
+      match step {
+        Chunk { items: items } -> do {
+          out <- f(items),
+          ok(Chunk { items: out })
+        },
+        End -> ok(End)
+      }
+    })
+  }
+}
+
+foldChunks : (Stream<r, e, a>, b, (b, Array<a>) -> b) -> Effect<r, e, b>
+foldChunks = (stream, initial, f) -> usingScope(scope -> do {
+  pull <- openIn(stream, scope),
+  foldSteps(pull, initial, f)
+})
+
+foldSteps : (Effect<r, e, Step<a>>, b, (b, Array<a>) -> b) -> Effect<r, e, b>
+let rec foldSteps = (pull, acc, f) -> do {
+  step <- pull,
+  match step {
+    Chunk { items: items } -> foldSteps(pull, f(acc, items), f),
+    End -> ok(acc)
+  }
+}
+
+eachStep : (Effect<r, e, Step<a>>, a -> Effect<r, e, unit>) -> Effect<r, e, unit>
+let rec eachStep = (pull, f) -> do {
+  step <- pull,
+  match step {
+    Chunk { items: items } -> do {
+      forEach(items, f, { concurrency: Sequential }),
+      eachStep(pull, f)
+    },
+    End -> ok(())
+  }
+}
+
+prefix : (Array<a>, int) -> Array<a>
+prefix = (items, n) ->
+  if Array.length(items) <= n then items
+  else Array.flatMap(items, (item, i) -> if i < n then [item] else [])
+
+-- cutLines joins the carried partial line to text and answers the lines it ends.
+-- A "\r" that ends text has ended its line already, so a "\n" that opens the next
+-- text is the second half of a "\r\n" and is dropped. Only an empty text keeps that
+-- state for the text after it; a "\n" that was dropped has used it.
+cutLines : (Ref<LineState>, LineState, string) -> Step<string>
+cutLines = (state, s, text) -> {
+  let fresh = if s.afterReturn and String.startsWith(text, "\n") then String.drop(text, 1) else text;
+  let joined = s.pending ++ fresh;
+  let parts = String.split(String.replace(String.replace(joined, "\r\n", "\n"), "\r", "\n"), "\n");
+  let last = Array.fold(parts, "", (kept, part) -> part);
+  let count = Array.length(parts);
+  let stored = Ref.set(state, {
+    pending: last,
+    afterReturn: if text == "" then s.afterReturn else endsWithReturn(fresh),
+    ended: false
+  });
+  Chunk { items: Array.flatMap(parts, (part, i) -> if i < count - 1 then [part] else []) }
+}
+
+endsWithReturn : string -> bool
+endsWithReturn = text -> {
+  let n = String.length(text);
+  n > 0 and String.drop(text, n - 1) == "\r"
+}
+
+reverse : (Chunks<a>, Chunks<a>) -> Chunks<a>
+let rec reverse = (list, acc) -> match list {
+  Empty -> acc,
+  Link { items: items, rest: rest } -> reverse(rest, Link { items: items, rest: acc })
+}
+
+toArray : Chunks<a> -> Array<Array<a>>
+let rec toArray = list -> match list {
+  Empty -> [],
+  Link { items: items, rest: rest } -> [items, ...toArray(rest)]
+}

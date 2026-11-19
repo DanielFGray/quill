@@ -935,3 +935,33 @@ The author wrapped all 6 call sites of the 5 side-effecting members in `sync`. T
 checker enforced none of them. The 5 readers are called outside `sync`, as the design
 allows. Services (`service out : { printLine: string -> unit }`) are outside F3 and
 count in neither list.
+
+## quill/stream against a hand-written recursive Effect loop
+
+Command: `node bench/stream.mjs` (1,000,000 elements). Each variant sums 1 to n and
+checks the answer. Each sample is a fresh node process that times only the run of the
+Effect, so start-up and compilation are not counted; the variant order alternates on
+every sample. 1 warm-up and 5 timed samples per variant. Ranges are minimum–maximum.
+
+- `handLoop`: a `let rec` Effect loop that reads and advances a Ref counter once per
+  step and adds the value, the work a one-element pull does.
+- `streamPerElement`: `runFold(fromPull(counter), 0, +)`, one element per pull, the
+  stream's worst case.
+- `streamChunked`: `runFold(fromArray(range(n)), 0, +)`, every element in one chunk.
+
+Machine: Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz, Linux 7.0.9-arch1-1, Node v26.13.0.
+Other agents ran on the machine: load average 23.2 at the start and 27.9 at the end
+(1 minute).
+
+| Variant | Median ms | Range ms |
+|---|---:|---:|
+| handLoop | 12,842 | 9,045–20,506 |
+| streamPerElement | 13,365 | 10,747–16,395 |
+| streamChunked | 20.6 | 18.5–22.5 |
+
+The two per-element variants overlap, so this run does not resolve a cost of the
+stream over the hand loop; one probe run before the harness existed, at load average
+about 10, measured 6.3 s for the loop and 12.3 s for the stream, which suggests up to
+two times. Both pay a generator per Effect step, and a one-element pull is two steps
+(the pull and the consumer's loop). A chunk of 1,000,000 elements pays one step and
+one `Array.fold`, about 600 times less than either.

@@ -2600,6 +2600,92 @@ the Go compiler compiles. The tests and conformance cases of the native versions
 specification. Effect 4.0.0 writes `Semaphore.ts` and `Queue.ts` the same way, as
 library modules over a few internals.
 
+<a id="stream"></a>
+
+### A stream is a pull of chunks, opened in a scope
+
+**Provisional. UNVALIDATED:** no program uses a stream yet. A process's output, an HTTP
+response body and the server-sent-event decoder are its first users, and they validate
+or change this entry ([a requirement is
+provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
+
+`stdlib/stream.quill` (`quill/stream`) declares
+
+    pub type Step<a> = Chunk { items: Array<a> } | End
+    pub type Stream<r, e, a> = Source { open: Scope -> Effect<r, e, Effect<r, e, Step<a>>> }
+
+1. **A stream opens a pull in a scope.** `open` acquires what the stream needs in the
+   scope it is given and answers the pull, an Effect run once per step. A pull answers
+   a `Chunk` or `End`. A chunk may be empty, and `End` is the only end signal; a
+   consumer does not pull after it. The pull is one Effect value run again at each
+   step, so state it reads is bound inside its `do` block.
+2. **End is a value, not an error.** Effect's `Pull` signals the end with `Cause.Done`
+   in the error channel, and ZIO 1's pull fails with `None`. In Quill the error row is
+   a row of tags, so an end tag would join every stream's `e` and each stage would
+   remove it with an Effect match. A `Step` costs one object per chunk instead.
+3. **Elements travel in chunks.** `map` and `filter` run one array kernel per chunk,
+   and a source that reads a buffer at a time pays the pull once per buffer. This is
+   Effect's and ZIO's choice; the measurement below is the reason.
+4. **The surface.** Constructors `fromArray`, `fromPull` and `fromReader(acquire, read,
+   release)`; stages `map`, `filter`, `mapEffect` (in order, one at a time), `take`,
+   `concat` and `splitLines`; runs `runFold`, `runCollect` and `runForEach`.
+5. **A run owns one scope.** Each run is a [`usingScope`](#layer-resources): it makes
+   a scope, opens the stream in it, pulls until `End`, and closes the scope with the
+   run's exit, so a resource closes when the run succeeds, fails, or is interrupted.
+   `fromReader` registers `release` with `acquireRelease` in the stream's scope, so
+   acquiring cannot be interrupted before the release is registered. `concat` opens
+   its first stream in a child scope, closes that scope when the first ends, and only
+   then opens the second, so a resource does not outlive the part of the stream that
+   reads it; the parent scope also closes the child, because a second close does
+   nothing. `take` never pulls past its count. `stdlib/stream_test.quill` proves each
+   of these, and dropping the release registration or the early close fails six and
+   two of its tests.
+6. **Back-pressure is the pull.** Nothing is produced until the consumer pulls, and no
+   stage buffers. A source the host pushes (a process's output, a socket) needs a
+   bounded queue between the host callback and the pull; the first such source adds
+   it ([Queue is library code](#runtime-kernel)).
+7. **Text.** `splitLines` cuts a stream of strings at `"\n"`, `"\r\n"` or a lone
+   `"\r"`, as Effect's `splitLines` and the [WHATWG event-stream
+   format](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream)
+   do; a `"\r\n"` split across chunks is one line end, and the end of the text ends a
+   last line that is not empty. Decoding bytes to text is the source's: Quill has no
+   `bytes` kernels, and a streaming UTF-8 decoder is the host's `TextDecoder`.
+8. **`runCollect` is linear.** Arrays are immutable and a `do` block cannot mutate, so
+   appending each chunk with spread is quadratic. The run conses chunks onto a list,
+   reverses it, and turns it into an array with a [tail-modulo-cons
+   builder](#arrays) that compiles to one loop, then joins the chunks with
+   `Array.flatMap`.
+9. **Measured** (`bench/stream.mjs`, `bench/RESULTS.md`), summing 1 to 1,000,000:
+   the hand-written recursive Effect loop (a Ref read and write per step) took a
+   median of 12,842 ms, the stream with one element per pull 13,365 ms, and the stream
+   with the elements in one chunk 20.6 ms, at load average 23 to 28 with five samples
+   each. The two per-element ranges overlap (9,045–20,506 and 10,747–16,395 ms), so
+   the run does not resolve the stream's cost over the loop; an earlier single probe
+   at lower load measured about two times, which is the two Effect steps a
+   one-element pull pays. Chunking is what makes a stream cheap.
+10. **Limits.** A stream's type cannot name a written row: `Stream<{}, never, a>` and
+    `Stream<r, (Boom), a>` are refused with "kind mismatch: found *, expected Row". A
+    signature can name R and E only by variables, and a declared `e` is rigid, so a
+    function whose stream fails with a named error is left unannotated: its inferred
+    type works across modules, and the run that consumes it is written as an Effect,
+    `Effect<{}, (Boom), Array<a>>`. A binding whose type holds a `Ref` is not
+    generalised, so a helper that builds a stream from a `Ref` argument cannot keep R
+    and E open. Each `concat` leaves one finalizer on the run's scope until the run
+    ends.
+
+Sources: Effect 4.0.2 (revision f9f7a5a)
+[`Channel.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Channel.ts)
+(`fromTransform`, `runWith`, `concatWith`, `splitLines`),
+[`Pull.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Pull.ts)
+and
+[`Stream.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Stream.ts),
+whose stream is a channel of non-empty arrays; ZIO 1.0's
+[`ZStream`](https://github.com/zio/zio/blob/v1.0.18/streams/shared/src/main/scala/zio/stream/ZStream.scala),
+`ZManaged[R, Nothing, ZIO[R, Option[E], Chunk[O]]]`, the same shape as `open` here;
+and Rust's [`futures::Stream`](https://docs.rs/futures/0.3.34/futures/stream/trait.Stream.html)
+(0.3.34), whose `poll_next` is consumer-driven and whose `Ready(None)` ends the stream,
+after which the consumer does not poll again.
+
 <a id="tests"></a>
 
 ### A test is an effect, and a property is proved when it can be

@@ -1,0 +1,39 @@
+-- The stream run measured against a hand-written recursive Effect loop
+-- (design.md#stream). Every variant sums 1..n, so each answers n * (n + 1) / 2.
+import "quill/stream" { Step, Chunk, End, fromPull, fromArray, runFold }
+import foreign js global { range : int -> Array<int> }
+
+-- handLoop reads and advances a Ref counter once per step, as the pull of
+-- streamPerElement does, and adds the value it reads.
+pub handLoop : int -> Effect<{}, never, int>
+handLoop = n -> loop(Ref.new(0), n, 0)
+
+loop : (Ref<int>, int, int) -> Effect<{}, never, int>
+let rec loop = (cell, n, acc) -> do {
+  v <- ok(Ref.get(cell)),
+  if v >= n then ok(acc) else do {
+    ok(Ref.set(cell, v + 1)),
+    loop(cell, n, acc + v + 1)
+  }
+}
+
+-- streamPerElement pulls one element per step: the stream's worst case.
+pub streamPerElement : int -> Effect<{}, never, int>
+streamPerElement = n -> do {
+  cell <- ok(Ref.new(0)),
+  runFold(fromPull(counter(cell, n)), 0, (acc, x) -> acc + x)
+}
+
+-- streamChunked holds every element in one chunk, as a source that reads a buffer
+-- at a time does.
+pub streamChunked : int -> Effect<{}, never, int>
+streamChunked = n -> runFold(fromArray(range(n)), 0, (acc, x) -> acc + x)
+
+counter : (Ref<int>, int) -> Effect<{}, never, Step<int>>
+counter = (cell, n) -> do {
+  v <- ok(Ref.get(cell)),
+  if v >= n then ok(End) else do {
+    ok(Ref.set(cell, v + 1)),
+    ok(Chunk { items: [v + 1] })
+  }
+}

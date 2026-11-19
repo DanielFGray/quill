@@ -232,6 +232,11 @@ The notices file includes their MIT license.
 ### Trait abstraction coherence ([protocols](doc/design.md#protocols))
 - **Rust** — trait abstraction coherence.
 
+### Pull-based streams ([stream](doc/design.md#stream))
+- **Effect 4.0.2's [`Channel.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Channel.ts), [`Pull.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Pull.ts) and [`Stream.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Stream.ts)** — a stream opens a pull in a scope, the run closes that scope with its exit, `concat` closes the first side's scope before the second opens, and `splitLines` ends a line at LF, CRLF or a lone CR.
+- **[ZIO 1.0's `ZStream`](https://github.com/zio/zio/blob/v1.0.18/streams/shared/src/main/scala/zio/stream/ZStream.scala)** — a managed resource that yields a pull of chunks, repeated until the pull signals the end.
+- **[Rust's `futures::Stream`](https://docs.rs/futures/0.3.34/futures/stream/trait.Stream.html)** — a consumer-driven `poll_next` with an explicit end, after which the consumer does not poll again.
+
 ### Other influences
 
 - **[Conchon and Filliâtre's persistent union-find paper](https://doi.org/10.1145/1292535.1292541)** and **[OCaml 5.4 Map](https://github.com/ocaml/ocaml/blob/5.4/stdlib/map.ml)** inform the [persistent ordered-map design](doc/design.md#ordered-map).
