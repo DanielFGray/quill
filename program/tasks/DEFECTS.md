@@ -26,7 +26,7 @@ Find each task's state with `prog show <id>`.
   startsWith, toUpper), `Int` (max, min, parse), `Date` (inZone, addDays,
   utcDay, toIsoString) and `Zone` (utc), `Effect` (map, mapError, catchAll,
   either, forEach, forEachIndexed), and `Option` beyond the built-ins (flatMap,
-  toArray, isSome, getOrPanic).
+  toArray, isSome).
 - **Now:** `String` and `Int` are in the core (design.md#core-kernels), so
   seventeen of the eighteen `String` members and `Int.max` and `Int.min` check and
   run with no import. `String.padEnd` takes a fill, so the two `view.quill` call
@@ -173,3 +173,46 @@ of `readAll`, so the groups go in as one parameter.
 design.md#let-equations. `locate` and `check` state `within(tree, at)` with
 `assume`. Nothing proves that a path they return reaches an entry, and the
 compiler lists both assumptions.
+
+## Found checking `entry.quill`
+
+`go run ./cmd/quill check program/tasks/entry.quill` reports the errors listed under
+"Open". Fixed in the program, none of them a language gap:
+
+- **E1 — a record-braced `type` is nominal** (design.md#distinct-record-types). `blank`
+  builds `Entry { ... }`, `withState` builds `StateChange { ... }`, `Located` is built
+  with its constructor, and the tests compare `StateChange` values. A record update
+  `{ ...e, history: ... }` of an `Entry` stays an `Entry` (design.md#record-update).
+- **E2 — a name the language spells otherwise.** `Array.flatMapIndexed` is
+  `Array.flatMap`, whose callback takes the index. `Option.flatMap` is `Option.andThen`.
+  `show` is `Int.toString`. `Array.contains(done, x)` is `Array.any(done, d -> d == x)`.
+  `Array.last(xs)` is `Array.get(xs, Array.length(xs) - 1)`.
+- **E3 — `Array.splice` and the unreachable arm of `rebuild`.** `rebuild` walks every
+  sibling with `Array.flatMap` and compares each index with the path's head, so a path
+  that reaches nothing leaves the entries as they are. No arm is dead, so there is no
+  `unreachable` and no `assume`. `within` has no body, so the decider could not have
+  proved an index in range.
+- **E4 — a signature on each recursive helper** (`locateUnder`, `entryAt`, `rebuild`),
+  `withState` and `stated`, so the checker does not infer a structural record for a
+  named one.
+- **E5 — a refined `StateName` against a string literal.** `state(e) == Some { value:
+  "STARTED" }` does not unify `Option<StateName>` with `Option<string>`; the test maps
+  the state to a bool first.
+
+Open (each line is a checker or library wall, not a program mistake):
+
+- **`:20` `unbound name isCalendarDay`** and **`:262`-`:265` a string literal as an
+  `IsoDate`** — D2 above, ts-8154f6. The seven literal errors follow from the first:
+  while `IsoDate` has no predicate, no literal meets it.
+- **`:158`, `:160`, `:166`, `:172`, `:259` `Zone` and `Date`** — D1 above, ts-5f730b
+  (proposed). The tests that name `Zone.utc` cannot check until it lands.
+- **`:180` `format` states its `IsoDate` result with `assume`** — the parts come from a
+  `Date`, so the string is a calendar day, and the module that declares `IsoDate` states
+  it. Blocked by D2 (the predicate's `isCalendarDay`) and by `assume` not yet taking a
+  named refined result (ts-68a46f).
+- **`:100`, `:104` `this value must imply ... within(t, p)` and `:242` `removeAt requires
+  within(tree, root.at)`** — `Located<tree>` is never linked to the value `tree`
+  (ts-423704, with a minimal repro). `locate` and `check` state the fact with
+  `assume(at, within(tree, at))` where the value is built, in place of the earlier
+  `assume locate` declaration (design.md#assume: a refinement a constructor demands of its
+  argument is not taken from the declaration).

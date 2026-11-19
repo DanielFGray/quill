@@ -46,7 +46,7 @@ pub type Entry = {
 
 -- An entry with every optional field empty, so callers state only what
 -- differs with a record update: `{ ...blank("x"), tags: ["work"] }`.
-pub blank = title -> {
+pub blank = title -> Entry {
   title,
   scheduled: None,
   deadline: None,
@@ -59,14 +59,14 @@ pub blank = title -> {
 
 -- The state now in force: the last recorded change.
 state : (e: Entry) -> Option<StateName>
-pub state = e -> Array.last(e.history) |> Option.map(change -> change.state)
+pub state = e -> Array.get(e.history, Array.length(e.history) - 1) |> Option.map(change -> change.state)
 
 -- The states that mean finished. State names are free, so this is a
 -- convention the caller owns. Matched without regard to case.
 pub doneStates = ["DONE", "CANCELLED", "FAILED"]
 
 pub isDone = (e, done) -> match state(e) {
-  Some { value: current } -> Array.contains(done, String.toUpper(current)),
+  Some { value: current } -> Array.any(done, d -> d == String.toUpper(current)),
   None -> false
 }
 
@@ -75,7 +75,8 @@ pub isDone = (e, done) -> match state(e) {
 pub isActionable = (e, done) -> Option.isSome(state(e)) and not isDone(e, done)
 
 -- Record a move into `to` at `at`, keeping the earlier history.
-pub withState = (e, to, at) -> { ...e, history: [...e.history, { at, state: to }] }
+withState : (e: Entry, to: StateName, at: Instant) -> Entry
+pub withState = (e, to, at) -> { ...e, history: [...e.history, StateChange { at, state: to }] }
 
 -- An entry's place in the tree: the child indices from the root, so [2, 0] is
 -- the first child of the third root. The TypeScript version addresses an entry
@@ -95,12 +96,12 @@ fact within(tree, at)
 pub type Located<t> = { at: Path where p -> within(t, p), entry: Entry }
 
 -- Every entry with its path, parents before their children.
-assume locate : (tree: Array<Entry>) -> Array<Located<tree>>
-locate = tree -> locateUnder([], tree)
+locate : (tree: Array<Entry>) -> Array<Located<tree>>
+locate = tree -> Array.map(locateUnder([], tree), r -> Located { at: assume(r.at, within(tree, r.at)), entry: r.entry })
 
 -- The path again, with the fact for this tree, if it still reaches an entry.
-assume check : (tree: Array<Entry>, at: Path) -> Option<Located<tree>>
-check = (tree, at) -> entryAt(tree, at) |> Option.map(entry -> { at, entry })
+check : (tree: Array<Entry>, at: Path) -> Option<Located<tree>>
+check = (tree, at) -> entryAt(tree, at) |> Option.map(entry -> Located { at: assume(at, within(tree, at)), entry })
 
 -- The tree with the entry at `at` replaced by `change(entry)`. Only the path
 -- to it is rebuilt.
@@ -111,25 +112,29 @@ pub replace = (tree, at, change) -> rebuild(tree, at, e -> [change(e)])
 removeAt : (tree: Array<Entry>, at: Path) -> Array<Entry> requires within(tree, at)
 pub removeAt = (tree, at) -> rebuild(tree, at, ignored -> [])
 
-let rec locateUnder = (prefix, entries) -> Array.flatMapIndexed(entries, (i, e) -> {
+locateUnder : (prefix: Path, entries: Array<Entry>) -> Array<{ at: Path, entry: Entry }>
+let rec locateUnder = (prefix, entries) -> Array.flatMap(entries, (e, i) -> {
   let at = [...prefix, i];
   [{ at, entry: e }, ...locateUnder(at, e.children)]
 })
 
+entryAt : (entries: Array<Entry>, at: Path) -> Option<Entry>
 let rec entryAt = (entries, at) -> match at {
   [] -> None,
   [i] -> Array.get(entries, i),
-  [i, ...rest] -> Array.get(entries, i) |> Option.flatMap(e -> entryAt(e.children, rest))
+  [i, ...rest] -> Array.get(entries, i) |> Option.andThen(e -> entryAt(e.children, rest))
 }
 
 -- Replace the entry at `at` with the entries `with` gives: one to edit it,
--- none to remove it. A path that reaches nothing is unreachable here, because
--- within(tree, at) is required by every caller.
-let rec rebuild = (entries, at, with) -> match (at, Array.get(entries, Array.head(at) |> Option.getOrElse(-1))) {
-  ([i], Some { value: e }) -> Array.splice(entries, i, 1, with(e)),
-  ([i, ...rest], Some { value: parent }) ->
-    Array.splice(entries, i, 1, [{ ...parent, children: rebuild(parent.children, rest, with) }]),
-  _ -> unreachable("within(tree, at) holds, so every index of at is in range")
+-- none to remove it. The walk visits every sibling and matches each by its
+-- index, so a path that reaches nothing leaves the entries as they are, and
+-- no branch needs a proof that an index is in range.
+rebuild : (entries: Array<Entry>, at: Path, with: Entry -> Array<Entry>) -> Array<Entry>
+let rec rebuild = (entries, at, with) -> match at {
+  [] -> entries,
+  [i] -> Array.flatMap(entries, (e, j) -> if j == i then with(e) else [e]),
+  [i, ...rest] -> Array.flatMap(entries, (e, j) ->
+    if j == i then [{ ...e, children: rebuild(e.children, rest, with) }] else [e])
 }
 
 -- ---------------------------------------------------------------------------
@@ -168,13 +173,13 @@ pub addDays = (day, by) -> {
   format(moved.year, moved.month, moved.day)
 }
 
--- A formatted day is a calendar day by construction, but the checker cannot
--- see that through string formatting, so it is checked.
-format = (year, month, day) ->
-  IsoDate.check(show(year) ++ "-" ++ pad2(month) ++ "-" ++ pad2(day))
-    |> Option.getOrPanic("format builds a calendar day")
+-- A formatted day is a calendar day by construction: its parts come from a Date,
+-- which only holds real days. The checker cannot see that through string
+-- formatting, so the module states it, and the check lists it.
+assume format : (year: int, month: int, day: int) -> IsoDate
+format = (year, month, day) -> Int.toString(year) ++ "-" ++ pad2(month) ++ "-" ++ pad2(day)
 
-pad2 = n -> String.padStart(show(n), 2, "0")
+pad2 = n -> String.padStart(Int.toString(n), 2, "0")
 
 daysInMonth = (year, month) ->
   if month == 2 then (if isLeap(year) then 29 else 28)
@@ -188,6 +193,7 @@ isLeap = year -> year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
 t1 = "2026-10-11T17:40:04.522Z"
 t2 = "2026-10-11T17:40:18.177Z"
 
+stated : (title: string, name: StateName) -> Entry
 stated = (title, name) -> withState(blank(title), name, t1)
 
 test "an entry with no history has no state" = {
@@ -197,13 +203,13 @@ test "an entry with no history has no state" = {
 
 test "the current state is the last recorded change" = {
   let e = withState(withState(blank("a"), "TODO", t1), "STARTED", t2);
-  expect(state(e) == Some { value: "STARTED" }
-    and e.history == [{ at: t1, state: "TODO" }, { at: t2, state: "STARTED" }])
+  expect((state(e) |> Option.map(s -> s == "STARTED")) == Some { value: true }
+    and e.history == [StateChange { at: t1, state: "TODO" }, StateChange { at: t2, state: "STARTED" }])
 }
 
 test "withState records the change and keeps every other field" = {
   let before = { ...blank("a"), tags: ["work"] };
-  expect(withState(before, "TODO", t1) == { ...before, history: [{ at: t1, state: "TODO" }] })
+  expect(withState(before, "TODO", t1) == { ...before, history: [StateChange { at: t1, state: "TODO" }] })
 }
 
 test "state names are free, and only the done set is terminal" = {
@@ -232,9 +238,13 @@ test "locate walks parents before children, and each path reaches its entry" = {
 
 test "check finds a path again only while it still reaches an entry" = {
   let tree = [{ ...blank("project"), children: [blank("step")] }];
+  let gone = match check(tree, [0]) {
+    Some { value: root } -> check(removeAt(tree, root.at), [0, 0]) == None,
+    None -> false
+  };
   expect((check(tree, [0, 0]) |> Option.map(f -> f.entry.title)) == Some { value: "step" }
     and check(tree, [0, 1]) == None
-    and check(removeAt(tree, [0]), [0, 0]) == None)
+    and gone)
 }
 
 test "a calendar date is a real day, not just three numbers" =
