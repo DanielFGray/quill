@@ -76,6 +76,7 @@ The notices file includes their MIT license.
 - **Xie and Oliveira, ["Let Arguments Go First" (ESOP 2018)](https://doi.org/10.1007/978-3-319-89884-1_10)** — the type of an applied lambda's argument becomes its parameter's type, as a `let` binding does ([applied-lambda](doc/design.md#applied-lambda)).
 - **Gordon and Yun, ["Error Localization for Sequential Effect Systems" (SAS 2023)](https://arxiv.org/abs/2307.15777)** — checker diagnostics.
 - **Poulsen and van der Rest, ["Hefty Algebras" (POPL 2023)](https://doi.org/10.1145/3571255)** — what the [direct type representation](doc/design.md#parser-produces-types) gave up.
+- **[Go's go/types (Go 1.27.3)](https://github.com/golang/go/tree/go1.27.3/src/go/types)** — one scope of objects keyed by name, and a qualified identifier resolved by a lookup in the imported package's scope; no code is taken ([checker-scope](doc/design.md#checker-scope)).
 
 ### Contracts and refinements
 - **Bellman, ["On a routing problem" (1958)](https://doi.org/10.1090/qam/102435)** — shortest-path relaxation for difference constraints ([refinement-decider](doc/design.md#refinement-decider)).

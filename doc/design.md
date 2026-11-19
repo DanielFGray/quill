@@ -4260,6 +4260,64 @@ expressions emit inline as strings, tagged objects, or plain objects, according 
 their checked representation. They need no JavaScript export binding. Imported
 values take precedence over core foreign bindings of the same name.
 
+<a id="checker-scope"></a>
+
+### The checker resolves a name through one scope to one object per declaration
+
+The checker answers "what does this name mean?" in one place. A module's scope maps
+each name to the identity of a declaration (`DeclarationID`, its module and declared
+name). An object, one per identity, holds every fact the checker knows about that
+declaration. The state of the check in progress is a third thing, kept apart from both.
+
+1. **The scope.** It holds the bare names of the module: its own declarations, the
+   core, the prelude, and each name a braced or brace-less import brings. It also holds
+   each namespace, as the public names of one module, and the names that two brace-less
+   imports bring at different identities, which mean nothing (S15). The lookup rule is:
+   a bare name is looked up in the bare names; `Ns.name` is looked up in the namespace
+   `Ns`. A [namespace import](#namespace-imports) is that rule and one entry, so the
+   checker writes nothing per member, and `Time.Zone` and a braced `Zone` resolve to one
+   identity and so to one object. The declared name is the identity's name, so a tag,
+   a row label and exhaustiveness read it from the identity, not from the text.
+2. **The object.** It holds the facts about one declaration: its type and scheme,
+   whether it is monomorphic, its constructor, alias, refinement, fact or predicate
+   alias, its signature and the predicates and aliases the signature names, its foreign
+   member, and whether it is `pub`, `assume`d or stacksafe-marked. An import
+   localizes a declaration into the importer once, however many names reach it. Two
+   tables stay outside the object because they are not keyed by a name in scope: a
+   service is keyed by its row label, which stays bare under a namespace, and the
+   [module facts](#module-facts-two-kinds) and declared refinements are registries of
+   every module the check reaches.
+3. **The state of one check.** The members of the group being inferred, the unions
+   not yet bound, the placeholders of written unions, where each case of a join came
+   from, and the context of the expression being inferred (the facts known at this
+   point, the result fact being enforced, the entry form) live only while `check`
+   runs. They are one struct beside the scope and the objects, so a reader sees which
+   fields a finished module still carries.
+4. **Files by concern.** The checker's code is split into one file per concern
+   (expressions, calls, declarations, built-ins, names), and a test holds `checker.go`'s
+   line count and the `Checker` field count at or below their current values.
+
+`Scope` in `scope.go` is a different thing: the lexical scope of a checked tree, which
+says whether an occurrence inside a body means a group member or a local that shadows
+it. The module scope answers the question for the names a module declares and
+imports; a local binding never enters it.
+
+**Reason.** Before this structure, names resolved through 24 tables keyed by name, so a
+new kind of name cost a write to each of them. Namespace imports (commit f597d9f) wrote an
+`Ns.name` key into each table and recovered the declared name from the text at 18 sites.
+Measured on 2026-11-19 against go/types, which is about the same size (24.9k lines
+against 23.9k): function sizes match (p50 11, p90 38, p99 108 lines), but `checker.go`
+was 7,214 lines against go/types' largest file of 1,387, and `Checker` had 76 fields and
+476 methods against 29 and 199.
+
+**Evidence.** Go's type checker keeps one `Scope` of `Object`s per package, keyed by
+name ([go/types scope.go](https://github.com/golang/go/blob/go1.27.3/src/go/types/scope.go),
+[object.go](https://github.com/golang/go/blob/go1.27.3/src/go/types/object.go)). A
+qualified identifier `pkg.Name` resolves through the `PkgName` object in the file
+scope to a lookup in the imported package's scope
+([call.go, `selector`](https://github.com/golang/go/blob/go1.27.3/src/go/types/call.go)),
+so an import adds one name, not one per member.
+
 <a id="import-javascript"></a>
 
 ### Importing JavaScript
