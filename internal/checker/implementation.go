@@ -217,11 +217,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 				continue
 			}
 			if imported.Braced {
-				for _, name := range imported.Names {
-					if id, found := importIdentity(c, dependency, name.Text); found {
-						c.scope.bind(name.Text, id)
-					}
-				}
+				bindImportedNames(c, dependency, imported.Names)
 			} else if targetFile := files[target]; targetFile != nil {
 				members := map[string]DeclarationID{}
 				for name := range publicNames(targetFile) {
@@ -254,11 +250,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 		for _, declaration := range file.Declarations {
 			if imported, ok := declaration.(*syntax.ImportDecl); ok && imported.Wildcard() {
 				if dependency := resolvers[modulepath.Resolve(path, imported.Path)]; dependency != nil {
-					for _, name := range brings[imported] {
-						if id, found := importIdentity(c, dependency, name.Text); found {
-							c.scope.bind(name.Text, id)
-						}
-					}
+					bindImportedNames(c, dependency, brings[imported])
 				}
 			}
 		}
@@ -308,6 +300,15 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 		}
 	}
 	return implementations, protocols, diagnostics
+}
+
+// bindImportedNames binds each name in c to the declaration it means in dependency.
+func bindImportedNames(c, dependency *Checker, names []syntax.ImportedName) {
+	for _, name := range names {
+		if id, found := importIdentity(c, dependency, name.Text); found {
+			c.scope.bind(name.Text, id)
+		}
+	}
 }
 
 // importIdentity is the declaration name means in dependency. It gives c that
