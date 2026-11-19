@@ -21,7 +21,8 @@
 
 import "quill/prelude"
 
-import "./entry.quill" { Entry, IsoDate, StateName, Instant, Property }
+import "./entry.quill" { Entry, StateName, Instant, Property }
+import "quill/time" { IsoDate }
 import "quill/sqlite" { sqlite, Db, SqliteError }
 import "quill/os" { os }
 

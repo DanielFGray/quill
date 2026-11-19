@@ -67,6 +67,7 @@ export {
 export { Observe } from './observe.js';
 
 export { Now, Sleep, YieldNow, Settle } from './clock.js';
+export { ZoneKnown, ZoneOffset, LocalZone } from './zone.js';
 
 export { RefNew, RefGet, RefSet, RefEq } from './ref.js';
 export { DataEqual, Unreachable } from './data.js';

@@ -9,15 +9,14 @@
 -- refined type: a string becomes an IsoDate only through IsoDate.check, so an
 -- Entry cannot hold a bad day and the store has nothing to re-check.
 --
--- Blocked on (DEFECTS.md): D1 the standard library, D2 functions in refinement
+-- Blocked on (DEFECTS.md): D2 functions in refinement
 -- predicates, D3 module-owned facts, D6 tuples, D14 remainder and string
 -- ordering.
 
 
--- `YYYY-MM-DD` naming a real calendar day, leap years included (D2).
 import "quill/prelude"
 
-pub type IsoDate = string where s -> isCalendarDay(s)
+import "quill/time" { IsoDate, Zone, utc, utcDay, plusDays, inZone, toIsoDay, toIsoInstant }
 
 -- A UTC instant as the clock writes it, `2026-10-11T17:40:04.522Z`.
 pub alias Instant = string
@@ -138,54 +137,23 @@ let rec rebuild = (entries, at, with) -> match at {
 }
 
 -- ---------------------------------------------------------------------------
--- Calendar days
-
-pub isCalendarDay = s -> match String.split(s, "-") {
-  [y, m, d] ->
-    String.length(y) == 4 and String.length(m) == 2 and String.length(d) == 2 and
-    (match (Int.parse(y), Int.parse(m), Int.parse(d)) {
-      (Some { value: year }, Some { value: month }, Some { value: day }) ->
-        month >= 1 and month <= 12 and day >= 1 and day <= daysInMonth(year, month),
-      _ -> false
-    }),
-  _ -> false
-}
+-- Calendar days (quill/time owns IsoDate, Date and Zone: design.md#time)
 
 -- The calendar day an instant falls on in `zone`. A day is local, the date a
 -- person plans for; a history stamp is a UTC instant. The zone is a
 -- parameter: effect-smos reads the host zone inside isoDate, so its tests
 -- give a different "today" on a machine east of UTC+6.
 isoDate : (ms: int, zone: Zone) -> IsoDate
-pub isoDate = (ms, zone) -> {
-  let local = Date.inZone(ms, zone);
-  format(local.year, local.month, local.day)
-}
+pub isoDate = (ms, zone) -> toIsoDay(inZone(ms, zone))
 
 -- An instant as a history stamp: ISO-8601, UTC, milliseconds included.
 instant : (ms: int) -> Instant
-pub instant = ms -> Date.toIsoString(ms)
+pub instant = ms -> toIsoInstant(ms)
 
 -- The day `by` days after `day`; a negative `by` counts backwards. The
 -- arithmetic runs on UTC days so a zone that skips midnight cannot shift it.
 addDays : (day: IsoDate, by: int) -> IsoDate
-pub addDays = (day, by) -> {
-  let moved = Date.addDays(Date.utcDay(day), by);
-  format(moved.year, moved.month, moved.day)
-}
-
--- A formatted day is a calendar day by construction: its parts come from a Date,
--- which only holds real days. The checker cannot see that through string
--- formatting, so the module states it, and the check lists it.
-assume format : (year: int, month: int, day: int) -> IsoDate
-format = (year, month, day) -> Int.toString(year) ++ "-" ++ pad2(month) ++ "-" ++ pad2(day)
-
-pad2 = n -> String.padStart(Int.toString(n), 2, "0")
-
-daysInMonth = (year, month) ->
-  if month == 2 then (if isLeap(year) then 29 else 28)
-  else Array.get([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], month - 1) |> Option.getOrElse(31)
-
-isLeap = year -> year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+pub addDays = (day, by) -> toIsoDay(plusDays(utcDay(day), by))
 
 -- ---------------------------------------------------------------------------
 -- Tests, ported from effect-smos test/entry.test.ts.
@@ -247,16 +215,11 @@ test "check finds a path again only while it still reaches an entry" = {
     and gone)
 }
 
-test "a calendar date is a real day, not just three numbers" =
-  expect(isCalendarDay("2028-02-29") and not isCalendarDay("2027-02-29")
-    and not isCalendarDay("2026-02-30") and not isCalendarDay("2026-13-01")
-    and not isCalendarDay("11/1") and not isCalendarDay("2026-1-1"))
-
 -- effect-smos builds its instants from a local Date so the test holds in
 -- every zone. Here the zone is an argument, so the test names it.
 -- 2026-10-05T13:45:00Z and 2026-01-01T00:00:00Z.
 test "isoDate names the calendar day an instant falls on in a zone" =
-  expect(isoDate(1791207900000, Zone.utc) == "2026-10-05" and isoDate(1767225600000, Zone.utc) == "2026-01-01")
+  expect(isoDate(1791207900000, utc) == "2026-10-05" and isoDate(1767225600000, utc) == "2026-01-01")
 
 test "addDays rolls over months, years and leap days" =
   expect(addDays("2026-10-11", 0) == "2026-10-11" and addDays("2026-10-11", 7) == "2026-10-18"

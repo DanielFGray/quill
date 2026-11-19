@@ -1,0 +1,198 @@
+-- Calendar days, instants and time zones (design.md#time).
+--
+-- An instant is integer milliseconds since the epoch, as the clock reads it. A Date
+-- is a day on the proleptic Gregorian calendar with no time of day and no zone, the
+-- way java.time's LocalDate and Temporal.PlainDate are. A Zone names a region's
+-- rules for turning an instant into a local day. The conversion between a Date and
+-- a day count is pure Quill (Hinnant's days-from-civil); only a zone's offset at an
+-- instant comes from the host, because the rules live in the host's time-zone
+-- database (design.md#time).
+import "quill/prelude"
+import runtime {
+  ZoneKnown : string -> bool,
+  ZoneOffset : (string, int) -> int,
+  LocalZone : unit -> Effect<{}, never, string>
+}
+
+-- `YYYY-MM-DD` naming a real calendar day, leap years included. The year has four
+-- digits, so the type holds years 0000 to 9999 and no other.
+pub type IsoDate = string where s -> isCalendarDay(s)
+
+pub isCalendarDay : string -> bool
+isCalendarDay = s -> match String.split(s, "-") {
+  [y, m, d] ->
+    String.length(y) == 4 and String.length(m) == 2 and String.length(d) == 2 and
+    (match (Int.parse(y), Int.parse(m), Int.parse(d)) {
+      (Some { value: year }, Some { value: month }, Some { value: day }) ->
+        month >= 1 and month <= 12 and day >= 1 and day <= daysInMonth(year, month),
+      _ -> false
+    }),
+  _ -> false
+}
+
+-- ---------------------------------------------------------------------------
+-- Dates
+
+-- A Date holds its day as a count of days from 1970-01-01, so every Date is a real
+-- day and `plusDays` has no month or leap year to get wrong. The year, month and day
+-- are read back with yearOf, monthOf and dayOf.
+pub opaque type Date = Date { days: int }
+
+-- The Date of a year, month and day, or None when the calendar has no such day.
+pub date : (year: int, month: int, day: int) -> Option<Date>
+date = (year, month, day) ->
+  if month >= 1 and month <= 12 and day >= 1 and day <= daysInMonth(year, month)
+  then Some { value: Date { days: daysFromCivil(year, month, day) } }
+  else None
+
+pub yearOf : Date -> int
+yearOf = d -> civilFromDays(d.days).year
+
+pub monthOf : Date -> int
+monthOf = d -> civilFromDays(d.days).month
+
+pub dayOf : Date -> int
+dayOf = d -> civilFromDays(d.days).day
+
+-- java.time's LocalDate.toEpochDay and ofEpochDay.
+pub toEpochDay : Date -> int
+toEpochDay = d -> d.days
+
+pub ofEpochDay : int -> Date
+ofEpochDay = days -> Date { days }
+
+-- The day `by` days after `d`; a negative `by` counts backwards.
+pub plusDays : (Date, int) -> Date
+plusDays = (d, by) -> Date { days: d.days + by }
+
+-- The Date a calendar day names. The type guarantees `YYYY-MM-DD`, so each part
+-- parses; the fallback of 0 is there only because `Int.parse` answers an Option.
+pub utcDay : IsoDate -> Date
+utcDay = day -> Date {
+  days: daysFromCivil(
+    part(String.take(day, 4)),
+    part(String.take(String.drop(day, 5), 2)),
+    part(String.drop(day, 8)))
+}
+
+-- A Date as `YYYY-MM-DD`. The type states a four-digit year, so a Date outside
+-- 0000-01-01 to 9999-12-31 is not an IsoDate: the limit is stated, and a checked
+-- build tests it.
+pub assume toIsoDay : Date -> IsoDate
+toIsoDay = d -> {
+  let c = civilFromDays(d.days);
+  yearText(c.year) ++ "-" ++ pad(c.month, 2) ++ "-" ++ pad(c.day, 2)
+}
+
+-- ---------------------------------------------------------------------------
+-- Instants
+
+-- The local day an instant falls on in `zone`.
+pub inZone : (ms: int, zone: Zone) -> Date
+inZone = (ms, zone) -> Date { days: floorDiv(ms + offsetAt(zone, ms), 86400000) }
+
+-- An instant in ISO 8601, UTC, milliseconds included: `2026-10-11T17:40:04.522Z`.
+pub toIsoInstant : (ms: int) -> string
+toIsoInstant = ms -> {
+  let c = civilFromDays(floorDiv(ms, 86400000));
+  let inDay = ms - floorDiv(ms, 86400000) * 86400000;
+  yearText(c.year) ++ "-" ++ pad(c.month, 2) ++ "-" ++ pad(c.day, 2) ++ "T" ++
+    pad(inDay / 3600000, 2) ++ ":" ++ pad(inDay / 60000 % 60, 2) ++ ":" ++
+    pad(inDay / 1000 % 60, 2) ++ "." ++ pad(inDay % 1000, 3) ++ "Z"
+}
+
+-- ---------------------------------------------------------------------------
+-- Zones
+
+-- A Zone is an IANA time-zone identifier the host knows ("UTC", "Europe/Berlin"),
+-- so a Zone is only ever made by `utc`, `zoneNamed` or the host's own zone.
+pub opaque type Zone = Zone { id: string }
+
+pub utc : Zone
+utc = Zone { id: "UTC" }
+
+-- The zone an identifier names, or None when the host's database has none.
+pub zoneNamed : string -> Option<Zone>
+zoneNamed = id -> if ZoneKnown(id) then Some { value: Zone { id } } else None
+
+pub zoneId : Zone -> string
+zoneId = zone -> zone.id
+
+-- The zone's offset from UTC, in milliseconds, at an instant: positive east of UTC.
+pub offsetAt : (zone: Zone, ms: int) -> int
+offsetAt = (zone, ms) -> ZoneOffset(zone.id, ms)
+
+-- ---------------------------------------------------------------------------
+-- The host's zone, as a capability
+
+pub alias TimeZoneSurface = { local: unit -> Effect<{}, never, Zone> }
+
+-- The zone the host runs in. The default reads it from the host; a test provides
+-- `fixedTimeZone(zone)`.
+pub service timeZone : TimeZoneSurface default hostTimeZone
+
+pub hostTimeZone : Effect<{}, never, { timeZone: TimeZoneSurface }>
+hostTimeZone = ok({ timeZone: { local: ignored -> do { id <- LocalZone(()), ok(Zone { id }) } } })
+
+pub fixedTimeZone : Zone -> Effect<{}, never, { timeZone: TimeZoneSurface }>
+fixedTimeZone = zone -> ok({ timeZone: { local: ignored -> ok(zone) } })
+
+-- ---------------------------------------------------------------------------
+-- Calendar arithmetic. Howard Hinnant, "chrono-Compatible Low-Level Date
+-- Algorithms", https://howardhinnant.github.io/date_algorithms.html
+
+alias Civil = { year: int, month: int, day: int }
+
+-- Division that rounds toward negative infinity. `/` truncates toward zero
+-- (design.md#int-division), which is wrong for a day before the epoch.
+floorDiv : (a: int, n: int) -> int requires n > 0
+floorDiv = (a, n) -> if a % n < 0 then a / n - 1 else a / n
+
+-- days_from_civil: the days from 1970-01-01 to a proleptic Gregorian day. The year
+-- starts on March 1, so the leap day is the last day of the year.
+daysFromCivil : (year: int, month: int, day: int) -> int
+daysFromCivil = (year, month, day) -> {
+  let y = if month <= 2 then year - 1 else year;
+  let era = floorDiv(y, 400);
+  let yoe = y - era * 400;
+  let mp = if month > 2 then month - 3 else month + 9;
+  let doy = (153 * mp + 2) / 5 + day - 1;
+  let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  era * 146097 + doe - 719468
+}
+
+-- civil_from_days: the inverse of daysFromCivil.
+civilFromDays : int -> Civil
+civilFromDays = days -> {
+  let z = days + 719468;
+  let era = floorDiv(z, 146097);
+  let doe = z - era * 146097;
+  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  let mp = (5 * doy + 2) / 153;
+  let month = if mp < 10 then mp + 3 else mp - 9;
+  {
+    year: yoe + era * 400 + (if month <= 2 then 1 else 0),
+    month: month,
+    day: doy - (153 * mp + 2) / 5 + 1
+  }
+}
+
+daysInMonth = (year, month) ->
+  if month == 2 then (if isLeap(year) then 29 else 28)
+  else Array.get([31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], month - 1) |> Option.getOrElse(31)
+
+isLeap = year -> year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+
+pad : (n: int, width: int) -> string requires width >= 0
+pad = (n, width) -> String.padStart(Int.toString(n), width, "0")
+
+part : string -> int
+part = s -> Int.parse(s) |> Option.getOrElse(0)
+
+-- A year as ISO 8601 writes it: four digits for 0000 to 9999, else a sign and six
+-- digits, as JavaScript's toISOString does.
+yearText : int -> string
+yearText = year ->
+  if year >= 0 and year <= 9999 then pad(year, 4)
+  else (if year < 0 then "-" else "+") ++ pad(Int.max(year, -year), 6)

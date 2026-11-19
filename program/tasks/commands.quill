@@ -15,8 +15,9 @@
 
 import "quill/prelude"
 
+import "quill/time" { IsoDate }
 import "./entry.quill" {
-  Entry, IsoDate, StateName, Instant, Property, Path, Located, within,
+  Entry, StateName, Instant, Property, Path, Located, within,
   blank, withState, locate, check, replace, removeAt, isActionable, addDays, state, doneStates
 }
 

@@ -23,8 +23,7 @@ Find each task's state with `prog show <id>`.
 
 - **Written:** `String` (join, contains, length, split, words, trim, padStart,
   padEnd, repeat, take, drop, dropEnd, head, chars, lines, replace,
-  startsWith, toUpper), `Int` (max, min, parse), `Date` (inZone, addDays,
-  utcDay, toIsoString) and `Zone` (utc), `Effect` (map, mapError, catchAll,
+  startsWith, toUpper), `Int` (max, min, parse), `Effect` (map, mapError, catchAll,
   either, forEach, forEachIndexed), and `Option` beyond the built-ins (flatMap,
   toArray, isSome).
 - **Now:** `String` and `Int` are in the core (design.md#core-kernels), so
@@ -40,6 +39,11 @@ Find each task's state with `prog show <id>`.
   (design.md#int-parse). `Effect` is a keyword, so `Effect.map` does not
   parse. The built-in `Option` has `map`, `getOrElse` and `andThen`. `flatMap` is
   written because the Monad protocol names it (design.md#protocols).
+- **Dates and zones are done:** `Date`, `Zone` and `IsoDate` live in `quill/time`
+  (design.md#time). The qualified spelling `Date.inZone` and `Zone.utc` is not
+  available to a library module, which cannot export an uppercase value, so the
+  program imports flat names (`inZone`, `utcDay`, `plusDays`, `utc`) and keeps its
+  own `isoDate`, `addDays` and `instant`. `os.timeZone()` is now `timeZone.local(())`.
 - **Tasks:** ts-c061c7 (Functor, Monad and Foldable in Quill), ts-5f730b (dates and
   zones).
 

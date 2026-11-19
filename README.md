@@ -52,6 +52,10 @@ into `stdlib/semaphore.quill`, and
 into `stdlib/test_clock.quill` ([clock-capability](doc/design.md#clock-capability)).
 The notices file includes their MIT license.
 
+### Dates and zones
+- **Howard Hinnant, [chrono-Compatible Low-Level Date Algorithms](https://howardhinnant.github.io/date_algorithms.html)** — `days_from_civil` and `civil_from_days`, which the page donates to the public domain, are written in Quill in `stdlib/time.quill` ([time](doc/design.md#time)).
+- **[TC39 Temporal](https://tc39.es/proposal-temporal/docs/) and [java.time](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/package-summary.html)** — the split between an instant, a calendar day with no zone, and a zone, and the zone as an explicit argument; no code is taken ([time](doc/design.md#time)).
+
 ### Proof-gap ledger
 - **[Silk](https://github.com/silk-lang/silk) (MIT, commit ad16f91), `compiler/borrow-check-gap.txt` and `.github/scripts/check-borrow-gap.mjs`** — a generated file counts, per corpus program, the bodies its borrow checker leaves unchecked, and the gate fails on any difference until a script records it. Quill's [proof-gap ledger](doc/design.md#proof-gap-ledger) counts the claims its checker accepts without proof in the same way.
 

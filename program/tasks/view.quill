@@ -10,7 +10,8 @@
 
 import "quill/prelude"
 
-import "./entry.quill" { Entry, IsoDate, Path, Property, within, state, locate, check, blank, withState }
+import "./entry.quill" { Entry, Path, Property, within, state, locate, check, blank, withState }
+import "quill/time" { IsoDate }
 import "./commands.quill" { agenda }
 
 -- Which list is up.

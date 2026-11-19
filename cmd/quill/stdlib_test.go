@@ -53,6 +53,19 @@ func TestStdlibQuillTests(t *testing.T) {
 			"setTime wakes the sleepers due by that time",
 			"a sleep of zero or less completes without an adjust",
 		},
+		"../../stdlib/time_test.quill": {
+			"a date is a real day, not just three numbers",
+			"a date is its count of days from 1970-01-01",
+			"a day count reads back as the same real day across the calendar",
+			"a Date renders as the calendar day it was read from, across the calendar",
+			"plusDays rolls over months, years and leap days",
+			"inZone names the local day an instant falls on",
+			"inZone with the UTC zone is the UTC day of the instant",
+			"a zone's offset follows its daylight-saving rules, to the millisecond",
+			"zoneNamed accepts an identifier the host knows and refuses one it does not",
+			"toIsoInstant writes an instant in UTC with its milliseconds",
+			"the time-zone capability answers the zone a layer provides",
+		},
 	}
 	for entry, names := range suites {
 		t.Run(entry, func(t *testing.T) {

@@ -1839,7 +1839,7 @@ method for a term with names.
 Measured on 2026-11-19: `quill check program/tasks/entry.quill` printed 20 diagnostics
 before and 11 after. The nine that went are the unbound `isCalendarDay`, the predicate that
 was not a bool, and seven literals. The 11 left are `Date` and `Zone` (D1, the standard
-library), `within` (D3), and the `assume` of `format` (D2). Unvalidated: the budget numbers
+library), `within` (D3), and the `assume` of `format` (D2). `quill/time` ([time](#time)) then closed `Date` and `Zone`: the check printed 7 diagnostics before it and none after. Unvalidated: the budget numbers
 rest on one function, and no measurement shows a predicate near them.
 
 <a id="module-facts"></a>
@@ -2538,6 +2538,105 @@ taken from the first. Quill's quiescence wait replaces its single `yieldNow`, wh
 does not reach a descendant that a woken fiber forks.
 **Unsourced.** No program uses `sleep` yet; the first program with an idle timeout
 shows whether integer milliseconds are enough or a duration type is wanted.
+
+<a id="time"></a>
+
+### Dates, instants and zones: `quill/time`
+
+**Provisional.** One program reads it (`program/tasks`), and none reads the host zone at
+run time yet ([a requirement is provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
+`stdlib/time.quill` is the module `quill/time`. It answers one question: which calendar
+day is it, for a person in a zone, and what is the day after it?
+
+1. **Three kinds of value, as both prior libraries keep them apart.** An *instant* is an
+   `int`, milliseconds since the epoch, as [the clock](#clock-capability) reads it. A
+   `Date` is a day on the proleptic Gregorian calendar with no time of day and no zone.
+   A `Zone` is a region's rules for turning an instant into a local day. Temporal has
+   `Temporal.Instant`, `Temporal.PlainDate` and a time-zone identifier for the three;
+   java.time has `Instant`, `LocalDate` and `ZoneId`. Both split them because a
+   calendar day has no length in milliseconds: a day is 23, 24 or 25 hours long where a
+   zone changes its clocks, so adding days to an instant is a different operation from
+   adding days to a date. `plusDays` works on a `Date` only, and a zone never enters
+   it.
+2. **What each gets right for Quill.**
+   - Temporal: the only ambient read is `Temporal.Now.timeZoneId()`; every other
+     operation takes the zone as an argument. `quill/time` does the same. `inZone(ms,
+     zone)` is pure and takes the zone, and the host zone is the one `timeZone`
+     service below. Temporal also says the offset is a fact the time-zone database
+     holds (`getOffsetNanosecondsFor`), not something a library computes.
+   - java.time: `LocalDate.toEpochDay` and `ofEpochDay` make a date a count of days from
+     1970-01-01, which `Date` holds. `Clock` injection (`Clock.fixed`, `ZoneId.systemDefault`)
+     makes the host zone replaceable in a test, which `fixedTimeZone` does.
+     The proleptic ISO calendar is the one calendar; so is Quill's.
+   - Left out, on purpose: time of day, durations, `ZonedDateTime`, other calendars,
+     and the conversion from a local date and time back to an instant. That conversion
+     has gaps and overlaps where clocks change, and no program here needs it.
+     The first program that needs it decides what a gap yields.
+3. **`Date` is an opaque type over a day count.** `opaque type Date = Date { days: int }`
+   ([opaque types](#opaque-types)). Every `int` is a real day, so no `Date` is
+   invalid and `plusDays` has no month or leap year to get wrong. `date(year, month,
+   day)` is the one constructor that can refuse (`Option<Date>`), and `yearOf`,
+   `monthOf` and `dayOf` read a date back. The cost: a record literal `{ year, month,
+   day }` is not a `Date`, and the names are functions, not fields.
+4. **Calendar arithmetic is Quill, not the runtime.** `daysFromCivil` and
+   `civilFromDays` are Howard Hinnant's
+   [days-from-civil and civil-from-days](https://howardhinnant.github.io/date_algorithms.html),
+   written in `stdlib/time.quill`, with a floor division, because Quill's `/` truncates
+   toward zero ([int division](#int-division)) and a day before 1970 needs the floor. The
+   tests compare 7 days with the values `Date.UTC` gives, sweep two spans of 4000 days that cross year 0, the epoch and year 9999 for a round trip, and fail when `floorDiv` is replaced by `/`.
+5. **The offset of a zone comes from the host, and it is the only host call.**
+   `runtime/js/zone.js` has `ZoneKnown(id)`, `ZoneOffset(id, ms)` and `LocalZone()`,
+   over `Intl.DateTimeFormat`, which reads the host's tz database. `ZoneOffset` formats
+   the instant in the zone and reads the wall clock back as if it were UTC, so the
+   offset has the database's own precision to the second, including the local mean time
+   before 1900 and an era before year 1. A formatter takes 70 µs to build and one call
+   of `ZoneOffset` takes 7 to 10 µs once it is cached (node, 100,000 calls, 2026-11-19,
+   one run), so `inZone` is not for a hot loop. Caching each zone's transitions is the
+   fix if a program shows the cost; none does yet
+   ([speed and size first](#speed-and-size-first)). A browser host that lacks a zone
+   answers `ZoneKnown` false, and a `Zone` can only be made by `utc`, `zoneNamed` or
+   the host's own zone, so `ZoneOffset` never sees an unknown identifier.
+6. **The host zone is a capability.** `pub service timeZone : { local: unit -> Effect<{},
+   never, Zone> } default hostTimeZone`, the shape of [the clock](#clock-capability). A test
+   provides `fixedTimeZone(zone)`, so a test that depends on "today" holds on every
+   machine. `provide` takes a name, so a test binds the layer first
+   (`inKolkata = fixedTimeZone(kolkata)`, `provide { inKolkata } in ...`). As for the
+   clock, the host default has no Quill-side test, because a test body has an empty R;
+   `runtime/js/zone.test.js` covers it. The runtime contract here is those unit tests and
+   not `runtime/conformance/cases.json`, as for `Now` and `Sleep`.
+7. **`IsoDate` moved here from `program/tasks`.** `type IsoDate = string where s ->
+   isCalendarDay(s)` and `isCalendarDay` are `quill/time`'s, and so are the two
+   functions that cross between a `Date` and a calendar-day string: `utcDay : IsoDate
+   -> Date` and `toIsoDay : Date -> IsoDate`. A refined type is nominal
+   ([assume](#assume)): only its declaring module may state it, so the one `assume` that
+   a formatted date is a calendar day (`toIsoDay`) lives here and not in each program.
+   The limit is stated in the type: `IsoDate` has a four-digit year, so `toIsoDay` is
+   right for years 0000 to 9999 and writes an ISO 8601 expanded year (`+010000`) outside
+   them, which is not an `IsoDate`. A checked build tests it. `toIsoInstant` writes any
+   year in the form JavaScript's `toISOString` does.
+8. **Names are flat.** A library module cannot export an uppercase value, so `Date.inZone`
+   and `Zone.utc`, the spelling `program/tasks` was written in, are `inZone` and `utc`
+   here, and the program imports them. `program/tasks/entry.quill` keeps its own
+   `isoDate`, `addDays` and `instant`, now one-line calls into the module. A namespace
+   such as `String` or `Option` is a core or prelude name the checker owns
+   ([core kernels](#core-kernels)); a module-defined namespace would be a checker
+   change, and no second module wants one yet.
+
+**Measured, 2026-11-19.** `quill check program/tasks/entry.quill` printed 7 diagnostics
+before (`Zone` undeclared, `Date` unbound four times, `Zone` unbound twice) and none
+after, with three assumed obligations listed: `locate`, `check`, and `toIsoDay`, which
+replaced entry's own `assume format`. Its tests: 8 of 9 pass. The failing test hits a
+separate emitter defect (ts-ea20a6: a rest pattern's binder is dropped when a lambda
+in the arm captures it); the `isoDate` and `addDays` tests pass.
+
+Sources: TC39 [Temporal](https://tc39.es/proposal-temporal/docs/) and
+[`java.time`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/package-summary.html),
+for the three-way split, the explicit zone and the injectable clock; Howard Hinnant,
+[chrono-Compatible Low-Level Date Algorithms](https://howardhinnant.github.io/date_algorithms.html),
+for the day count; ECMA-402's
+[`Intl.DateTimeFormat`](https://tc39.es/ecma402/#datetimeformat-objects) for the host's
+zone rules. **Unvalidated:** the local-zone capability, because no program has read it
+yet; `program/tasks/main.quill` would be the first.
 
 <a id="layer-resources"></a>
 

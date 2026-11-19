@@ -34,9 +34,10 @@
 import "quill/prelude"
 
 import "./entry.quill" {
-  Entry, IsoDate, Instant, StateName, Path, Property, within,
+  Entry, Instant, StateName, Path, Property, within,
   isoDate, instant, locate, check, doneStates
 }
+import "quill/time" { IsoDate, Zone }
 import "./commands.quill" {
   Edit, Title, Scheduled, Deadline, Tags, Properties, Contents,
   capture, parseCapture, setState, doneState, snooze, edit, remove, next

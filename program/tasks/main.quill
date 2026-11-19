@@ -11,7 +11,7 @@
 -- Here the error is a typed ReadFailed handled by name; effect-smos lets the
 -- renderer's failure escape untyped, and says why in a comment.
 --
--- Blocked on (DEFECTS.md): D1 the standard library, D4 quill/clock, D5
+-- Blocked on (DEFECTS.md): D4 quill/clock, D5
 -- quill/sqlite and quill/os, D7 puns in payloads and patterns, D10 the UI
 -- libraries. Also what each module it imports is blocked on.
 
@@ -22,6 +22,7 @@ import "quill/fold/terminal" { terminal, opentui }
 import "quill/sqlite" { bunSqlite }
 import "quill/os" { os, nodeOs }
 import "quill/clock" { clock, systemClock }
+import "quill/time" { timeZone }
 
 main = provide { systemClock, nodeOs, bunSqlite, opentui } in {
   path <- defaultPath;
@@ -34,7 +35,7 @@ main = provide { systemClock, nodeOs, bunSqlite, opentui } in {
       },
       Right { value: entries } -> {
         at <- clock.now();
-        zone <- os.timeZone();
+        zone <- timeZone.local(());
         height <- terminal.height();
         Fold.run(program(entries, at, zone, height))
       }
