@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: service-result-fact-implies-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: design.md#result-facts. A bound service result keeps the fact the member states, and that fact's body is expanded like a top-level signature's: edit's body is a disjunct of see's, so the value meets a parameter that demands see.
+import "quill/prelude"
+type Item = { owner: Option<int>, open: bool }
+fact edit(who, item) = item.owner == Some { value: who }
+fact see(who, item) = item.open or item.owner == Some { value: who }
+service store : { make: (who: int) -> Item where i -> edit(who, i) }
+service outOne : { replyOne: (who: int, item: Item where i -> see(who, i)) -> unit }
+viaOne : (me: int) -> Effect<{ store, outOne }, never, unit>
+viaOne = me -> { row <- store.make(me); outOne.replyOne(me, row) }
+main = ok(())

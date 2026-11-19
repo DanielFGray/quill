@@ -2207,10 +2207,20 @@ func (c *Checker) addDirectResultFact(source syntax.Expr, checked Expr, local ma
 
 // trustedResultCall accepts only calls to functions whose implementation Quill
 // checked. Function parameters and host functions can carry written types but no
-// checked body at this call site.
+// checked body at this call site. A member of a service in scope is trusted too:
+// a layer that implements the surface must produce each fact the member states
+// (design.md#any-implementation-valid).
 func (c *Checker) trustedResultCall(source syntax.Expr, local map[string]localBinding) bool {
 	call, ok := source.(*syntax.Call)
 	if !ok {
+		return false
+	}
+	if member, isSelect := call.Function.(*syntax.Select); isSelect {
+		if label, isName := member.Value.(*syntax.Name); isName {
+			_, shadowed := local[label.Text]
+			_, isService := c.services[label.Text]
+			return isService && !shadowed
+		}
 		return false
 	}
 	name, ok := call.Function.(*syntax.Name)

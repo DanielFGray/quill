@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: service-result-fact-not-implied-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: this value must imply Item where i -> edit(me, i)
+-- feature: modules
+-- role: must-reject
+-- note: design.md#result-facts. A service result fact proves only what its body implies: see's body is not a consequence of edit's, so a value known to be see is refused where edit is demanded.
+import "quill/prelude"
+type Item = { owner: Option<int>, open: bool }
+fact edit(who, item) = item.owner == Some { value: who }
+fact see(who, item) = item.open or item.owner == Some { value: who }
+service store : { make: (who: int) -> Item where i -> see(who, i) }
+service outOne : { replyOne: (who: int, item: Item where i -> edit(who, i)) -> unit }
+viaOne : (me: int) -> Effect<{ store, outOne }, never, unit>
+viaOne = me -> { row <- store.make(me); outOne.replyOne(me, row) }
+main = ok(())

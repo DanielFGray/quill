@@ -1362,7 +1362,11 @@ that the checker knows to hold at a point in the program.
    the predicate for that binding, and the local value uses the base type for ordinary
    operations. Operator typing reads an inline result through its base type while
    keeping the expression's checked type; that widening step adds no fact. Foreign
-   calls and function parameters do not establish result facts. On an Effect, the
+   calls and function parameters do not establish result facts. A call of a service
+   member, `store.make(me)`, is trusted: every Quill layer that provides the service is
+   checked to produce the facts its surface states
+   ([#any-implementation-valid](#any-implementation-valid)). A service the host
+   contract supplies is not checked at that boundary yet, which is a stated limit. On an Effect, the
    refinement is written on the success payload: `Effect<r, e, int where result ->
    result >= 0>`. The checker validates general integer
    payloads on each successful return path, then adds the fact after a checked Effect
