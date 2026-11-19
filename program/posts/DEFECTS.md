@@ -94,30 +94,51 @@ checker has not read these files past them.
 - `"a" + "b"` has no implementation (`no implementation for Add<string, string, out>`).
   The example avoids string joining.
 
-## Found checking the whole program (ts-4bf482)
+## Found checking the whole program
 
-`quill check program/posts/posts.quill` now parses every file. `sql.quill` is a
-local, in-memory stand-in for the missing library `quill/sql`: the query builder
-(`column`, `eq`, `all`, `matches`) and the `sql` service. The check still fails.
-Each entry has its own prog task.
+`quill check program/posts/posts.quill` parses every file and reports 27 errors.
+`sql.quill` is a local, in-memory stand-in for the missing library `quill/sql`: the
+query builder (`column`, `eq`, `all`, `matches`) and the `sql` service.
 
-- **P8 — a service with polymorphic members** (`sql.call`): the layer type's surface
-  is rigid, the call site's is instantiated, and they do not unify. Task ts-cfef0e.
-- **P9 — a layer member that reads another service**: same as P2 above; the
-  surface types a member as a plain value, while `sql.select(...)` is an Effect.
-  Task ts-dae147.
-- **P10 — a layer member lambda gets no expected type**: `values` in
-  `{ ...p, ...values }` is unresolved when the spread is checked. Task ts-563010.
-- **P11 — a fact with a body cannot run as a boolean**: `canSee(viewer, p)` inside
-  `Array.filter` in `memoryStores`. Task ts-99ee18.
-- **P12 — a record-braced `type` is nominal**: `type Post = { … }` rejects a record
-  literal and an open-row function such as `p -> p.id`. The program is written as if
-  it were structural, so every `Post`, `User` and `Fixture` literal and the column
-  readers fail. Task ts-af7987.
+Fixed in the checker, so the program now checks past them:
+
+- **P8 — a service with polymorphic members** (`sql.call`): each member's type
+  variables are its own, instantiated per call (design.md#services).
+- **P10 — a layer member lambda gets no expected type**: a block's last expression
+  now gets the block's expected type.
+- **P11 — a fact with a body cannot run as a boolean**: `canSee(viewer, p)` now
+  expands to its body as a value.
+- **P12 — a record-braced `type` is nominal**: this is the language's rule. The
+  program builds `Post`, `User`, `PostUpdate` and `Fixture` with their constructors.
+- A service member's result fact now implies what its body implies, so
+  `createPost` passes a `canEdit` post where `canSee` is needed.
+
+Still open, each with its own task:
+
+- **P9 — a layer member that reads another service** (schema.quill:118–128): a
+  layer will read `sql` once with `db <- sql` and its members close over `db`.
 - **P13 — lambda parameters take no annotation**: `(p: Post) -> …` does not parse.
-  Task ts-223ff3.
+  The grammar leaves it out on purpose (grammar.md, section 2), so this is a question.
+- **P14 — a field reader on a named record** (schema.quill:71 and :153, posts.quill
+  `recording`): `p -> p.id` infers an open record, which does not unify with `Post`.
+  A question: an early expected type, or a deferred field constraint.
+- **P15 — a match whose arms read a service strips the surface's refinements**
+  (posts.quill:92, `notifyCommenters`).
+- **P16 — a string literal for `Body`** (posts.quill:126, 127, 155): the imported
+  refinement prints with an empty predicate, and the literal is not decided at compile
+  time.
+- **P17 — `sql.quill`'s `call`, `callAsOwner` and `insert` are `unreachable`**: their
+  types return any type the caller picks, which no total stand-in can do. A real
+  version needs a row decoder.
+- **P18 — a `let` of a record literal loses the literal's field facts**
+  (schema.quill:158): `insert` builds the post with `author: Some { value: viewer.id }`
+  but `canEdit` is not known of it. Returning the literal directly is accepted.
+- **P19 — the in-memory `isOwner` does not establish `isOwnerOf`** (schema.quill:177).
+  This is the program's own gap: `isOwnerOf` has no body, so its declaring module
+  must state it with `assume` after the membership test.
 
 Changes the program already made to fit the language as it is: the id types use
 constructors `UserIdOf`, `PostIdOf` and `OrgIdOf` (a type and a constructor cannot
-share a name, S7), `length` is `String.length`, and `posts` columns carry a reader
-function because the stand-in cannot look up a field by name.
+share a name, S7), `length` is `String.length`, `posts` columns carry a reader
+function because the stand-in cannot look up a field by name, and every name the
+tests import is `pub`.

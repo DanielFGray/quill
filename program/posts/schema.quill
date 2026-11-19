@@ -26,46 +26,46 @@ import "./sql.quill" { Where, SqlError, Column, column, matches, sql }
 
 -- Ids. One constructor each, so a PostId is never passed where a UserId is
 -- wanted. Tests build them, so they are not opaque.
-type UserId = UserIdOf { value: string }
-type PostId = PostIdOf { value: int }
-type OrgId = OrgIdOf { value: string }
+pub type UserId = UserIdOf { value: string }
+pub type PostId = PostIdOf { value: int }
+pub type OrgId = OrgIdOf { value: string }
 
 -- users.role: check (role in ('user', 'admin'))
-type Role = Member | Admin
+pub type Role = Member | Admin
 -- enum app_public.privacy
-type Privacy = Private | Secret | Public
+pub type Privacy = Private | Secret | Public
 -- posts.body: check (length(body) between 1 and 1500)
 type Body = string where s -> String.length(s) >= 1 and String.length(s) <= 1500
 
 -- Tables. A nullable column is an Option.
-type User = { id: UserId, username: string, role: Role, isVerified: bool }
-type Post = { id: PostId, author: Option<UserId>, body: Body, privacy: Privacy }
+pub type User = { id: UserId, username: string, role: Role, isVerified: bool }
+pub type Post = { id: PostId, author: Option<UserId>, body: Body, privacy: Privacy }
 type Membership = { org: OrgId, user: UserId, isOwner: bool }
 
 -- Column grants to the visitor role are the write types.
 -- grant insert (body, privacy), update (body, privacy) on posts
 type PostInsert = { body: Body, privacy: Privacy }
-type PostUpdate = { body: Body, privacy: Privacy }
+pub type PostUpdate = { body: Body, privacy: Privacy }
 
 -- The session's user: current_user_id() and that user's role. Only this module
 -- builds one, so holding a Viewer means a session was verified.
 pub opaque type Viewer = { id: UserId, role: Role, session: string }
 
-error Unauthenticated {}
+pub error Unauthenticated {}
 
 -- ---------------------------------------------------------------------------
 -- Policies. A policy in the fragment the generator can translate becomes a
 -- fact with a body: any module can reason with it, and narrow on it.
 
 -- posts "select public or own or if admin"
-fact canSee(who, post) = post.privacy == Public or post.author == Some { value: who.id } or who.role == Admin
+pub fact canSee(who, post) = post.privacy == Public or post.author == Some { value: who.id } or who.role == Admin
 -- posts "update own"
 fact canEdit(who, post) = post.author == Some { value: who.id }
 
 -- organizations "update_owner" is an exists over organization_memberships. The
 -- generator keeps a policy over another table opaque: only the database (or
 -- this module's fake of it) decides it.
-fact isOwnerOf(who, org)
+pub fact isOwnerOf(who, org)
 
 pub posts : { id: Column<Post, PostId>, author: Column<Post, Option<UserId>>, privacy: Column<Post, Privacy> }
 pub posts = { id: column("id", p -> p.id), author: column("user_id", p -> p.author), privacy: column("privacy", p -> p.privacy) }
@@ -75,12 +75,12 @@ pub posts = { id: column("id", p -> p.id), author: column("user_id", p -> p.auth
 -- connection, so a test supplies them in memory.
 
 -- The current request's viewer.
-service session : { viewer: unit -> Viewer }
+pub service session : { viewer: unit -> Viewer }
 
 -- posts. Reads and writes as the viewer go through the visitor role, where the
 -- policies apply. The two owner reads bypass them and carry no fact, as the
 -- template's PgRootDB does.
-service postStore : {
+pub service postStore : {
   select: (viewer: Viewer, filter: Where<Post>) -> Array<Post where p -> canSee(viewer, p)>,
   insert: (viewer: Viewer, values: PostInsert) -> Post where p -> canEdit(viewer, p),
   update: (viewer: Viewer, filter: Where<Post>, values: PostUpdate) -> int,
@@ -91,7 +91,7 @@ service postStore : {
 
 -- organizations. invite runs app_public.invite_to_organization, which holds the
 -- checks (owner, not a member, verified) and raises on each.
-service orgStore : {
+pub service orgStore : {
   isOwner: (viewer: Viewer, org: OrgId) -> bool where b -> b => isOwnerOf(viewer, org),
   invite: (viewer: Viewer, org: OrgId, username: string) -> unit
 }
@@ -102,8 +102,8 @@ service orgStore : {
 
 -- current_user_id() under the given session. One of the two places a Viewer is
 -- built.
-signedIn : (sessionId: string) -> Effect<{ sql }, (SqlError | Unauthenticated), { session }>
-signedIn = sessionId -> {
+pub signedIn : (sessionId: string) -> Effect<{ sql }, (SqlError | Unauthenticated), { session }>
+pub signedIn = sessionId -> {
   found <- sql.call(sessionId, "app_public.current_user", {});
   match found {
     Some { value: user } ->
@@ -112,8 +112,8 @@ signedIn = sessionId -> {
   }
 }
 
-assume postgresStores : Effect<{ sql }, never, { postStore, orgStore }>
-postgresStores = ok({
+pub assume postgresStores : Effect<{ sql }, never, { postStore, orgStore }>
+pub postgresStores = ok({
   postStore: {
     select: (viewer, filter) -> sql.select(viewer.session, "app_public.posts", filter),
     insert: (viewer, values) -> sql.insert(viewer.session, "app_public.posts", values),
@@ -136,14 +136,14 @@ postgresStores = ok({
 -- assume accepts only the facts the checker cannot prove, and the compiler
 -- reports which ones those are: here, isOwnerOf alone.
 
-type Fixture = { users: Array<User>, posts: Array<Post>, memberships: Array<Membership> }
+pub type Fixture = { users: Array<User>, posts: Array<Post>, memberships: Array<Membership> }
 
 -- The other place a Viewer is built.
-signedInAs : (user: User) -> Effect<{}, never, { session }>
-signedInAs = user -> ok({ session: { viewer: () -> Viewer { id: user.id, role: user.role, session: "" } } })
+pub signedInAs : (user: User) -> Effect<{}, never, { session }>
+pub signedInAs = user -> ok({ session: { viewer: () -> Viewer { id: user.id, role: user.role, session: "" } } })
 
-assume memoryStores : (fixture: Fixture) -> Effect<{}, never, { postStore, orgStore }>
-memoryStores = fixture -> {
+pub assume memoryStores : (fixture: Fixture) -> Effect<{}, never, { postStore, orgStore }>
+pub memoryStores = fixture -> {
   let rows = Ref.new(fixture.posts);
   let nextId = Ref.new(1000);
   let visible = (viewer, filter) ->
@@ -152,7 +152,7 @@ memoryStores = fixture -> {
     postStore: {
       select: visible,
       insert: (viewer, values) -> {
-        let post = { ...values, id: PostIdOf { value: Ref.get(nextId) }, author: Some { value: viewer.id } };
+        let post = Post { id: PostIdOf { value: Ref.get(nextId) }, author: Some { value: viewer.id }, body: values.body, privacy: values.privacy };
         Ref.set(nextId, Ref.get(nextId) + 1);
         Ref.set(rows, [...Ref.get(rows), post]);
         post

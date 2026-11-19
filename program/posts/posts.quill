@@ -15,12 +15,12 @@ import "quill/prelude"
 import "quill/concurrency" { forEach, Sequential }
 
 import "./schema.quill" {
-  Viewer, Post, PostId, UserId, OrgId, User, Fixture, Member, Admin, Private, Public,
+  Viewer, Post, PostId, PostIdOf, UserId, UserIdOf, OrgId, User, PostUpdate, Fixture, Member, Admin, Private, Public,
   canSee, isOwnerOf, posts,
   session, postStore, orgStore,
-  signedIn, signedInAs, postgresStores, memoryStores
+  signedIn, signedInAs, postgresStores, memoryStores, Unauthenticated
 }
-import "./sql.quill" { eq, all, postgres }
+import "./sql.quill" { eq, all, postgres, SqlError }
 
 error Denied { action: string }
 error PostNotFound { id: PostId }
@@ -79,8 +79,8 @@ editPost = (id, values) -> {
 -- row-level security cannot hold. isOwner's true result is the fact.
 billingPortal = org -> {
   viewer <- session.viewer();
-  ensure(orgStore.isOwner(viewer, org), Denied { action: "billing" });
-  billing.portalUrl(viewer, org)
+  owner <- orgStore.isOwner(viewer, org);
+  if owner then billing.portalUrl(viewer, org) else err(Denied { action: "billing" })
 }
 
 -- ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ billingPortal = org -> {
 notifyCommenters = (postId, commentAuthor) -> {
   found <- postStore.byIdAsOwner(postId);
   match found {
-    None -> ok(()),
+    None -> ok([]),
     Some { value: post } -> {
       readers <- postStore.commentersAsOwner(postId);
       forEach(readers, reader ->
@@ -108,6 +108,7 @@ notifyCommenters = (postId, commentAuthor) -> {
 -- Wiring. A request provides its session; the process provides the stores.
 
 -- The HTTP router (out of scope here) calls handle with the session cookie.
+pub handle : (sessionId: string, route: Effect<{ session | r }, e, a>) -> Effect<{ sql | r }, (SqlError | Unauthenticated | e), a>
 pub handle = (sessionId, route) -> provide { session: signedIn(sessionId) } in route
 
 main = provide { postgresStores, sql: postgres("postgres://localhost/app") } in ok(())
@@ -116,14 +117,14 @@ main = provide { postgresStores, sql: postgres("postgres://localhost/app") } in 
 -- Tests. Every service is in memory, so these are deterministic and need no
 -- database (design.md#determinism-by-type).
 
-ana = { id: UserIdOf { value: "ana" }, username: "ana", role: Member, isVerified: true }
-bo = { id: UserIdOf { value: "bo" }, username: "bo", role: Member, isVerified: true }
+ana = User { id: UserIdOf { value: "ana" }, username: "ana", role: Member, isVerified: true }
+bo = User { id: UserIdOf { value: "bo" }, username: "bo", role: Member, isVerified: true }
 
-fixture : Fixture = {
+fixture : Fixture = Fixture {
   users: [ana, bo],
   posts: [
-    { id: PostIdOf { value: 1 }, author: Some { value: ana.id }, body: "hello", privacy: Public },
-    { id: PostIdOf { value: 2 }, author: Some { value: ana.id }, body: "notes", privacy: Private }
+    Post { id: PostIdOf { value: 1 }, author: Some { value: ana.id }, body: "hello", privacy: Public },
+    Post { id: PostIdOf { value: 2 }, author: Some { value: ana.id }, body: "notes", privacy: Private }
   ],
   memberships: []
 }
@@ -151,10 +152,10 @@ test "a private post is hidden from other members" = {
 test "editing another member's post is not found" = {
   out <- recording();
   result <- provide { stores: memoryStores(fixture), session: signedInAs(bo), fakes: out.layer } in
-    match editPost(PostIdOf { value: 1 }, { body: "mine now", privacy: Public }) {
-      PostNotFound { id: missing } -> ok(missing)
+    match { changed <- editPost(PostIdOf { value: 1 }, PostUpdate { body: "mine now", privacy: Public }); ok(None) } {
+      PostNotFound { id: missing } -> ok(Some { value: missing })
     };
-  expect(result == PostIdOf { value: 1 })
+  expect(result == Some { value: PostIdOf { value: 1 } })
 }
 
 test "a reader who lost access gets no email" = {
