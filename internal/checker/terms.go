@@ -54,7 +54,7 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 	case *syntax.Call:
 		name, namedFunction := n.Function.(*syntax.Name)
 		if namedFunction {
-			if term, constructor := constructorValue(name, n.Arguments, c.constructors, c.bindings); constructor {
+			if term, constructor := c.constructorValue(name, n.Arguments); constructor {
 				term.ExprInfo = n.ExprInfo
 				for i := range term.Fields {
 					term.Fields[i].Value = c.constructorTerms(term.Fields[i].Value)
@@ -70,7 +70,7 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 	case *syntax.Select:
 		return &syntax.Select{ExprInfo: n.ExprInfo, Value: c.constructorTerms(n.Value), Field: n.Field, Constructor: n.Constructor, Constraint: n.Constraint}
 	case *syntax.Name:
-		if term, constructor := constructorValue(n, nil, c.constructors, c.bindings); constructor {
+		if term, constructor := c.constructorValue(n, nil); constructor {
 			return term
 		}
 		return expression
@@ -81,9 +81,9 @@ func (c *Checker) constructorTerms(expression syntax.Expr) syntax.Expr {
 
 // constructorValue gives constructor values one representation before declaration
 // names are canonicalised. A bound name can shadow a constructor.
-func constructorValue(name *syntax.Name, arguments []syntax.Expr, constructors map[string]constructor, bindings decider.Bindings) (*syntax.Construct, bool) {
-	con, found := constructors[name.Text]
-	if !found || bindings[name] != 0 || len(arguments) != len(con.order) {
+func (c *Checker) constructorValue(name *syntax.Name, arguments []syntax.Expr) (*syntax.Construct, bool) {
+	con, found := c.constructorNamed(name.Text)
+	if !found || c.bindings[name] != 0 || len(arguments) != len(con.order) {
 		return nil, false
 	}
 	fields := make([]syntax.PayloadField, len(arguments))

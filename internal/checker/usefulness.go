@@ -523,9 +523,9 @@ func (c *Checker) constructorNames(typ types.Type) []string {
 		return nil
 	}
 	var names []string
-	for name, constructor := range c.constructors {
+	for name, constructor := range c.declaredConstructors() {
 		if constructor.parent == constructorID(app.Con) {
-			names = append(names, syntax.DeclaredName(name))
+			names = append(names, name)
 		}
 	}
 	if len(names) == 0 {
@@ -752,17 +752,14 @@ func expandPatternRows(pattern syntax.Pattern) []matchRow {
 }
 
 // constructorOfType is the constructor of typ declared as name, whichever name the
-// file binds it under: bare, or qualified by a namespace (design.md#namespace-imports).
+// file binds it under.
 func (c *Checker) constructorOfType(typ types.Type, name string) (constructor, bool) {
 	app, isApply := typ.(types.Apply)
 	if !isApply {
 		return constructor{}, false
 	}
-	if con, ok := c.constructors[name]; ok && con.parent == constructorID(app.Con) {
-		return con, true
-	}
-	for bound, con := range c.constructors {
-		if con.parent == constructorID(app.Con) && syntax.DeclaredName(bound) == name {
+	for declared, con := range c.declaredConstructors() {
+		if con.parent == constructorID(app.Con) && declared == name {
 			return con, true
 		}
 	}

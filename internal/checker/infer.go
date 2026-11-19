@@ -43,7 +43,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		return &Literal{ExprInfo: info(n.Type), Value: n.Value}
 	case *syntax.Name:
 		if n.Kind == syntax.UpperName {
-			if con, ok := c.constructors[n.Text]; ok {
+			if con, ok := c.constructorNamed(n.Text); ok {
 				if c.refuseOpaque(n.Span, con) {
 					return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 				}
@@ -77,7 +77,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				c.activePredicates = append(c.activePredicates, instance.Predicates...)
 				return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
 			}
-			if _, isCon := c.constructors[n.Text]; !isCon {
+			if _, isCon := c.constructorNamed(n.Text); !isCon {
 				if c.isMonomorphic(n.Text) || c.open[n.Text] {
 					// No quantifier: the variables are shared, the Effects it produces still open.
 					t = c.u.OpenPositiveEffects(t)
@@ -327,7 +327,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			c.report(n.Span, "construct", "constructor expected", nil, nil)
 			return &Construct{ExprInfo: info(c.freshType())}
 		}
-		con, ok := c.constructors[name.Text]
+		con, ok := c.constructorNamed(name.Text)
 		if !ok {
 			c.report(n.Span, name.Text, c.unboundMessage(name.Text, "unknown constructor", nil), nil, nil)
 			return &Construct{ExprInfo: info(c.freshType())}

@@ -60,7 +60,7 @@ func (c *Checker) inferPredicateCall(call *syntax.Call) types.Type {
 	var callee types.Type
 	switch function := call.Function.(type) {
 	case *syntax.Name:
-		if con, constructor := c.constructors[function.Text]; constructor {
+		if con, constructor := c.constructorNamed(function.Text); constructor {
 			result, _ := c.instantiateConstructor(con)
 			return result
 		}

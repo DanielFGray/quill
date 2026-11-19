@@ -387,7 +387,8 @@ func (c *Checker) caseTests(id DeclarationID) []string {
 	if len(names) == 0 {
 		return nil
 	}
-	switch c.constructors[names[0]].repr {
+	first, _ := c.constructorNamed(names[0])
+	switch first.repr {
 	case types.TaggedObject:
 		return types.TaggedTests(names)
 	case types.StringLiteral:

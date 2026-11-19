@@ -1,7 +1,8 @@
 package checker
 
 import (
-	"sort"
+	"slices"
+	"strings"
 
 	"quill/internal/syntax"
 	"quill/internal/types"
@@ -51,22 +52,13 @@ func (p *Program) DataShape(app types.Apply) (*Derivation, bool) {
 // name order.
 func (c *Checker) dataShape(app types.Apply) (*Derivation, bool) {
 	id := constructorID(app.Con)
-	var names []string
-	for name, ctor := range c.constructors {
-		if ctor.parent == id {
-			names = append(names, name)
+	cases, representation := c.casesOf(id)
+	if len(cases) == 0 {
+		shape := c.namedTypeShapes[id]
+		if shape == nil || len(shape.cases) == 0 {
+			return nil, false
 		}
-	}
-	var cases []shapeCase
-	representation := types.NotData
-	if len(names) > 0 {
-		sort.Strings(names)
-		cases = c.shapeCases(names)
-		representation = c.constructors[names[0]].repr
-	} else if shape := c.namedTypeShapes[id]; shape != nil && len(shape.cases) > 0 {
 		cases, representation = shape.cases, shape.representation
-	} else {
-		return nil, false
 	}
 	replacements := map[string]types.Type{}
 	for i, param := range c.typeParams[id] {
@@ -84,14 +76,29 @@ type shapeCase struct {
 	fields map[string]types.Type
 }
 
-// shapeCases reads the named constructors from the table.
+// shapeCases reads the named constructors through the module scope.
 func (c *Checker) shapeCases(names []string) []shapeCase {
 	cases := make([]shapeCase, len(names))
 	for i, name := range names {
-		ctor := c.constructors[name]
+		ctor, _ := c.constructorNamed(name)
 		cases[i] = shapeCase{name: name, order: ctor.order, fields: ctor.fields}
 	}
 	return cases
+}
+
+// casesOf is the constructors of the declared type id that the module knows, in
+// name order, and the representation they share: NotData when it knows none.
+func (c *Checker) casesOf(id DeclarationID) ([]shapeCase, types.Representation) {
+	var cases []shapeCase
+	representation := types.NotData
+	for name, ctor := range c.declaredConstructors() {
+		if ctor.parent == id {
+			cases = append(cases, shapeCase{name: name, order: ctor.order, fields: ctor.fields})
+			representation = ctor.repr
+		}
+	}
+	slices.SortFunc(cases, func(a, b shapeCase) int { return strings.Compare(a.name, b.name) })
+	return cases, representation
 }
 
 // shapeOf builds the derivation of the constructors given, in that order. Each field type

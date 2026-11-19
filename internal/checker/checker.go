@@ -64,7 +64,6 @@ type Checker struct {
 	fresh               int
 	objects             map[DeclarationID]*object
 	open                map[string]bool // group members still being inferred; uses share their type
-	constructors        map[string]constructor
 	namedTypeShapes     map[DeclarationID]*namedTypeShape
 	typeParams          map[DeclarationID][]types.Param
 	typeOwners          map[DeclarationID]string
@@ -218,7 +217,7 @@ func newChecker(file string) *Checker {
 
 func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUnions []syntax.Union) *Checker {
 	c := &Checker{
-		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), scope: newModuleScope(), objects: map[DeclarationID]*object{}, open: map[string]bool{}, constructors: map[string]constructor{},
+		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), scope: newModuleScope(), objects: map[DeclarationID]*object{}, open: map[string]bool{},
 		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
 		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, valueExpanding: map[FactKey]bool{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},

@@ -333,7 +333,7 @@ func (c *Checker) matchPatternTerm(pattern syntax.Pattern, child map[string]loca
 				boundFields[field.Name] = term
 			}
 		}
-		con, ok := c.constructors[pattern.Name]
+		con, ok := c.constructorNamed(pattern.Name)
 		if !ok {
 			return nil, false
 		}
@@ -606,7 +606,7 @@ func (c *Checker) bindElement(pattern syntax.Pattern, element types.Type, child 
 		c.unify(pattern.Span, pattern.Name, element, types.Bool)
 		return
 	}
-	con, known := c.constructors[pattern.Name]
+	con, known := c.constructorNamed(pattern.Name)
 	if !known {
 		c.report(pattern.Span, pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil, element)
 		return
@@ -651,7 +651,7 @@ func (c *Checker) elementRepresentations(pattern *syntax.Pattern) map[*syntax.Pa
 		switch node.Kind {
 		case syntax.ConstructorPattern:
 			if node.Name != "true" && node.Name != "false" {
-				if constructor, known := c.constructors[node.Name]; known {
+				if constructor, known := c.constructorNamed(node.Name); known {
 					if found == nil {
 						found = map[*syntax.Pattern]types.Representation{}
 					}

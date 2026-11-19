@@ -345,7 +345,8 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				}
 				c.define(local).monomorphic = containsMutableType(typ)
 				if ctor != nil {
-					c.constructors[local] = *ctor
+					localized := *ctor
+					c.define(local).constructor = &localized
 					c.typeOwners[ctor.parent] = ex.owner
 					// Constructor exports carry the parent's parameters so
 					// instantiateConstructor can freshen rigid/<DeclarationID>/<param>
@@ -603,7 +604,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			out[name] = export{public: true, service: true}
 		}
 	}
-	for name, ctor := range c.constructors {
+	for name, ctor := range c.declaredConstructors() {
 		if !public[name] {
 			continue
 		}

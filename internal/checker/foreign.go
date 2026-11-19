@@ -3,7 +3,6 @@ package checker
 import (
 	"quill/internal/syntax"
 	"quill/internal/types"
-	"sort"
 )
 
 // A foreign declaration is a promise by its author that a value from another host
@@ -292,15 +291,8 @@ func (c *Checker) firstEffectInFields(owner DeclarationID, seen map[DeclarationI
 		return nil
 	}
 	seen[owner] = true
-	var names []string
-	for name, con := range c.constructors {
-		if con.parent == owner {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		con := c.constructors[name]
+	cases, _ := c.casesOf(owner)
+	for _, con := range cases {
 		for _, field := range con.order {
 			if found := c.firstEffect(con.fields[field], seen); found != nil {
 				return found

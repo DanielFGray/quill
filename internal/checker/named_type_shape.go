@@ -1,8 +1,6 @@
 package checker
 
 import (
-	"sort"
-
 	"quill/internal/types"
 )
 
@@ -37,21 +35,10 @@ func (c *Checker) buildNamedTypeShape(identity DeclarationID, shapes map[Declara
 		tests:        c.caseTests(identity),
 	}
 	shapes[identity] = shape
-	names := []string{}
-	for name, constructor := range c.constructors {
-		if constructor.parent == identity {
-			names = append(names, name)
-			shape.representation = constructor.repr
-		}
-	}
-	sort.Strings(names)
-	shape.cases = c.shapeCases(names)
-	for _, constructor := range c.constructors {
-		if constructor.parent != identity {
-			continue
-		}
-		for _, fieldName := range constructor.order {
-			shape.fields = append(shape.fields, constructor.fields[fieldName])
+	shape.cases, shape.representation = c.casesOf(identity)
+	for _, ctor := range shape.cases {
+		for _, fieldName := range ctor.order {
+			shape.fields = append(shape.fields, ctor.fields[fieldName])
 		}
 	}
 	for _, field := range shape.fields {

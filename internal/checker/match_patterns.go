@@ -159,7 +159,7 @@ func (c *Checker) bindMatchPattern(pattern syntax.Pattern, expected types.Type, 
 			c.report(pattern.Span, types.Array.Name, "S5: every arm must be an array pattern", nil, expected)
 			return false
 		}
-		con, ok := c.constructors[pattern.Name]
+		con, ok := c.constructorNamed(pattern.Name)
 		if !ok {
 			c.report(pattern.Span, pattern.Name, c.unboundMessage(pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil), nil, expected)
 			return false
@@ -251,7 +251,7 @@ func (c *Checker) bindEffectMatchPattern(arm syntax.Arm, row types.Type, seen ma
 			// A row label is the declared name, so a qualified tag finds its case
 			// (design.md#namespace-imports).
 			caseType, found := findCase(row, syntax.DeclaredName(pattern.Name))
-			con, known := c.constructors[pattern.Name]
+			con, known := c.constructorNamed(pattern.Name)
 			if !found || !known {
 				c.report(pattern.Span, pattern.Name, "S5: pattern is not an inhabitant of the Effect error row", nil, row)
 				valid = false
@@ -442,7 +442,7 @@ func (c *Checker) patternCase(pattern syntax.Pattern) (types.Type, bool) {
 		if pattern.Name == "true" || pattern.Name == "false" {
 			return types.Bool, true
 		}
-		con, ok := c.constructors[pattern.Name]
+		con, ok := c.constructorNamed(pattern.Name)
 		if !ok {
 			return nil, false
 		}

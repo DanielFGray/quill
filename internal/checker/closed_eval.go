@@ -303,7 +303,7 @@ func (r *closedRun) name(n *syntax.Name, owner *Checker, env *closedEnv) closedV
 			return value
 		}
 	}
-	if _, isConstructor := owner.constructors[n.Text]; isConstructor && n.Module == "" {
+	if _, isConstructor := owner.constructorNamed(n.Text); isConstructor && n.Module == "" {
 		return &closedCon{name: n.Text, fields: map[string]closedValue{}}
 	}
 	target, text := r.global(n, owner)

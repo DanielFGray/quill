@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"maps"
 	"slices"
 
 	"quill/internal/syntax"
@@ -148,7 +149,7 @@ func (c *Checker) inlineConditionFact(inline types.Where, inlineBase types.Type,
 // union with several constructors the selection also names the constructor (Select.Constructor).
 func (c *Checker) constructorSelection(value syntax.Expr, name, field string) *syntax.Select {
 	selection := &syntax.Select{Value: value, Field: field}
-	con, ok := c.constructors[name]
+	con, ok := c.constructorNamed(name)
 	if !ok {
 		return selection
 	}
@@ -177,16 +178,17 @@ func isTypeVar(t types.Type) bool {
 	return ok
 }
 
-// siblingNames lists the constructor names of a type in declaration order, so a
+// siblingNames lists the declared names of a type's constructors in declaration order, so a
 // reading that visits each constructor gives one verdict whatever the map order.
 func (c *Checker) siblingNames(parent DeclarationID) []string {
-	var names []string
-	for name, con := range c.constructors {
+	ordinals := map[string]int{}
+	for name, con := range c.declaredConstructors() {
 		if con.parent == parent {
-			names = append(names, name)
+			ordinals[name] = con.ordinal
 		}
 	}
-	slices.SortFunc(names, func(a, b string) int { return c.constructors[a].ordinal - c.constructors[b].ordinal })
+	names := slices.Collect(maps.Keys(ordinals))
+	slices.SortFunc(names, func(a, b string) int { return ordinals[a] - ordinals[b] })
 	return names
 }
 

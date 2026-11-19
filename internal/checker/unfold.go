@@ -87,7 +87,7 @@ func (c *Checker) unfoldableFunction(call *syntax.Call) (unfoldable, string) {
 	if !isName || c.bindings[name] != 0 {
 		return unfoldable{}, ""
 	}
-	if _, isConstructor := c.constructors[name.Text]; isConstructor {
+	if _, isConstructor := c.constructorNamed(name.Text); isConstructor {
 		return unfoldable{}, ""
 	}
 	id, known := c.scope.lookup(name.Text)
@@ -992,13 +992,17 @@ func (u *unfoldRun) constructorOf(value syntax.Expr, name string) *syntax.Constr
 	if construct, ok := value.(*syntax.Construct); ok {
 		return construct
 	}
-	pattern, ok := u.c.constructors[name]
+	pattern, ok := u.c.constructorNamed(name)
 	if !ok {
 		return nil
 	}
+	// A probe is spelled with the qualifier written before name, so it reads as
+	// the term a match on name builds.
+	qualifier := name[:strings.LastIndexByte(name, '.')+1]
 	var given *syntax.Construct
-	for _, sibling := range u.c.siblingNames(pattern.parent) {
-		con := u.c.constructors[sibling]
+	for _, declared := range u.c.siblingNames(pattern.parent) {
+		sibling := qualifier + declared
+		con, _ := u.c.constructorNamed(sibling)
 		fields := make([]syntax.PayloadField, len(con.order))
 		for i, field := range con.order {
 			fields[i] = syntax.PayloadField{Name: field, Value: u.c.constructorSelection(value, sibling, field)}

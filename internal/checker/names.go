@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"iter"
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -77,6 +78,8 @@ type object struct {
 	// monomorphic marks a value whose type holds a mutable cell, so every use
 	// shares one instance of its type.
 	monomorphic bool
+	// constructor is the declaration as a constructor of a declared type, or nil.
+	constructor *constructor
 }
 
 // objectOf is the object of the declaration name means, or nil when the name
@@ -130,4 +133,25 @@ func (c *Checker) schemeOf(name string) *types.Qualified {
 func (c *Checker) isMonomorphic(name string) bool {
 	o := c.objectOf(name)
 	return o != nil && o.monomorphic
+}
+
+// constructorNamed is the constructor name means, if it means one.
+func (c *Checker) constructorNamed(name string) (constructor, bool) {
+	if o := c.objectOf(name); o != nil && o.constructor != nil {
+		return *o.constructor, true
+	}
+	return constructor{}, false
+}
+
+// declaredConstructors yields each constructor the module knows, under its
+// declared name, which is its tag at run time, in no fixed order. A constructor
+// the file reaches only through a namespace comes under its declared name too.
+func (c *Checker) declaredConstructors() iter.Seq2[string, constructor] {
+	return func(yield func(string, constructor) bool) {
+		for id, o := range c.objects {
+			if o.constructor != nil && !yield(id.Name, *o.constructor) {
+				return
+			}
+		}
+	}
 }

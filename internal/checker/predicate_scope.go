@@ -116,7 +116,7 @@ func (c *Checker) qualifiedPredicate(info refinementInfo) syntax.Expr {
 			if n.Module != "" || n.Text == info.binder {
 				return n
 			}
-			if _, constructor := c.constructors[n.Text]; constructor {
+			if _, constructor := c.constructorNamed(n.Text); constructor {
 				return n
 			}
 			id, declared := c.scope.lookup(n.Text)

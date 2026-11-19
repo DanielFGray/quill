@@ -785,7 +785,7 @@ func (c *Checker) reportUnboundResultNames(span syntax.Span, member string, func
 			if _, ok := c.valueType(name.Name); ok {
 				return name
 			}
-			if _, ok := c.constructors[name.Name]; ok {
+			if _, ok := c.constructorNamed(name.Name); ok {
 				return name
 			}
 			if _, ok := c.predicateAliases[name.Name]; ok {

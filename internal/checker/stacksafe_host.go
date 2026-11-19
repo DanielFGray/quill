@@ -18,7 +18,7 @@ func (c *Checker) holdsDeclaredFunction(t types.Type) bool {
 			return
 		}
 		id := constructorID(app.Con)
-		for _, con := range c.constructors {
+		for _, con := range c.declaredConstructors() {
 			if con.parent != id {
 				continue
 			}
