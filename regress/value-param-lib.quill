@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: value-param-lib
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#value-parameters. Support module for value-param-imported-accepted: it owns a fact and an alias with a value parameter.
+import "quill/prelude"
+pub type Entry = { title: string, children: Array<Entry> }
+pub alias Path = Array<int>
+pub fact within(tree, at)
+pub alias Located<t: Array<Entry>> = { at: Path where p -> within(t, p), entry: Entry }
+pub mk : (tree: Array<Entry>, at: Path, e: Entry) -> Located<tree>
+pub mk = (tree, at, e) -> { at: assume(at, within(tree, at)), entry: e }
+pub use : (tree: Array<Entry>, at: Path) -> int requires within(tree, at)
+pub use = (tree, at) -> 1
+main = ok(())

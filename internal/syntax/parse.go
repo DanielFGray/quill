@@ -1214,7 +1214,7 @@ func (p *parser) readAliasDecl(public bool, pubTok Token) (Decl, *Diagnostic) {
 	if err != nil {
 		return nil, err
 	}
-	params, err := p.readTypeParams()
+	params, err := p.readAliasParams()
 	if err != nil {
 		return nil, err
 	}
@@ -1351,6 +1351,40 @@ func (p *parser) readTypeParams() ([]types.Param, *Diagnostic) {
 	}
 	if !p.closeAngle() {
 		return nil, p.fail("P14a TypeParams", "use > here")
+	}
+	return params, nil
+}
+
+// readAliasParams reads P14p: the parameters of an alias. A parameter written
+// `name: Type` is a value parameter (P14q): the alias's predicates name it, and a use
+// writes a value in scope there (design.md#value-parameters). P14a stays the list for
+// every other declaration, which has type parameters only.
+func (p *parser) readAliasParams() ([]types.Param, *Diagnostic) {
+	if !p.match(Less) {
+		return nil, nil
+	}
+	var params []types.Param
+	if p.closeAngle() {
+		return params, nil
+	}
+	for {
+		name, err := p.expect(LowerName, "P14q AliasParam")
+		if err != nil {
+			return nil, err
+		}
+		param := types.Param{Name: name.Text}
+		if p.match(Colon) {
+			if param.Value, err = p.readType(false); err != nil {
+				return nil, err
+			}
+		}
+		params = append(params, param)
+		if !p.match(Comma) || p.atAngle() {
+			break
+		}
+	}
+	if !p.closeAngle() {
+		return nil, p.fail("P14p AliasParams", "use > here")
 	}
 	return params, nil
 }

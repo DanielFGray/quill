@@ -249,6 +249,8 @@ var productionCases = []productionCase{
 	{"P14g", "protocol Foldable<f>{}", "protocol Foldable<f>{}"},
 	{"P14h", "protocol Traversable<t>{traverse:Applicative<g> => int}", "protocol Traversable<t>{traverse:[Applicative<var(g)>]=>int}"},
 	{"P14i", "alias Name<a>=a", "alias Name<a>=var(a)"},
+	{"P14p", "alias Located<tree: Array<Entry>, n>=n", "alias Located<tree:Array(Entry),n>=var(n)"},
+	{"P14q", "alias Located<tree: Array<Entry>>=int", "alias Located<tree:Array(Entry)>=int"},
 	{"P14n", "protocol Q<a>{fact nz(y: a),quot:(x: a,y: a)->a requires nz(y)}", "protocol Q<a>{fact nz(y:var(a)),quot:(var(a), var(a)) -> var(a)}"},
 	{"P14o", "implement Q<int>{fact nz(y)=y!=0,quot=(x,y)->x}", "implement Q<int>{fact nz(y)=y != 0,quot=lambda(x,y,name(x))}"},
 	{"P14m", "pub fact seen(who,post)=post.n>0", "pub fact seen(who,post)=post.n > 0"},
@@ -366,8 +368,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 139 {
-		t.Fatalf("have %d cases, want 139", len(productionCases))
+	if len(productionCases) != 141 {
+		t.Fatalf("have %d cases, want 141", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1415,13 +1417,13 @@ func describeFile(file *syntax.File) string {
 			if d.Public {
 				prefix = "pub adt "
 			}
-			parts = append(parts, prefix+d.Name+describeParams(d.Params)+"="+strings.Join(constructors, "|"))
+			parts = append(parts, prefix+d.Name+describeParams(d.Params, file)+"="+strings.Join(constructors, "|"))
 		case *syntax.AliasDecl:
 			prefix := "alias "
 			if d.Public {
 				prefix = "pub alias "
 			}
-			parts = append(parts, prefix+d.Name+describeParams(d.Params)+"="+describeType(d.Target, file))
+			parts = append(parts, prefix+d.Name+describeParams(d.Params, file)+"="+describeType(d.Target, file))
 		case *syntax.PredicateAliasDecl:
 			prefix := "alias "
 			if d.Public {
@@ -1523,13 +1525,17 @@ func describeFields(fields []syntax.TypeField, file *syntax.File) string {
 
 // describeParams renders P14a's list the way it is written, so a case for it can
 // be read without knowing that the AST holds types.Param rather than strings.
-func describeParams(params []types.Param) string {
+func describeParams(params []types.Param, file *syntax.File) string {
 	if len(params) == 0 {
 		return ""
 	}
 	var names []string
 	for _, param := range params {
-		names = append(names, param.Name)
+		name := param.Name
+		if param.Value != nil {
+			name += ":" + describeType(param.Value, file)
+		}
+		names = append(names, name)
 	}
 	return "<" + strings.Join(names, ",") + ">"
 }
@@ -1543,7 +1549,7 @@ func describeForeignMember(member syntax.ForeignMember, file *syntax.File) strin
 	}
 	switch member.Kind {
 	case syntax.ForeignType:
-		b.WriteString("type " + member.Name + describeParams(member.Params))
+		b.WriteString("type " + member.Name + describeParams(member.Params, file))
 	case syntax.ForeignMethod:
 		b.WriteString("method " + member.Name)
 	case syntax.ForeignProperty:

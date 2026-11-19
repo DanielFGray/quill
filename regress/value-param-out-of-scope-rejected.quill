@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: value-param-out-of-scope-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: alias Located takes a value in slot t, and tree is no value in scope here: name a parameter of this signature
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#value-parameters. A value slot names a parameter of the signature it is written in.
+import "quill/prelude"
+pub type Entry = { title: string, children: Array<Entry> }
+pub alias Path = Array<int>
+fact within(tree, at)
+pub alias Located<t: Array<Entry>> = { at: Path where p -> within(t, p), entry: Entry }
+type Holder = { l: Located<tree> }
+main = ok(())

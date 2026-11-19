@@ -93,15 +93,15 @@ pub alias Path = Array<int>
 -- new one.
 fact within(tree, at)
 
-pub type Located<t> = { at: Path where p -> within(t, p), entry: Entry }
+pub alias Located<t: Array<Entry>> = { at: Path where p -> within(t, p), entry: Entry }
 
 -- Every entry with its path, parents before their children.
 locate : (tree: Array<Entry>) -> Array<Located<tree>>
-locate = tree -> Array.map(locateUnder([], tree), r -> Located { at: assume(r.at, within(tree, r.at)), entry: r.entry })
+locate = tree -> Array.map(locateUnder([], tree), r -> { at: assume(r.at, within(tree, r.at)), entry: r.entry })
 
 -- The path again, with the fact for this tree, if it still reaches an entry.
 check : (tree: Array<Entry>, at: Path) -> Option<Located<tree>>
-check = (tree, at) -> entryAt(tree, at) |> Option.map(entry -> Located { at: assume(at, within(tree, at)), entry })
+check = (tree, at) -> entryAt(tree, at) |> Option.map(entry -> { at: assume(at, within(tree, at)), entry })
 
 -- The tree with the entry at `at` replaced by `change(entry)`. Only the path
 -- to it is rebuilt.

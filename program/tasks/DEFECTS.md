@@ -56,10 +56,14 @@ Find each task's state with `prog show <id>`.
 ### D3 — Facts a module owns
 
 - **Written:** `fact within(tree, at)` in `entry.quill`; `assume` on `locate`
-  and `check`; `Located<tree>` and `Row<t>`, types whose refinement names a
-  value parameter.
-- **Now:** none of the three forms parse.
-- **Task:** ts-513d24. program/posts needs the same three.
+  and `check`; `Located`, `Row` and `AgendaDay`, aliases with a value parameter
+  that their refinement names (`alias Located<t: Array<Entry>>`).
+- **Now:** the three forms parse and check (design.md#value-parameters,
+  design.md#assume). What `quill check entry.quill` still reports is D1 and D5
+  (`Date`, `Zone`). `commands.quill` and `view.quill` stop at other gaps first:
+  a parse error at `commands.quill:207`, and imports of names `entry.quill` does
+  not export (`within`, `locate`, `check`).
+- **Task:** ts-513d24, ts-423704. program/posts needs the same three.
 
 ### D4 — quill/clock
 

@@ -184,7 +184,13 @@ func (c *Checker) aliasUses(target types.Type) []string {
 func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
 	x, ok := t.(types.Apply)
 	if !ok {
-		return c.rebuild(t, func(child types.Type) types.Type { return c.expand(child, expanding) })
+		rebuild := func() types.Type {
+			return c.rebuild(t, func(child types.Type) types.Type { return c.expand(child, expanding) })
+		}
+		if function, isFunction := t.(types.Func); isFunction {
+			return c.withValueScope(function.ParameterNames(), function.Parameters(), rebuild)
+		}
+		return rebuild()
 	}
 	if x.Con.Module == types.ServiceLabelModule {
 		// An unresolved label stays in place; validateTypeStructure reports it.
@@ -229,7 +235,9 @@ func (c *Checker) expandAlias(x types.Apply, info aliasInfo, expanding map[strin
 		nested[name] = true
 	}
 	nested[x.Con.Name] = true
-	return c.expand(c.u.Substitute(c.boundUnions(info.target), replacements), nested)
+	target := c.u.Substitute(c.boundUnions(info.target), replacements)
+	target = c.substituteValues(target, x.Con.Name, c.valueArguments(x.Con.Name, info, args))
+	return c.expand(target, nested)
 }
 
 // asRow reads a bare name as the row it stands for where the alias's target puts

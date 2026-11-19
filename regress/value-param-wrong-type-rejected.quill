@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: value-param-wrong-type-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: alias Located takes t of type Array<Entry>, and n is int
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#value-parameters. The value named in a slot has the type the parameter declares.
+import "quill/prelude"
+pub type Entry = { title: string, children: Array<Entry> }
+pub alias Path = Array<int>
+fact within(tree, at)
+pub alias Located<t: Array<Entry>> = { at: Path where p -> within(t, p), entry: Entry }
+bad : (n: int) -> Located<n>
+bad = n -> { at: [], entry: Entry { title: "", children: [] } }
+main = ok(())

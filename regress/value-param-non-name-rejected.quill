@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: value-param-non-name-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: alias Located takes a value in slot t: write a name in scope there, not Array<Entry>
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#value-parameters. A value slot takes a bare name in scope, not a type.
+import "quill/prelude"
+pub type Entry = { title: string, children: Array<Entry> }
+pub alias Path = Array<int>
+fact within(tree, at)
+pub alias Located<t: Array<Entry>> = { at: Path where p -> within(t, p), entry: Entry }
+bad : (tree: Array<Entry>) -> Located<Array<Entry>>
+bad = tree -> { at: [], entry: Entry { title: "", children: [] } }
+main = ok(())

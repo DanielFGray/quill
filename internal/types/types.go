@@ -508,6 +508,10 @@ type Param struct {
 	// bare variable written there reads: `r` means `{ | r }`, so a declared R
 	// variable has the same shape as every inferred R.
 	Record bool
+	// Value is the type of a value parameter of an alias, `alias Located<tree: Array<Entry>>`
+	// (design.md#value-parameters). It is nil for a type parameter. A use of the alias writes
+	// a value in scope in this slot, and the alias's predicates name the parameter.
+	Value Type
 }
 
 // Con is a type constructor. Params holds one entry per argument, so the length

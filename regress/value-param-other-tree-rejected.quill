@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: value-param-other-tree-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: use requires within(other, l.at), which is not known here
+-- feature: refinement-types
+-- role: must-reject
+-- note: design.md#value-parameters. A path located in one tree is no fact about another: two expansions are one type only by the binding they name.
+import "quill/prelude"
+pub type Entry = { title: string, children: Array<Entry> }
+pub alias Path = Array<int>
+fact within(tree, at)
+pub alias Located<t: Array<Entry>> = { at: Path where p -> within(t, p), entry: Entry }
+use : (tree: Array<Entry>, at: Path) -> int requires within(tree, at)
+use = (tree, at) -> 1
+wrong : (tree: Array<Entry>, other: Array<Entry>, l: Located<tree>) -> int
+wrong = (tree, other, l) -> use(other, l.at)
+main = ok(())

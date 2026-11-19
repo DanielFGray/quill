@@ -315,7 +315,9 @@ P14g ProtocolMethods ::= "{" [ ( ProtocolFact | ProtocolMethod ) { "," ( Protoco
 P14h ProtocolMethod ::= LowerName Annotation
 P14n ProtocolFact  ::= "fact"~ LowerName "(" [ LowerName ":" Type { "," LowerName ":" Type } [ "," ] ] ")"
 P14o ImplementFact ::= "fact"~ LowerName "(" [ LowerName { "," LowerName } [ "," ] ] ")" "=" Expr
-P14i AliasDecl     ::= [ "pub" ] "alias" UpperName [ TypeParams ] "=" Type
+P14i AliasDecl     ::= [ "pub" ] "alias" UpperName [ AliasParams ] "=" Type
+P14p AliasParams   ::= "<" [ AliasParam { "," AliasParam } [ "," ] ] ">"
+P14q AliasParam    ::= VarName [ ":" Type ]
 P14m FactDecl      ::= [ "pub" ] "fact"~ LowerName "(" [ LowerName { "," LowerName } [ "," ] ] ")"
                     [ "=" Expr ]
 P15  Constructor   ::= UpperName [ BracedFields ]

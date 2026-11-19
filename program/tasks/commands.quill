@@ -118,11 +118,12 @@ next : (tree: Array<Entry>, done: Array<string>) -> Option<Located<tree>>
 pub next = (tree, done) -> Array.find(locate(tree), found -> isActionable(found.entry, done))
 
 -- One day on the agenda, with the entries that carry each kind of date on it.
-pub type AgendaDay<t> = { day: IsoDate, scheduled: Array<Located<t>>, due: Array<Located<t>> }
+pub alias AgendaDay<t: Array<Entry>> = { day: IsoDate, scheduled: Array<Located<t>>, due: Array<Located<t>> }
 
 -- Every dated entry, grouped by the day its date names, ascending. An entry
 -- appears under its scheduled day and under its deadline day, so one entry
 -- can land on two days. Terminal entries stay: a view decorates them.
+agenda : (tree: Array<Entry>) -> Array<AgendaDay<tree>>
 pub agenda = tree -> {
   let dated = locate(tree);
   let days = Array.sortUnique(Array.flatMap(dated, found ->

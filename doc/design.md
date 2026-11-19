@@ -1091,6 +1091,34 @@ The catalog uses this rule for its image `type` field without a conversion.
   checker. An alias cannot be recursive or be the target of an implementation. Error
   messages keep the alias name where the program wrote it. A lowercase
   `alias name(params) = predicate` names a [predicate](#predicate-aliases).
+- <a id="value-parameters"></a>**Value parameters.** An alias parameter written with a
+  type, `alias Located<tree: Array<Entry>> = { at: Path where p -> within(tree, p), entry: Entry }`,
+  is a value, not a type. A use writes a value in scope there, `Located<tree>` in the
+  signature `(tree: Array<Entry>, ...) -> Located<tree>`, and expansion writes that name
+  in place of the parameter in every predicate of the target. That is the refinement a
+  signature written inline has, so the dependent application rule does the rest: a call
+  replaces `tree` by its own argument ([result facts](#result-facts)), and a forwarded
+  parameter (`alias Day<u: Array<Entry>> = { due: Array<Located<u>> }`) is a name like
+  any other. The checker reads the slot's kind from the alias declaration, local or
+  imported, as it reads a row slot. A slot checks that its argument is a bare name, that
+  the name is a parameter of the signature the use is written in (or a value parameter
+  of the alias, in an alias target), and that its type is the declared one; a use
+  anywhere else, such as a record field of a `type`, is an error naming the slot. Two
+  expansions are one type when they name one binding: `Located<tree>` and
+  `Located<other>` differ, as two Scala path-dependent types of different paths differ,
+  and the decider never proves two values equal for a type. Nothing is emitted: an alias
+  and an inline refinement erase ([types erase](#types-erase)). The value
+  `assume(v, P)` carries `P` with `v` as its binder, so a record field or an array
+  element built from it meets `Located<tree>` through a callback's type variable
+  ([assume](#assume)). *Limits.* Only a bare name fills a slot (`Located<l.tree>` is not
+  written); two names are two types even when equal (`let t2 = tree`); there is no
+  nominal form, `type Located<tree: ...>`, which would need a term variable in the
+  unifier and in constructor instantiation, and waits for a program that needs a protocol
+  on the type or a same-shaped record kept apart (proposal in the ts-423704 log).
+  *Prior art.* An index that is a value, pure and erased: Dependent ML
+  ([Xi and Pfenning, POPL 1999](https://doi.org/10.1145/292540.292560)), which decides
+  index equality by a constraint solver where this decides it by identity, as Scala
+  decides a [path-dependent type](https://scala-lang.org/files/archive/spec/2.13/03-types.html).
 - <a id="field-defaults"></a>**Field defaults.** A field of a record type may have a
   default value, which a construction may omit. Options bags and the [concurrency
   argument](#concurrency-argument) use it, so there is no separate kind of optional

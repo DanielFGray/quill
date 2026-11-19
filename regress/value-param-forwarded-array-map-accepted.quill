@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: value-param-forwarded-array-map-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#value-parameters. A value parameter forwards to another alias, and a record built in an Array.map or Option.map callback meets the expected Located<tree> through the callback's type variable.
+import "quill/prelude"
+pub type Entry = { title: string, children: Array<Entry> }
+pub alias Path = Array<int>
+fact within(tree, at)
+pub alias Located<t: Array<Entry>> = { at: Path where p -> within(t, p), entry: Entry }
+alias Day<u: Array<Entry>> = { day: int, due: Array<Located<u>> }
+day : (tree: Array<Entry>, ls: Array<Located<tree>>) -> Day<tree>
+day = (tree, ls) -> { day: 1, due: ls }
+locate : (tree: Array<Entry>, rs: Array<{ at: Path, entry: Entry }>) -> Array<Located<tree>>
+locate = (tree, rs) -> Array.map(rs, r -> { at: assume(r.at, within(tree, r.at)), entry: r.entry })
+find : (tree: Array<Entry>, at: Path) -> Option<Entry>
+find = (tree, at) -> None
+check : (tree: Array<Entry>, at: Path) -> Option<Located<tree>>
+check = (tree, at) -> find(tree, at) |> Option.map(entry -> { at: assume(at, within(tree, at)), entry })
+main = ok(())

@@ -54,3 +54,7 @@ regress/lemma-proof-lambda-branch.quill opaque-application=1
 regress/lemma-total-proof-parameter-accepted.quill opaque-application=1
 regress/stacksafe-callback-array-accepted.quill foreign-trust=2
 regress/stacksafe-sdk-callback.quill foreign-trust=2
+regress/value-param-alias-accepted.quill assume=1
+regress/value-param-forwarded-array-map-accepted.quill assume=2
+regress/value-param-imported-accepted.quill assume=1
+regress/value-param-lib.quill assume=1

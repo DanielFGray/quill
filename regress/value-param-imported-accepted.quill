@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: value-param-imported-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#value-parameters. An imported alias with a value parameter is used by its value slot too.
+import "quill/prelude"
+import "value-param-lib.quill" { Entry, Located, mk, use }
+reuse : (tree: Array<Entry>, l: Located<tree>) -> int
+reuse = (tree, l) -> use(tree, l.at)
+main = ok(())

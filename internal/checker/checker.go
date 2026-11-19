@@ -665,6 +665,8 @@ type Checker struct {
 	// assumeCalls holds each `assume(value, P)` expression read so far. A demand reads one as
 	// its value (design.md#assume).
 	assumeCalls map[*syntax.Call]bool
+	// slotCheck is set while validateType expands a declared type (design.md#value-parameters).
+	slotCheck *valueSlotCheck
 	// resultFactTail says the current expression is a tail path of the function
 	// whose result fact is being enforced.
 	resultFactTail bool
@@ -3044,7 +3046,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		case *syntax.TypeSig:
 			c.validateType(d.Type, d.Span)
 		case *syntax.AliasDecl:
-			c.validateType(d.Target, d.Span)
+			c.validateTypeIn(d.Target, d.Span, aliasValueScope(d.Params))
 		case *syntax.RefinedDecl:
 			c.validateType(d.Base, d.Span)
 		case *syntax.ServiceDecl:
@@ -4158,7 +4160,13 @@ func (c *Checker) declarationOrigin(declaration syntax.Decl) string {
 }
 
 func (c *Checker) validateType(t types.Type, span syntax.Span) {
-	t = c.valueSlotRows(c.expandAliases(t))
+	c.validateTypeIn(t, span, nil)
+}
+
+// validateTypeIn validates a declared type with the values in scope given, the value
+// parameters of an alias when t is its target.
+func (c *Checker) validateTypeIn(t types.Type, span syntax.Span, scope map[string]types.Type) {
+	t = c.valueSlotRows(c.expandChecked(t, span, scope))
 	if err := c.u.DefaultKinds(t); err != nil {
 		c.reportUnify(span, "type", "S11: "+err.Error(), t, nil, err)
 		return

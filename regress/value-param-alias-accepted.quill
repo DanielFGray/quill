@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: value-param-alias-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#value-parameters. A value parameter of an alias names the tree its refinement is about: Located<tree> is built under that tree, and its path meets a requires of that tree.
+import "quill/prelude"
+pub type Entry = { title: string, children: Array<Entry> }
+pub alias Path = Array<int>
+fact within(tree, at)
+pub alias Located<t: Array<Entry>> = { at: Path where p -> within(t, p), entry: Entry }
+mk : (tree: Array<Entry>, at: Path, e: Entry) -> Located<tree>
+mk = (tree, at, e) -> { at: assume(at, within(tree, at)), entry: e }
+use : (tree: Array<Entry>, at: Path) -> int requires within(tree, at)
+use = (tree, at) -> 1
+test "a located path carries its fact" = {
+  let tree = [Entry { title: "a", children: [] }];
+  let l = mk(tree, [0], Entry { title: "a", children: [] });
+  expect(use(tree, l.at) == 1)
+}
+main = ok(())
