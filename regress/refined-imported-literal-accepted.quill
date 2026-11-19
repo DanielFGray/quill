@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: refined-imported-literal-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement
+-- role: must-compile
+-- note: design.md#string-length-fold. A literal meets a refined field type that the importing module cannot name, because the importer reads the predicate by declaring module and name.
+import "refined-imported-literal-lib.quill" { Note }
+note : Note = Note { body: "hello" }
+main = ok(())

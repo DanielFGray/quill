@@ -10,8 +10,8 @@ import (
 // demand, and it is proven by demandHolds, the function that proves each conjunct of a
 // `requires`: the same facts in hand, the same decider, the same strict-bound and
 // chained-fact reasoning.
-func (c *Checker) refinementHolds(name string, value syntax.Expr) bool {
-	info, ok := c.refinements[name]
+func (c *Checker) refinementHolds(r types.Named, value syntax.Expr) bool {
+	info, ok := c.declaredRefinements[FactKey{r.Module, r.Name}]
 	if !ok || value == nil {
 		return false
 	}

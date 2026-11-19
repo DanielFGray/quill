@@ -153,7 +153,7 @@ func (c *Checker) provedAt(s *flowSite, r types.Qualifier) bool {
 	defer func() { c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = known, branch, bounds, binding }()
 	switch refinement := r.(type) {
 	case types.Named:
-		return c.refinementHolds(refinement.Name, s.value)
+		return c.refinementHolds(refinement, s.value)
 	case types.Where:
 		return c.inlineImplied(refinement, nil, s.value)
 	}
@@ -220,7 +220,7 @@ func (c *Checker) reportRefusal(refusal *types.QRefusal) {
 		if top {
 			message = c.refinementMessage(r, c.u.Resolve(demand.actual), demand.value)
 		} else {
-			message = r.Name + " needs " + c.predicateText(r.Name) + " at a part of " + c.typeHolding(r.Name, demand) + ", and a value without it reaches that part."
+			message = r.Name + " needs " + c.predicateText(r) + " at a part of " + c.typeHolding(r.Name, demand) + ", and a value without it reaches that part."
 		}
 	default:
 		message = "this value must imply " + types.Print(c.u.Resolve(demand.expected))
@@ -243,7 +243,7 @@ func (c *Checker) reportPartMismatch(site *flowSite, at []string, r types.Qualif
 	var reason string
 	switch r := r.(type) {
 	case types.Named:
-		reason = r.Name + " needs " + c.predicateText(r.Name) + ", and a value without it reaches this part"
+		reason = r.Name + " needs " + c.predicateText(r) + ", and a value without it reaches this part"
 	case types.Where:
 		reason = "a value that does not imply " + types.PredicateString(r.Predicate, nil) + " reaches this part"
 	}

@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: refined-string-length-astral-literal-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement
+-- role: must-reject
+-- diagnostic: "😀" is string, and Body needs
+-- note: design.md#string-length-fold. One astral character is two UTF-16 code units, not one, so a length of 1 refuses it.
+type Body = string where s -> String.length(s) == 1
+b : Body = "😀"
+main = ok(())

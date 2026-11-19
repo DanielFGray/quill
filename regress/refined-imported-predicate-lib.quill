@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: refined-imported-predicate-lib
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement
+-- role: must-compile
+-- note: Library for refined-imported-predicate-in-refusal-rejected: a record with a refined field whose type is private to this module.
+
+type Port = int where p -> p >= 0 and p < 65536
+pub type Server = { port: Port }

@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: refined-imported-literal-lib
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement
+-- role: must-compile
+-- note: Library for refined-imported-literal-accepted: a record whose field type is a refined type private to this module.
+
+type Body = string where s -> String.length(s) >= 1 and String.length(s) <= 10
+pub type Note = { body: Body }

@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: refined-string-length-empty-literal-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement
+-- role: must-reject
+-- diagnostic: "" is string, and Body needs
+-- note: design.md#string-length-fold. The empty literal has length 0, below the lower bound.
+type Body = string where s -> String.length(s) >= 1 and String.length(s) <= 10
+b : Body = ""
+main = ok(())

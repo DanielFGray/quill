@@ -237,6 +237,11 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			for key, fact := range dep.checker.allFacts {
 				c.allFacts[key] = fact
 			}
+			// A refusal reads the predicate of a refined type that dep's types reach, though this
+			// module never imports it by name.
+			for key, info := range dep.checker.declaredRefinements {
+				c.declaredRefinements[key] = info
+			}
 			listed := imp.Names
 			if !imp.Braced {
 				listed = brings[imp]

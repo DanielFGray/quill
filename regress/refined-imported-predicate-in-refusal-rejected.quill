@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: refined-imported-predicate-in-refusal-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement
+-- role: must-reject
+-- diagnostic: 70000 is int, and Port needs p >= 0 and p < 65536
+-- note: A refined type this module cannot name, reached through an imported record's field, prints its predicate in the refusal as a local one does.
+import "refined-imported-predicate-lib.quill" { Server }
+server : Server = Server { port: 70000 }
+main = ok(())

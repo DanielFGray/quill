@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: refined-string-length-literal-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement
+-- role: must-compile
+-- note: design.md#string-length-fold. A string literal meets a refinement on String.length: the decider reads its length as a number.
+type Body = string where s -> String.length(s) >= 1 and String.length(s) <= 10
+b : Body = "hello"
+main = ok(())

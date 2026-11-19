@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: refined-imported-literal-rejected
+-- outcome: REJECTED
+-- phase: check
+-- feature: refinement
+-- role: must-reject
+-- diagnostic: "abcdefghijk" is string, and Body needs String.length(s) >= 1 and String.length(s) <= 10
+-- note: design.md#string-length-fold. An 11-character literal is refused at an imported refined field, with the predicate in the message.
+import "refined-imported-literal-lib.quill" { Note }
+note : Note = Note { body: "abcdefghijk" }
+main = ok(())

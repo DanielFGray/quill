@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: refined-string-length-astral-literal-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: refinement
+-- role: must-compile
+-- note: design.md#string-length-fold. One astral character is two UTF-16 code units, the length s.length gives at run time.
+type Body = string where s -> String.length(s) == 2
+b : Body = "😀"
+main = ok(())

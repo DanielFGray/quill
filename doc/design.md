@@ -3414,6 +3414,13 @@ one JavaScript expression and nothing else ([speed and size first](#speed-and-si
    Unvalidated: no ported program converts yet, so these names are not stress-tested
    on a real program.
 
+<a id="string-length-fold"></a>
+10. **A string literal's length is folded like a numeric literal.** The checker rewrites
+    `String.length("hello")` in a demand to the int `5` before the decider reads it, so a
+    literal meets a refinement on `String.length` (`type Body = string where s ->
+    String.length(s) >= 1`). The count is UTF-16 code units of the decoded literal,
+    because the emitted `s.length` counts them (`"😀"` is 2); a name is not folded.
+
 <a id="markup"></a>
 
 ### Markup is syntax, and the rendering model is a library

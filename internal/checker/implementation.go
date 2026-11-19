@@ -248,7 +248,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 				c.collectAlias(alias)
 			}
 			if refinement, ok := declaration.(*syntax.RefinedDecl); ok {
-				c.refinements[refinement.Name] = refinementInfo{base: refinement.Base, binder: refinement.Binder, predicate: refinement.Predicate, text: c.sourceSlice(refinement.Predicate.Info().Span), span: refinement.Span, module: c.file}
+				c.registerRefinement(refinement.Name, refinementInfo{base: refinement.Base, binder: refinement.Binder, predicate: refinement.Predicate, span: refinement.Span})
 			}
 		}
 		for _, declaration := range declarations {

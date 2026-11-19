@@ -590,6 +590,7 @@ type Checker struct {
 	facts               map[string]factInfo
 	allFacts            map[FactKey]factInfo
 	refinements         map[string]refinementInfo
+	declaredRefinements map[FactKey]refinementInfo // every refined type this module's types can name, imported ones included, by declaring module and name
 	writtenAliases      map[string][]string
 	unionMembers        map[DeclarationID][]string        // exported to another module; exhaustiveness reads constructors
 	joinOrigins         map[string]map[string]syntax.Span // where each case of a join came from, by the join's open tail variable and case label
@@ -723,7 +724,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUn
 	c := &Checker{
 		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
-		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, valueExpanding: map[FactKey]bool{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
+		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, valueExpanding: map[FactKey]bool{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[decider.Key]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
@@ -1186,10 +1187,21 @@ func (c *Checker) sourceSlice(span syntax.Span) string {
 	return c.source[start:end]
 }
 
-// predicateText prints one named refined type's predicate from its source
-// span, which the refinement table holds keyed by the type's name.
-func (c *Checker) predicateText(name string) string {
-	return c.refinements[name].text
+// registerRefinement records a refined type this module declares. The text is read
+// from this module's source here, because a span read later by an importer indexes
+// the declaring module's source, not its own.
+func (c *Checker) registerRefinement(name string, info refinementInfo) {
+	info.module = c.file
+	info.text = c.sourceSlice(info.predicate.Info().Span)
+	c.refinements[name] = info
+	c.declaredRefinements[FactKey{c.file, name}] = info
+}
+
+// predicateText prints a named refined type's predicate as its declaring module wrote
+// it. The type may be one this module never imports by name, reached through a field
+// of an imported type, so it is found by module and name.
+func (c *Checker) predicateText(r types.Named) string {
+	return c.declaredRefinements[FactKey{r.Module, r.Name}].text
 }
 
 // refinementMessage names the refined type, its predicate and the check escape:
@@ -1197,7 +1209,7 @@ func (c *Checker) predicateText(name string) string {
 // Port.check(70000) returns Option<Port>.`
 func (c *Checker) refinementMessage(r types.Named, actual types.Type, value syntax.Expr) string {
 	naming, check := c.valueText(value)
-	predicate := c.predicateText(r.Name)
+	predicate := c.predicateText(r)
 	return naming + " is " + types.Print(actual) + ", and " + r.Name + " needs " + predicate + ". Check it: " + r.Name + ".check(" + check + ") returns Option<" + r.Name + ">."
 }
 
@@ -1303,6 +1315,7 @@ func (c *Checker) expandDemand(site demandSite, precondition *types.Precondition
 // demandHolds reports whether one conjunct of a requires demand is already
 // proven at the call: the facts in hand entail it, or the decider decides it.
 func (c *Checker) demandHolds(conjunct syntax.Expr) bool {
+	conjunct = c.foldStringLengths(conjunct)
 	if c.entails(conjunct, c.knownFactsAt(nil)) {
 		return true
 	}
@@ -2799,7 +2812,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.qualifyFactBodies()
 	for _, declaration := range file.Declarations {
 		if d, ok := declaration.(*syntax.RefinedDecl); ok {
-			c.refinements[d.Name] = refinementInfo{base: d.Base, binder: d.Binder, predicate: d.Predicate, text: c.sourceSlice(d.Predicate.Info().Span), span: d.Span, module: c.file}
+			c.registerRefinement(d.Name, refinementInfo{base: d.Base, binder: d.Binder, predicate: d.Predicate, span: d.Span})
 		}
 	}
 	// Elaborate written types after all declaration identities are in scope.
@@ -2864,7 +2877,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				seenParams[p.Name] = true
 			}
 			base := c.expandAliases(d.Base)
-			c.refinements[d.Name] = refinementInfo{base: base, binder: d.Binder, predicate: d.Predicate, text: c.sourceSlice(d.Predicate.Info().Span), span: d.Span, module: c.file}
+			c.registerRefinement(d.Name, refinementInfo{base: base, binder: d.Binder, predicate: d.Predicate, span: d.Span})
 			c.env[d.Name] = refinedNamespace(c.file, d.Name, base)
 		case *syntax.ValueDecl:
 			if d.Type != nil {
