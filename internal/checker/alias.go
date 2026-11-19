@@ -372,7 +372,7 @@ func (info predicateAliasInfo) fitsPredicates(arguments []types.PredicateExpr) b
 // collectPredicateAlias records a predicate alias before checking uses, including
 // uses that appear earlier.
 func (c *Checker) collectPredicateAlias(d *syntax.PredicateAliasDecl) {
-	c.predicateAliases[d.Name] = predicateAliasInfo{name: d.Name, params: d.Params, body: d.Body, span: d.Span}
+	c.define(d.Name).predicateAlias = &predicateAliasInfo{name: d.Name, params: d.Params, body: d.Body, span: d.Span}
 }
 
 // expandPredicateAlias replaces every predicate-alias call in expr by what the
@@ -620,12 +620,12 @@ type factInfo struct {
 // alias body is, and expands through the same code.
 func (c *Checker) collectFact(d *syntax.FactDecl) {
 	fact := factInfo{name: d.Name, params: d.Params, body: d.Body, owner: c.file}
-	c.facts[d.Name] = fact
+	c.define(d.Name).fact = new(fact)
 	c.allFacts[FactKey{c.file, d.Name}] = fact
 	if d.Body == nil {
 		return
 	}
-	c.predicateAliases[d.Name] = predicateAliasInfo{name: d.Name, params: d.Params, body: d.Body, span: d.Span}
+	c.define(d.Name).predicateAlias = &predicateAliasInfo{name: d.Name, params: d.Params, body: d.Body, span: d.Span}
 	c.validateIntPredicate(d.Body, d.Span)
 }
 
@@ -633,7 +633,7 @@ func (c *Checker) collectFact(d *syntax.FactDecl) {
 // bool, so a call with the wrong number of arguments is an ordinary arity error. A fact
 // outside a predicate has no value to read: it emits nothing.
 func (c *Checker) inferFactName(n *syntax.Name, info func(types.Type) ExprInfo) (Expr, bool) {
-	fact, ok := c.facts[n.Text]
+	fact, ok := c.factNamed(n.Text)
 	if !ok {
 		return nil, false
 	}
@@ -671,7 +671,7 @@ func (c *Checker) ownerNote(goal types.PredicateExpr) string {
 // parameter shadows is not a fact.
 func (c *Checker) qualifyFacts(t types.Type) types.Type {
 	protocolFacts := c.hasProtocolFacts()
-	if len(c.facts) == 0 && !protocolFacts {
+	if !c.hasFacts() && !protocolFacts {
 		return t
 	}
 	return types.MapPredicates(t, func(pred types.PredicateExpr, bound []string) types.PredicateExpr {
@@ -683,7 +683,7 @@ func (c *Checker) qualifyFacts(t types.Type) types.Type {
 					return name
 				}
 			}
-			fact, ok := c.facts[name.Name]
+			fact, ok := c.factNamed(name.Name)
 			if !ok || name.Module != "" || name.ID != 0 || slices.Contains(bound, name.Name) {
 				return name
 			}
@@ -704,7 +704,7 @@ func (c *Checker) aliasFor(name, module string) (predicateAliasInfo, bool) {
 		}
 		return predicateAliasInfo{name: name, params: fact.params, body: fact.body}, true
 	}
-	info, ok := c.predicateAliases[name]
+	info, ok := c.predicateAliasNamed(name)
 	return info, ok
 }
 
@@ -752,21 +752,18 @@ func (c *Checker) checkResultFacts(span syntax.Span, member string, declared typ
 // resolve a name in it against the importer's own facts. A fact's parameters are not facts.
 // It runs once every fact of the module is collected, so a body may name a later fact.
 func (c *Checker) qualifyFactBodies() {
-	for name, fact := range c.facts {
+	for id, fact := range objectsWith(c, factOf) {
 		if fact.body == nil || fact.owner != c.file {
 			continue
 		}
 		fact.body = mapPredNames(fact.body, func(n types.PredName) types.PredicateExpr {
-			if other, ok := c.facts[n.Name]; ok && n.Module == "" && n.ID == 0 && !slices.Contains(fact.params, n.Name) {
+			if other, ok := c.factNamed(n.Name); ok && n.Module == "" && n.ID == 0 && !slices.Contains(fact.params, n.Name) {
 				n.Module = other.owner
 			}
 			return n
 		})
-		c.facts[name] = fact
-		c.allFacts[FactKey{c.file, name}] = fact
-		alias := c.predicateAliases[name]
-		alias.body = fact.body
-		c.predicateAliases[name] = alias
+		c.allFacts[FactKey{c.file, id.Name}] = *fact
+		c.objects[id].predicateAlias.body = fact.body
 	}
 }
 
@@ -787,10 +784,10 @@ func (c *Checker) reportUnboundResultNames(span syntax.Span, member string, func
 			if _, ok := c.constructorNamed(name.Name); ok {
 				return name
 			}
-			if _, ok := c.predicateAliases[name.Name]; ok {
+			if _, ok := c.predicateAliasNamed(name.Name); ok {
 				return name
 			}
-			if _, ok := c.facts[name.Name]; ok {
+			if _, ok := c.factNamed(name.Name); ok {
 				return name
 			}
 			reportedNames[name.Name] = true

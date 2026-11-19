@@ -258,7 +258,7 @@ func (c *Checker) isAssumeCall(n *syntax.Call, local map[string]localBinding) bo
 // qualifyPredicateFacts tags the fact names in a predicate with their declaring module.
 func (c *Checker) qualifyPredicateFacts(predicate types.PredicateExpr) types.PredicateExpr {
 	return mapPredNames(predicate, func(name types.PredName) types.PredicateExpr {
-		if fact, ok := c.facts[name.Name]; ok && name.Module == "" {
+		if fact, ok := c.factNamed(name.Name); ok && name.Module == "" {
 			name.Module = fact.owner
 		}
 		return name
@@ -432,7 +432,7 @@ func (c *Checker) callsFact(call types.PredCall) bool {
 		_, isFact := c.allFacts[FactKey{name.Module, name.Name}]
 		return isFact
 	}
-	_, isFact := c.facts[name.Name]
+	_, isFact := c.factNamed(name.Name)
 	return isFact
 }
 

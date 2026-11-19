@@ -338,7 +338,7 @@ func (c *Checker) differingParameter(aliasName string, factAtom, demand syntax.E
 	dcall := demand.(*syntax.Call)
 	for i := range dcall.Arguments {
 		if !decider.SameExpr(dcall.Arguments[i], fcall.Arguments[i], c.bindings) {
-			if info, ok := c.predicateAliases[aliasName]; ok && i < len(info.params) {
+			if info, ok := c.predicateAliasNamed(aliasName); ok && i < len(info.params) {
 				return info.params[i]
 			}
 			return "argument"

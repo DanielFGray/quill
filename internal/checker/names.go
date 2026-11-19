@@ -91,6 +91,11 @@ type object struct {
 	alias *aliasInfo
 	// refinement is the declaration as a named refined type, or nil.
 	refinement *refinementInfo
+	// fact is the declaration as a fact, or nil.
+	fact *factInfo
+	// predicateAlias is the body a predicate alias, or a fact with a body, expands to;
+	// nil for any other declaration.
+	predicateAlias *predicateAliasInfo
 }
 
 // objectOf is the object of the declaration name means, or nil when the name
@@ -197,3 +202,29 @@ func objectsWith[T any](c *Checker, field func(*object) *T) iter.Seq2[Declaratio
 
 func aliasOf(o *object) *aliasInfo           { return o.alias }
 func refinementOf(o *object) *refinementInfo { return o.refinement }
+
+// factNamed is the fact name means, if it means one.
+func (c *Checker) factNamed(name string) (factInfo, bool) {
+	if o := c.objectOf(name); o != nil && o.fact != nil {
+		return *o.fact, true
+	}
+	return factInfo{}, false
+}
+
+// predicateAliasNamed is the predicate alias name means, if it means one.
+func (c *Checker) predicateAliasNamed(name string) (predicateAliasInfo, bool) {
+	if o := c.objectOf(name); o != nil && o.predicateAlias != nil {
+		return *o.predicateAlias, true
+	}
+	return predicateAliasInfo{}, false
+}
+
+func factOf(o *object) *factInfo { return o.fact }
+
+// hasFacts reports whether the module knows any fact, declared or imported.
+func (c *Checker) hasFacts() bool {
+	for range objectsWith(c, factOf) {
+		return true
+	}
+	return false
+}

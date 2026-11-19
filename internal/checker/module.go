@@ -316,10 +316,10 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				}
 				if ex.fact != nil {
 					c.bindImportedDeclaration(local, ex.identity, n.Span)
-					c.facts[local] = *ex.fact
+					c.define(local).fact = new(*ex.fact)
 					c.allFacts[FactKey{ex.fact.owner, n.Text}] = *ex.fact
 					if ex.fact.body != nil {
-						c.predicateAliases[local] = predicateAliasInfo{name: local, params: ex.fact.params, body: ex.fact.body}
+						c.define(local).predicateAlias = &predicateAliasInfo{name: local, params: ex.fact.params, body: ex.fact.body}
 					}
 					continue
 				}
@@ -643,12 +643,11 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		}
 		out[name] = export{typ: types.Apply{Con: c.namedConstructor(name)}, typeParams: params, public: true, owner: c.file, typeHead: true}
 	}
-	for name, fact := range c.facts {
-		if !public[name] || fact.owner != c.file {
+	for id, fact := range objectsWith(c, factOf) {
+		if !public[id.Name] || fact.owner != c.file {
 			continue
 		}
-		info := fact
-		out[name] = export{fact: &info, public: true, owner: c.file}
+		out[id.Name] = export{fact: new(*fact), public: true, owner: c.file}
 	}
 	for id, alias := range objectsWith(c, aliasOf) {
 		if !public[id.Name] || c.scope.id(id.Name) != id {
