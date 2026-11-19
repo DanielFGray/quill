@@ -1,0 +1,110 @@
+-- Server-sent events (design.md#sse). decode reads a text stream in the WHATWG
+-- event-stream format and answers the events it dispatches
+-- (https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation).
+-- It is a stream stage, so it reads only as far as the consumer pulls, and works in
+-- every host. Decoding the bytes of a response to text is the caller's, before decode.
+import "quill/prelude"
+import "quill/stream" { Stream, Source, Step, Chunk, End, splitLines }
+
+-- A Quill string literal has no escape for U+FEFF or U+0000, so they come from their
+-- code points.
+import foreign js global {
+  fromCharCode : int -> string as "String.fromCharCode"
+}
+
+-- An Event is one dispatched event. type is the last event field of the block, or
+-- "message"; data is the block's data lines joined with "\n". lastEventId is the
+-- last id the stream has set and retry the last reconnection time, in milliseconds,
+-- that it has set: the spec keeps both across events, so an event carries them even
+-- when its own block set neither.
+pub alias Event = { type: string, data: string, lastEventId: string, retry: Option<int> }
+
+-- decode cuts the text into lines and reads each line in order. A blank line
+-- dispatches the block read so far, unless its data is empty. A line that starts
+-- with a colon is a comment. A block the text ends before its blank line is
+-- discarded, as the spec says. One byte-order mark that opens the text is dropped.
+pub decode : Stream<r, e, string> -> Stream<r, e, Event>
+decode = text -> match splitLines(text) {
+  Source { open: open } -> Source {
+    open: scope -> do {
+      pull <- open(scope),
+      state <- ok(Ref.new(fresh)),
+      ok(do {
+        before <- ok(Ref.get(state)),
+        step <- pull,
+        match step {
+          Chunk { items: lines } -> do {
+            read <- ok(Array.fold(lines, { parser: before, events: [] }, readLine)),
+            ok(Ref.set(state, read.parser)),
+            ok(Chunk { items: read.events })
+          },
+          End -> ok(End)
+        }
+      })
+    }
+  }
+}
+
+-- The parser's buffers, as the spec names them, and whether the first line has been
+-- read (only that line can open with a byte-order mark).
+alias Parser = { data: string, type: string, lastEventId: string, retry: Option<int>, started: bool }
+
+alias Read = { parser: Parser, events: Array<Event> }
+
+fresh : Parser
+fresh = { data: "", type: "", lastEventId: "", retry: None, started: false }
+
+readLine : (Read, string) -> Read
+readLine = (read, raw) -> {
+  let p = { ...read.parser, started: true };
+  let line = if not read.parser.started and String.startsWith(raw, fromCharCode(65279)) then String.drop(raw, 1) else raw;
+  if line == "" then dispatch(p, read.events)
+  else if String.startsWith(line, ":") then { parser: p, events: read.events }
+  else match String.split(line, ":") {
+    -- The name ends at the first colon, so the value keeps every later one. A line
+    -- with no colon is all name, and its value is empty.
+    [name, ...rest] -> {
+      let value = String.join(rest, ":");
+      { parser: field(p, name, if String.startsWith(value, " ") then String.drop(value, 1) else value), events: read.events }
+    },
+    [] -> { parser: p, events: read.events }
+  }
+}
+
+-- field sets the buffer a field names. Names compare exactly, and a name the spec
+-- does not list is ignored.
+field : (Parser, string, string) -> Parser
+field = (p, name, value) ->
+  if name == "event" then { ...p, type: value }
+  else if name == "data" then { ...p, data: p.data ++ value ++ "\n" }
+  else if name == "id" then (if String.contains(value, fromCharCode(0)) then p else { ...p, lastEventId: value })
+  else if name == "retry" then reconnectAfter(p, value)
+  else p
+
+-- reconnectAfter takes a value of ASCII digits only. A value too large for a safe
+-- integer is ignored as well, since no int holds it.
+reconnectAfter : (Parser, string) -> Parser
+reconnectAfter = (p, value) ->
+  if String.startsWith(value, "-") then p
+  else match Int.parse(value) {
+    Some { value: ms } -> { ...p, retry: Some { value: ms } },
+    None -> p
+  }
+
+-- dispatch ends a block. Both buffers empty again; an empty data buffer dispatches
+-- nothing. The data buffer ends in the "\n" its last data line added, which the
+-- event does not keep.
+dispatch : (Parser, Array<Event>) -> Read
+dispatch = (p, events) -> {
+  let next = { ...p, data: "", type: "" };
+  if p.data == "" then { parser: next, events: events }
+  else {
+    parser: next,
+    events: [...events, {
+      type: if p.type == "" then "message" else p.type,
+      data: String.dropEnd(p.data, 1),
+      lastEventId: p.lastEventId,
+      retry: p.retry
+    }]
+  }
+}

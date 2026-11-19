@@ -1,0 +1,20 @@
+-- JSON text to a value and back (design.md#json). parse reads JSON text into an
+-- Unknown, which a derived Decode turns into a typed value; stringify writes an
+-- Unknown, such as the result of a derived Encode, as JSON text. Both are the host's
+-- JSON.parse and JSON.stringify, in every host.
+import foreign js global {
+  parseText : string -> Unknown as "JSON.parse",
+  stringifyValue : Unknown -> string as "JSON.stringify"
+}
+
+-- InvalidJson carries the host's message, which names where the text broke.
+pub error InvalidJson { message: string }
+
+pub parse : string -> Effect<{}, (InvalidJson), Unknown>
+parse = text -> match trySync(() -> parseText(text)) {
+  JsError { message: why } -> err(InvalidJson { message: why })
+}
+
+-- stringify writes value with no spaces between tokens.
+pub stringify : Unknown -> string
+stringify = value -> stringifyValue(value)

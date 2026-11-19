@@ -27,21 +27,24 @@ func TestRegressCorpusCheckOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Each build host checks its own files in one pass, under its own Config.
 	parsed := map[string]*syntax.File{}
-	var all []*syntax.File
+	byHost := map[Host][]*syntax.File{}
 	for _, decl := range decls {
 		file, diags := syntax.Parse(decl.Path, decl.Source)
 		if len(diags) != 0 {
 			t.Fatalf("%s reaches the checker but failed to parse: %v", decl.ID, diags)
 		}
 		parsed[filepath.Clean(decl.Path)] = file
-		all = append(all, file)
+		byHost[Host(decl.Host)] = append(byHost[Host(decl.Host)], file)
 	}
 
-	_, allDiags := CheckAll(all)
 	byFile := map[string][]Diagnostic{}
-	for _, d := range allDiags {
-		byFile[filepath.Clean(d.File)] = append(byFile[filepath.Clean(d.File)], d)
+	for host, files := range byHost {
+		_, diags := Config{Host: host}.CheckAll(files)
+		for _, d := range diags {
+			byFile[filepath.Clean(d.File)] = append(byFile[filepath.Clean(d.File)], d)
+		}
 	}
 
 	accepted := 0

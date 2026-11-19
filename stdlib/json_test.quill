@@ -1,0 +1,46 @@
+-- Tests for stdlib/json.quill. Run them with: quill test stdlib/json_test.quill
+import "quill/prelude"
+import "quill/json" as Json
+import "quill/json" { InvalidJson }
+
+type Message = { body: string, replyTo: Option<int> } derive (Decode, Encode)
+
+readMessage : Unknown -> Result<DecodeError, Message>
+readMessage = u -> Decode.decode(u)
+
+writeMessage : Message -> Unknown
+writeMessage = m -> Encode.encode(m)
+
+-- bodyOf answers the body of a message that decoded, and "" when it did not.
+bodyOf : Result<DecodeError, Message> -> string
+bodyOf = decoded -> match decoded {
+  Ok { value: m } -> m.body,
+  Err { cause: why } -> ""
+}
+
+test "parse reads JSON text that a derived Decode turns into a typed value" = do {
+  value <- Json.parse("{\"body\": \"hi\", \"replyTo\": 7, \"extra\": true}"),
+  expect(readMessage(value) == Ok { value: Message { body: "hi", replyTo: Some { value: 7 } } })
+}
+
+test "a value of the wrong shape parses, and Decode refuses it" = do {
+  value <- Json.parse("{\"body\": 3}"),
+  expect(match readMessage(value) { Ok { value: m } -> false, Err { cause: why } -> true })
+}
+
+test "text that is not JSON fails with InvalidJson" = do {
+  why <- match do {
+    value <- Json.parse("{\"body\": "),
+    ok("parsed")
+  } {
+    InvalidJson { message: message } -> ok("invalid")
+  },
+  expect(why == "invalid")
+}
+
+test "stringify writes what Encode made, and parse reads it back" = do {
+  text <- ok(Json.stringify(writeMessage(Message { body: "a \"quote\"", replyTo: None }))),
+  expect(text == "{\"body\":\"a \\\"quote\\\"\"}"),
+  back <- Json.parse(text),
+  expect(bodyOf(readMessage(back)) == "a \"quote\"")
+}

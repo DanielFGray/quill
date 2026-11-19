@@ -1,0 +1,49 @@
+-- Writing lines for a person to read is a capability (design.md#console-capability).
+-- log writes a line to standard output and error writes one to standard error; in a
+-- browser both go to the developer console. testConsoleLayer keeps the lines in
+-- memory, and testConsole reads them back.
+import foreign js global {
+  writeOut : string -> unit as "console.log",
+  writeErr : string -> unit as "console.error"
+}
+
+pub alias ConsoleSurface = {
+  log: string -> Effect<{}, never, unit>,
+  error: string -> Effect<{}, never, unit>
+}
+
+pub service console : ConsoleSurface default hostConsole
+
+pub hostConsole : Effect<{}, never, { console: ConsoleSurface }>
+hostConsole = ok({ console: { log: line -> sync(() -> writeOut(line)), error: line -> sync(() -> writeErr(line)) } })
+
+-- A Line is one line a program wrote, and the output it went to.
+pub type Line = Stdout { text: string } | Stderr { text: string }
+
+pub alias TestConsoleSurface = {
+  lines: unit -> Effect<{}, never, Array<Line>>
+}
+
+pub service testConsole : TestConsoleSurface
+
+-- Provide it with `provide { testConsoleLayer } in body`. Each provide starts with no
+-- lines, and testConsole.lines(()) answers every line written since, in order.
+pub testConsoleLayer : Effect<{}, never, { console: ConsoleSurface, testConsole: TestConsoleSurface }>
+testConsoleLayer = do {
+  written <- ok(Ref.new([])),
+  ok({
+    console: {
+      log: text -> record(written, Stdout { text: text }),
+      error: text -> record(written, Stderr { text: text })
+    },
+    testConsole: { lines: ignored -> do { lines <- ok(Ref.get(written)), ok(lines) } }
+  })
+}
+
+-- record reads the cell inside its do block, so the line lands when the write runs,
+-- not when the call that builds it is evaluated.
+record : (Ref<Array<Line>>, Line) -> Effect<{}, never, unit>
+record = (written, line) -> do {
+  before <- ok(Ref.get(written)),
+  ok(Ref.set(written, [...before, line]))
+}

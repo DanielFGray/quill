@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"quill/internal/testutil"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -132,29 +131,25 @@ if (!cause.isDefect() || !String(cause).includes("int + out of range: 9007199254
 }
 
 func TestCheckMatchesRegressOutcomes(t *testing.T) {
-	files, err := filepath.Glob("../../regress/*.quill")
+	decls, err := syntax.LoadRegressDir("../../regress")
 	if err != nil {
 		t.Fatal(err)
 	}
-	outcome := regexp.MustCompile(`(?m)^-- outcome: (ACCEPTED|REJECTED)$`)
 	count := 0
-	for _, file := range files {
-		source, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		match := outcome.FindSubmatch(source)
-		if match == nil {
+	for _, decl := range decls {
+		if decl.Outcome == "" {
 			continue
 		}
 		count++
-		results, checkErr := check([]string{file})
-		if checkErr != nil {
-			t.Fatalf("check(%s): %v", filepath.Base(file), checkErr)
+		files, loadErr := inspect.LoadFiles(decl.Path)
+		if loadErr != nil {
+			t.Fatalf("check(%s): %v", filepath.Base(decl.Path), loadErr)
 		}
-		wantError := string(match[1]) == "REJECTED"
-		if rejected := len(allDiagnostics(results)) > 0; rejected != wantError {
-			t.Errorf("check(%s) rejected = %t, want %t", filepath.Base(file), rejected, wantError)
+		// A file declares the build host it is checked for; no host is a server build.
+		result := inspect.Compile(inspect.Input{Files: files, Host: checker.Host(decl.Host)})
+		wantError := decl.Outcome == syntax.RegressRejected
+		if rejected := len(result.Diagnostics) > 0; rejected != wantError {
+			t.Errorf("check(%s) rejected = %t, want %t", filepath.Base(decl.Path), rejected, wantError)
 		}
 	}
 	if count == 0 {

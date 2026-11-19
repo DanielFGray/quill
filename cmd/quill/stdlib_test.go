@@ -87,6 +87,55 @@ func TestStdlibQuillTests(t *testing.T) {
 			"toIsoInstant writes an instant in UTC with its milliseconds",
 			"the time-zone capability answers the zone a layer provides",
 		},
+		"../../stdlib/console_test.quill": {
+			"the test layer keeps each line and the output it went to, in order",
+			"a write that is built but never run writes nothing",
+			"each provide starts with no lines",
+		},
+		"../../stdlib/env_test.quill": {
+			"the test layer answers a listed name, and None for any other",
+			"the host default reads the host's own variables",
+		},
+		"../../stdlib/json_test.quill": {
+			"parse reads JSON text that a derived Decode turns into a typed value",
+			"a value of the wrong shape parses, and Decode refuses it",
+			"text that is not JSON fails with InvalidJson",
+			"stringify writes what Encode made, and parse reads it back",
+		},
+		"../../stdlib/sse_test.quill": {
+			"spec example: three data lines are one event, joined with newlines",
+			"spec example: a comment fires nothing, an id persists, an empty id resets it, one space is dropped",
+			"spec example: an empty data line is an empty event, and a block the stream ends inside is discarded",
+			"spec example: the space after the colon is optional",
+			"an event field names the type, which resets after each dispatch",
+			"a block with no data dispatches nothing and drops its event type",
+			"lines end at LF, CRLF and a lone CR, and a cut anywhere reads the same",
+			"only the first colon ends the name, and a line with no colon is a name alone",
+			"an id that holds NUL is ignored",
+			"retry takes ASCII digits only, and every later event carries it",
+			"a field the spec does not name is ignored, and names compare exactly",
+			"one byte-order mark that opens the stream is dropped, and a later one is not",
+			"decode pulls only as far as the consumer takes",
+		},
+		"../../stdlib/bytes_test.quill": {
+			"encode writes UTF-8: one byte for ASCII, more for the rest",
+			"a character cut across chunks decodes once, whole",
+			"a character the stream ends inside decodes as U+FFFD",
+			"each run of the stream decodes with a decoder of its own",
+		},
+		"../../stdlib/http_test.quill": {
+			"the layer answers with the reply serve gives, and serve reads the request",
+			"header compares names without case, and answers None for a missing one",
+			"a stream of events reads through text and Sse.decode",
+			"a request serve fails ends with RequestFailed",
+		},
+		"../../stdlib/http_host_test.quill": {
+			"a request with headers and a body reaches a real server, and its response comes back",
+			"a GET sends no body, and a 404 is a response, not a failure",
+			"a refused connection fails with RequestFailed",
+			"the end of the sending scope stops reading the body and closes the connection",
+			"a stream of server-sent events is read from a real server to its end",
+		},
 	}
 	for entry, names := range suites {
 		t.Run(entry, func(t *testing.T) {

@@ -1,0 +1,56 @@
+-- Operations on bytes, the core's byte-array type, which is a Uint8Array in every
+-- host (design.md#bytes). A body read from the network is bytes, and text is decoded
+-- from them only where a caller asks for text. The UTF-8 codec is the runtime's
+-- (runtime/js/text.js).
+import "quill/stream" { Stream, Source, Step, Chunk, End }
+import "quill/concurrency" as Concurrency
+
+pub import foreign js global {
+  property size : bytes -> int as "length"
+}
+
+-- A Decoder holds the bytes of a character that a chunk cut short, so making one and
+-- feeding it are Effects.
+import runtime {
+  type Decoder,
+  newDecoder : unit -> Effect<{}, never, Decoder> as "Utf8Decoder",
+  decodeChunk : (Decoder, bytes, bool) -> Effect<{}, never, string> as "Utf8Decode",
+  utf8 : string -> bytes as "Utf8Encode"
+}
+
+-- encode writes text as UTF-8. A lone surrogate is written as U+FFFD.
+pub encode : string -> bytes
+encode = text -> utf8(text)
+
+-- decodeText decodes a stream of bytes as UTF-8, one string per chunk. A character
+-- cut across two chunks decodes once, with the chunk that ends it; bytes that are
+-- not UTF-8, and a character the stream ends inside, decode as U+FFFD. One
+-- byte-order mark that opens the stream is dropped. Each opening of the stream has
+-- a decoder of its own.
+pub decodeText : Stream<r, e, bytes> -> Stream<r, e, string>
+decodeText = source -> match source {
+  Source { open: open } -> Source {
+    open: scope -> do {
+      pull <- open(scope),
+      decoder <- newDecoder(()),
+      flushed <- ok(Ref.new(false)),
+      ok(do {
+        done <- ok(Ref.get(flushed)),
+        if done then ok(End) else do {
+          step <- pull,
+          match step {
+            Chunk { items: chunks } -> do {
+              texts <- Concurrency.forEach(chunks, chunk -> decodeChunk(decoder, chunk, true), { concurrency: Concurrency.Sequential }),
+              ok(Chunk { items: texts })
+            },
+            End -> do {
+              rest <- decodeChunk(decoder, utf8(""), false),
+              ok(Ref.set(flushed, true)),
+              ok(if rest == "" then End else Chunk { items: [rest] })
+            }
+          }
+        }
+      })
+    }
+  }
+}

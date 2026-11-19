@@ -39,7 +39,9 @@ const (
 //
 // A test asserts Outcome. ACCEPTED means parse+check succeed today (a fixed pin
 // or an open acceptance bug). REJECTED means the named Diagnostic appears at
-// Phase. Role feeds doc/features.md.
+// Phase. Role feeds doc/features.md. Host names the build host the file is checked
+// for: empty is a server build, the checker's default, and "browser" is a browser
+// build, which refuses a module that needs a server (design.md#server-host).
 type RegressDecl struct {
 	Path        string
 	ID          string
@@ -48,6 +50,7 @@ type RegressDecl struct {
 	Diagnostic  string       // required when Outcome is REJECTED; matched as a substring
 	Feature     string
 	Role        RegressRole
+	Host        string
 	Source      string
 	HeaderLines int // number of leading comment/blank lines consumed
 }
@@ -188,6 +191,11 @@ func ParseRegressHeader(source string) (RegressDecl, error) {
 			decl.Feature = value
 		case "role":
 			decl.Role = RegressRole(value)
+		case "host":
+			if value != "browser" {
+				return RegressDecl{}, fmt.Errorf("header line %d: host must be browser, got %q; a file with no host line is checked for a server", i+1, value)
+			}
+			decl.Host = value
 		case "note":
 			// free-form; ignored by the machine
 		default:

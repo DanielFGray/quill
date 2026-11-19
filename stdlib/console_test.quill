@@ -1,0 +1,26 @@
+-- Tests for stdlib/console.quill. Run them with: quill test stdlib/console_test.quill
+import "quill/prelude"
+import "quill/console" { console, testConsole, testConsoleLayer, Stdout, Stderr }
+
+test "the test layer keeps each line and the output it went to, in order" = provide { testConsoleLayer } in do {
+  console.log("one"),
+  console.error("two"),
+  console.log("three"),
+  lines <- testConsole.lines(()),
+  expect(lines == [Stdout { text: "one" }, Stderr { text: "two" }, Stdout { text: "three" }])
+}
+
+test "a write that is built but never run writes nothing" = provide { testConsoleLayer } in do {
+  unused <- ok(console.log("never")),
+  lines <- testConsole.lines(()),
+  expect(lines == [])
+}
+
+test "each provide starts with no lines" = do {
+  first <- provide { testConsoleLayer } in do {
+    console.log("first"),
+    testConsole.lines(())
+  },
+  second <- provide { testConsoleLayer } in testConsole.lines(()),
+  expect(Array.length(first) == 1 and second == [])
+}

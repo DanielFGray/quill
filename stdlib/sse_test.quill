@@ -1,0 +1,105 @@
+-- Tests for stdlib/sse.quill. Run them with: quill test stdlib/sse_test.quill
+-- The first four streams are the examples of the WHATWG event-stream section
+-- (https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation),
+-- with the events the spec says they dispatch.
+import "quill/prelude"
+import "quill/stream" as Stream
+import "quill/sse" as Sse
+import "quill/sse" { Event }
+
+import foreign js global {
+  fromCharCode : int -> string as "String.fromCharCode"
+}
+
+-- chunked sends each piece as a chunk of its own, so a test can cut the text
+-- anywhere, inside a line or inside a CRLF.
+chunked : Array<string> -> Stream.Stream<r, e, string>
+chunked = pieces -> Array.fold(pieces, Stream.fromArray([]), (sent, piece) -> Stream.concat(sent, Stream.fromArray([piece])))
+
+events : Array<string> -> Effect<{}, never, Array<Event>>
+events = pieces -> Stream.collect(Sse.decode(chunked(pieces)))
+
+event : (string, string, string, Option<int>) -> Event
+event = (kind, data, id, retry) -> { type: kind, data: data, lastEventId: id, retry: retry }
+
+message : string -> Event
+message = data -> event("message", data, "", None)
+
+test "spec example: three data lines are one event, joined with newlines" = do {
+  got <- events(["data: YHOO\ndata: +2\ndata: 10\n\n"]),
+  expect(got == [message("YHOO\n+2\n10")])
+}
+
+test "spec example: a comment fires nothing, an id persists, an empty id resets it, one space is dropped" = do {
+  got <- events([": test stream\n\ndata: first event\nid: 1\n\ndata:second event\nid\n\ndata:  third event\n\n"]),
+  expect(got == [
+    event("message", "first event", "1", None),
+    message("second event"),
+    message(" third event")
+  ])
+}
+
+test "spec example: an empty data line is an empty event, and a block the stream ends inside is discarded" = do {
+  got <- events(["data\n\ndata\ndata\n\ndata:"]),
+  expect(got == [message(""), message("\n")])
+}
+
+test "spec example: the space after the colon is optional" = do {
+  got <- events(["data:test\n\ndata: test\n\n"]),
+  expect(got == [message("test"), message("test")])
+}
+
+test "an event field names the type, which resets after each dispatch" = do {
+  got <- events(["event: ready\ndata: {}\n\ndata: next\n\n"]),
+  expect(got == [event("ready", "{}", "", None), message("next")])
+}
+
+test "a block with no data dispatches nothing and drops its event type" = do {
+  got <- events(["event: lost\n\ndata: kept\n\n"]),
+  expect(got == [message("kept")])
+}
+
+test "lines end at LF, CRLF and a lone CR, and a cut anywhere reads the same" = do {
+  whole <- events(["data: a\r\ndata: b\rdata: c\n\r\n"]),
+  cut <- events(["da", "ta: a\r", "\ndata: b\r", "data: c\n", "\r", "\n"]),
+  expect(whole == [message("a\nb\nc")]),
+  expect(cut == whole)
+}
+
+test "only the first colon ends the name, and a line with no colon is a name alone" = do {
+  got <- events(["data: a: b\ndata\n\n"]),
+  expect(got == [message("a: b\n")])
+}
+
+test "an id that holds NUL is ignored" = do {
+  got <- events(["id: 7\ndata: a\n\nid: x" ++ fromCharCode(0) ++ "y\ndata: b\n\n"]),
+  expect(got == [event("message", "a", "7", None), event("message", "b", "7", None)])
+}
+
+test "retry takes ASCII digits only, and every later event carries it" = do {
+  got <- events(["retry: 1500\ndata: a\n\nretry: -1\nretry: 2s\nretry:\ndata: b\n\n"]),
+  expect(got == [event("message", "a", "", Some { value: 1500 }), event("message", "b", "", Some { value: 1500 })])
+}
+
+test "a field the spec does not name is ignored, and names compare exactly" = do {
+  got <- events(["Data: no\nfoo: bar\ndata: yes\n\n"]),
+  expect(got == [message("yes")])
+}
+
+test "one byte-order mark that opens the stream is dropped, and a later one is not" = do {
+  bom <- ok(fromCharCode(65279)),
+  got <- events([bom ++ "data: a\n\n" ++ bom ++ "data: b\n\n"]),
+  expect(got == [message("a")])
+}
+
+test "decode pulls only as far as the consumer takes" = do {
+  pulls <- ok(Ref.new(0)),
+  source <- ok(Stream.fromPull(do {
+    n <- ok(Ref.get(pulls)),
+    ok(Ref.set(pulls, n + 1)),
+    ok(Stream.Chunk { items: ["data: " ++ Int.toString(n) ++ "\n\n"] })
+  })),
+  got <- Stream.collect(Stream.take(Sse.decode(source), 2)),
+  count <- ok(Ref.get(pulls)),
+  expect(got == [message("0"), message("1")] and count == 2)
+}

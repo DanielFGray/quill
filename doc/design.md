@@ -2878,8 +2878,8 @@ provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
    `"\r"`, as Effect's `splitLines` and the [WHATWG event-stream
    format](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream)
    do; a `"\r\n"` split across chunks is one line end, and the end of the text ends a
-   last line that is not empty. Decoding bytes to text is the source's: Quill has no
-   `bytes` kernels, and a streaming UTF-8 decoder is the host's `TextDecoder`.
+   last line that is not empty. Decoding bytes to text is [`decodeText`](#bytes),
+   over the runtime's UTF-8 decoder; Quill has no `bytes` kernels.
 8. **`collect` is linear.** Arrays are immutable and a `do` block cannot mutate, so
    appending each chunk with spread is quadratic. The run conses chunks onto a list,
    reverses it, and turns it into an array with a [tail-modulo-cons
@@ -3023,8 +3023,9 @@ first user, and it validates or changes this entry.
     The pub accessors `stdout`, `stderr`, `wait` and `kill` therefore bind the field
     to a name first, and a caller uses them, not the fields. A caller of `run` must
     import `process` and `clock` by name, because a service default resolves only
-    through the importer's own scope. Both gaps are filed as bugs. There is no
-    streaming text decoder, because the FFI has no constructor for `TextDecoder`.
+    through the importer's own scope. Both gaps are filed as bugs. Output is a node
+    `Buffer` declared as its own `Bytes`, not the core's [`bytes`](#bytes); moving
+    it is filed.
 
 Sources: Effect 4.0.2 (revision f9f7a5a)
 [`ChildProcess.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/process/ChildProcess.ts)
@@ -3038,6 +3039,181 @@ Rust 1.100's [`std::process::Command`](https://doc.rust-lang.org/1.100.0/std/pro
 [`Child`](https://doc.rust-lang.org/1.100.0/std/process/struct.Child.html) (`kill`, no
 `Drop`); Go's [`os.Process.Kill`](https://pkg.go.dev/os@go1.27.4#Process.Kill). The spec for evalbot's limits and reply is
 barkeep's `docs/design/eval.md`, a sibling project with no public home yet.
+
+<a id="bytes"></a>
+
+### bytes is a Uint8Array, and UTF-8 is the runtime's codec
+
+**Provisional.** Used by [`quill/http`](#http-client); `program/evalbot` validates it.
+
+`bytes` is the core's opaque byte-array type. Its value is a `Uint8Array` in every
+host, so a foreign declaration passes it as one. `stdlib/bytes.quill` (`quill/bytes`)
+gives it `size`, `encode : string -> bytes`, and the stream stage
+`decodeText : Stream<r, e, bytes> -> Stream<r, e, string>`. It declares no type of its
+own, so a body, a pipe and a file read are one type.
+
+1. **The codec is bound through `import runtime`.** A foreign import cannot call a
+   constructor, and every UTF-8 codec the web platform has is a class (`TextDecoder`,
+   `TextEncoder`). `runtime/js/text.js` makes them and exports plain functions:
+   `Utf8Decoder`, `Utf8Decode(decoder, bytes, more)` and `Utf8Encode`, as
+   [quill/time binds zone.js](#time) (decision on task ts-7c5aa4: no compiler change).
+   A decoder holds the bytes of a character that a chunk cut short, so making one and
+   feeding it are Effects; `encode` is pure.
+2. **A cut character decodes once.** `decodeText` opens one decoder per run of the
+   stream, decodes each chunk with `more` true, and flushes at `End`. Bytes that are
+   not UTF-8, and a character the stream ends inside, decode as U+FFFD; one byte-order
+   mark that opens the stream is dropped. That is the [WHATWG UTF-8
+   decode](https://encoding.spec.whatwg.org/#utf-8-decode), which the event-stream
+   format requires.
+3. **Tests.** `runtime/js/text.test.js` tests the codec: a character cut across
+   chunks, invalid bytes, a character cut at the end, the byte-order mark, two
+   decoders apart, and a lone surrogate. `stdlib/bytes_test.quill` tests the stage.
+   Decoding each chunk without `more` fails three tests across `bytes_test` and
+   `http_host_test`. The codec has no case in `runtime/conformance/cases.json`, whose
+   vocabulary is Effect programs; its contract is its unit test, as `zone.js`'s is.
+4. **Limit.** `quill/process` still declares its own `Bytes` (a node `Buffer`, which
+   is a `Uint8Array`) with node-only operations; moving it onto `bytes` is filed.
+
+<a id="http-client"></a>
+
+### An HTTP client is a capability, and a body is a stream
+
+**Provisional.** Validated by its tests; `program/evalbot` is the first user.
+
+`stdlib/http.quill` (`quill/http`) declares
+
+    pub alias Request = { method: Method, url: string, headers: Array<Header>, body: Option<string> }
+    pub alias Response = { status: int, headers: Array<Header>, body: Effect<{}, (BodyFailed), Step<bytes>> }
+    pub service http : { send: Request -> Effect<{}, (RequestFailed), Response> } default hostHttp
+
+1. **`send` answers at the headers.** The Response comes as soon as the status and
+   headers arrive. `body(response)` is the body as a [stream](#stream) of [`bytes`](#bytes), and
+   `text(response)` the same stream [decoded as UTF-8](#bytes), so a stream of
+   server-sent events reads as `Sse.decode(Http.text(response))`. `header(response,
+   name)` compares names without case.
+2. **A status is an answer, not a failure.** A 404 or a 500 is a Response. `RequestFailed`
+   means no response came (a refused connection, a bad URL); `BodyFailed` means a body
+   broke off before its end, which a long stream meets when its connection drops, so it
+   is a typed error a caller can catch and reconnect after, not a defect as a process
+   pipe's failed read is. Go's `Client.Do` returns no error for a non-2xx status, and
+   Effect's `HttpClientResponse` leaves the status to `filterStatusOk`.
+3. **A Response belongs to the scope that sent it.** `send` registers a release on the
+   current scope that cancels the body's reader; the host then closes the connection.
+   Go asks the caller to close `Response.Body`; here the scope does it. Measured in
+   node 26.13.0: after `reader.cancel()`, the server's response reports `closed`.
+   `stdlib/http_host_test.quill` proves it, and fails when the release does nothing.
+4. **The host default is `fetch`, in every host.** fetch refuses a body on GET and
+   HEAD, so the init with a body and the init without are two declarations of `fetch`
+   ([JavaScript names](#js-names) are for overloads). A request body is text; a byte
+   body waits for a program that sends one.
+5. **The test layer serves replies.** `testHttpLayer(request -> reply)` answers each
+   send with a status, headers and the body's chunks as `bytes`, so a test can cut a
+   character across chunks; it can read the request and fail it with `RequestFailed`.
+6. **Tests.** `stdlib/http_test.quill` covers the layer, `header`, and events read
+   through `text` and `Sse.decode`. `stdlib/http_host_test.quill` starts a `node:http`
+   server on a free port of 127.0.0.1 in each test: a POST with headers and a UTF-8
+   body echoed back, a GET with no body answered 404, a refused connection, the
+   scope's release closing a body the server never ends, and an event stream written
+   in four writes, one cut inside a field name and one inside a two-byte character,
+   read to its end. No test reaches the outside network.
+7. **Limits.** A request still waiting for its headers is not cancelled when its fiber
+   is interrupted, because cancelling needs an `AbortController` the runtime does not
+   yet make; the host finishes it and drops the answer. There is no timeout; a caller
+   races `send` against [`clock.sleep`](#clock-capability). A function that returns
+   `body` or `text` has no signature, because a declared E is rigid ([stream item
+   10](#stream)). A fiber that waits on a Deferred which only a host callback completes
+   is reported as parked forever, because a listener is not an outstanding host
+   operation; the host test waits on node's `close` event as a Promise instead. An
+   HTTP server meets this first, and it is filed.
+
+Sources: Effect 4.0.2 (revision f9f7a5a)
+[`HttpClient.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/http/HttpClient.ts),
+[`HttpClientResponse.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/http/HttpClientResponse.ts)
+(`filterStatusOk`, a body as a stream) and
+[`FetchHttpClient.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/http/FetchHttpClient.ts);
+Go 1.27's [`net/http`](https://pkg.go.dev/net/http@go1.27.4) (`Client.Do`: a non-2xx
+status is not an error, and the caller closes `Response.Body`).
+
+<a id="sse"></a>
+
+### Server-sent events decode a text stream
+
+**Provisional.** Validated by its tests, the spec's own examples among them;
+`program/evalbot` reads Tavern's event stream with it.
+
+`stdlib/sse.quill` (`quill/sse`) declares
+
+    pub alias Event = { type: string, data: string, lastEventId: string, retry: Option<int> }
+    pub decode : Stream<r, e, string> -> Stream<r, e, Event>
+
+1. **The parser is the spec's.** `decode` follows the [WHATWG event-stream
+   interpretation](https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation)
+   line by line over [`splitLines`](#stream): a blank line dispatches, a line that
+   starts with a colon is a comment, a name ends at the first colon, one space after
+   the colon is dropped, data lines join with "\n", an empty data buffer dispatches
+   nothing and resets the event type, an `id` holding NUL is ignored, `retry` takes
+   ASCII digits only, and a block the stream ends inside is discarded. One byte-order
+   mark that opens the text is dropped, as the grammar allows.
+2. **The last event id and the reconnection time are state, carried on each event.**
+   The spec keeps both across events, so every Event carries the values in force when
+   it was dispatched. Effect's `Sse.decode` fails the stream with a `Retry` instead;
+   here a reconnection time is data, and a stream that sets one goes on.
+3. **Text in, not bytes.** `decode` takes text, so it serves any source; the caller
+   decodes bytes first with [`decodeText`](#bytes), which the spec requires to be the
+   UTF-8 decode. It works in every host.
+4. **Tests.** `stdlib/sse_test.quill` runs the spec's four example streams with the
+   events the spec says they dispatch, then the edge rules above, a text cut inside
+   a line and inside a CRLF, and a consumer that takes two events pulling twice.
+5. **Limit.** A pending event and a pending line grow without bound. Effect's decoder
+   fails with `EventTooLarge` past 10 MiB (`maxEventSize`); a bound needs `splitLines`
+   to bound its pending line too, and is filed.
+
+Sources: the WHATWG HTML Standard, [parsing an event stream](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream);
+Effect 4.0.2 (revision f9f7a5a)
+[`Sse.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/encoding/Sse.ts).
+
+<a id="json"></a>
+
+### JSON text is parsed to Unknown, and a derived Decode types it
+
+`stdlib/json.quill` (`quill/json`) declares `parse : string -> Effect<{}, (InvalidJson),
+Unknown>` and `stringify : Unknown -> string`, the host's `JSON.parse` and
+`JSON.stringify`, in every host. Parsing and typing are two steps: `parse` gives the
+[Unknown](#pure-decode) a [derived Decode](#derived-decoders) checks, and `stringify`
+writes what a derived Encode made. `parse` is an Effect because the host reports bad
+text by throwing, and only `trySync` catches a throw. It is pure, so it has no service
+and no test layer; `stdlib/json_test.quill` tests it with a derived Decode and Encode.
+This is aeson's split of `eitherDecode` into parsing to a `Value` and `fromJSON`
+([aeson](https://hackage.haskell.org/package/aeson)), and Go's
+[`encoding/json`](https://pkg.go.dev/encoding/json@go1.27.4) decoding into an `any`.
+
+<a id="env-capability"></a>
+
+### Reading an environment variable is a server capability
+
+`stdlib/env.quill` (`quill/env`) declares `pub service env : { get: string ->
+Effect<{}, never, Option<string>> } default hostEnv`. `get` reads `process.env` at
+each call, and answers `None` for a variable the host does not set and `Some("")` for
+one set empty, as Go's [`os.LookupEnv`](https://pkg.go.dev/os@go1.27.4#LookupEnv) tells
+the two apart. `testEnvLayer(vars)` serves a fixed list. The module imports
+`node:process`, so a browser build refuses it ([S29](#server-host),
+`regress/host-browser-env-rejected.quill`). Typed configuration, as Effect's
+[`Config.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Config.ts)
+has, waits for a program that needs more than a string.
+
+<a id="console-capability"></a>
+
+### Writing lines for a person is a console capability
+
+`stdlib/console.quill` (`quill/console`) declares `pub service console : { log: string
+-> Effect<{}, never, unit>, error: … } default hostConsole`: `log` writes a line to
+standard output and `error` to standard error, through the host's `console`, and in a
+browser both go to the developer console. `testConsoleLayer` keeps the lines, each as
+`Stdout` or `Stderr`, and `testConsole.lines(())` reads them back. A service label is
+emitted as a key, not a binding, so the label `console` does not shadow the global the
+host default calls (`globalThis.console.log`, read from the emitted code). This is
+Effect's [`Console.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Console.ts),
+a service with `log` and `error`.
 
 <a id="tests"></a>
 

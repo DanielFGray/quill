@@ -253,6 +253,14 @@ The notices file includes their MIT license.
 - **Go's [`os/exec`](https://pkg.go.dev/os/exec@go1.27.4)** and **Rust's [`std::process::Command`](https://doc.rust-lang.org/1.100.0/std/process/struct.Command.html)** — how an explicit environment, the PATH search and the wait for orphaned pipes behave.
 - **[Gleam externals](https://gleam.run/documentation/externals/)** — a function implemented for one target is a compile error on another.
 
+### Network and console ([http-client](doc/design.md#http-client), [sse](doc/design.md#sse), [bytes](doc/design.md#bytes), [json](doc/design.md#json), [env-capability](doc/design.md#env-capability), [console-capability](doc/design.md#console-capability))
+- **Effect 4.0.2's [`HttpClient.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/http/HttpClient.ts) and [`HttpClientResponse.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/http/HttpClientResponse.ts)** — a client as a service, a response body as a stream, and a status left to the caller.
+- **Go's [`net/http`](https://pkg.go.dev/net/http@go1.27.4)** — a non-2xx status is not an error of `Client.Do`, and a response body must be closed.
+- **The WHATWG HTML Standard's [event-stream parsing](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream)** and **Effect 4.0.2's [`Sse.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/encoding/Sse.ts)** — the server-sent events decoder.
+- **The WHATWG Encoding Standard's [UTF-8 decode](https://encoding.spec.whatwg.org/#utf-8-decode)** — a streaming decoder, U+FFFD for bad bytes, and one byte-order mark dropped.
+- **[aeson](https://hackage.haskell.org/package/aeson)** — JSON parsed to an untyped value first, then typed by a decoder.
+- **Go's [`os.LookupEnv`](https://pkg.go.dev/os@go1.27.4#LookupEnv)** and **Effect 4.0.2's [`Console.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Console.ts)** — an unset variable told apart from an empty one, and console output as a service.
+
 ### Other influences
 
 - **[Conchon and Filliâtre's persistent union-find paper](https://doi.org/10.1145/1292535.1292541)** and **[OCaml 5.4 Map](https://github.com/ocaml/ocaml/blob/5.4/stdlib/map.ml)** inform the [persistent ordered-map design](doc/design.md#ordered-map).

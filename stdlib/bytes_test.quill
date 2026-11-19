@@ -1,0 +1,43 @@
+-- Tests for stdlib/bytes.quill. Run them with: quill test stdlib/bytes_test.quill
+-- runtime/js/text.test.js tests the codec itself; these test the stream stage.
+import "quill/prelude"
+import "quill/bytes" { encode, decodeText, size }
+import "quill/stream" as Stream
+
+import foreign js global {
+  method cut : (bytes, int, int) -> bytes as "subarray",
+  fromCharCode : int -> string as "String.fromCharCode"
+}
+
+-- chunks sends each piece as a chunk of its own.
+chunks : Array<bytes> -> Stream.Stream<r, e, bytes>
+chunks = pieces -> Array.fold(pieces, Stream.fromArray([]), (sent, piece) -> Stream.concat(sent, Stream.fromArray([piece])))
+
+decoded : Array<bytes> -> Effect<{}, never, string>
+decoded = pieces -> do {
+  texts <- Stream.collect(decodeText(chunks(pieces))),
+  ok(String.join(texts, ""))
+}
+
+test "encode writes UTF-8: one byte for ASCII, more for the rest" =
+  expect(size(encode("a")) == 1 and size(encode("é")) == 2 and size(encode("€")) == 3)
+
+test "a character cut across chunks decodes once, whole" = do {
+  euro <- ok(encode("a€b")),
+  text <- decoded([cut(euro, 0, 2), cut(euro, 2, 3), cut(euro, 3, 5)]),
+  expect(text == "a€b")
+}
+
+test "a character the stream ends inside decodes as U+FFFD" = do {
+  euro <- ok(encode("a€")),
+  text <- decoded([cut(euro, 0, 3)]),
+  expect(text == "a" ++ fromCharCode(65533))
+}
+
+test "each run of the stream decodes with a decoder of its own" = do {
+  euro <- ok(encode("€")),
+  stream <- ok(decodeText(chunks([cut(euro, 0, 1), cut(euro, 1, 3)]))),
+  first <- Stream.collect(stream),
+  second <- Stream.collect(stream),
+  expect(String.join(first, "") == "€" and String.join(second, "") == "€")
+}

@@ -1,0 +1,20 @@
+-- Tests for stdlib/env.quill. Run them with: quill test stdlib/env_test.quill
+-- The host test reads the variables of the node that runs it.
+import "quill/prelude"
+import "quill/env" { env, hostEnv, testEnvLayer }
+
+test "the test layer answers a listed name, and None for any other" = provide { vars: testEnvLayer([{ name: "TOKEN", value: "abc" }, { name: "EMPTY", value: "" }]) } in do {
+  token <- env.get("TOKEN"),
+  empty <- env.get("EMPTY"),
+  missing <- env.get("NOPE"),
+  expect(token == Some { value: "abc" }),
+  expect(empty == Some { value: "" }),
+  expect(missing == None)
+}
+
+test "the host default reads the host's own variables" = provide { hostEnv } in do {
+  path <- env.get("PATH"),
+  missing <- env.get("QUILL_ENV_TEST_NEVER_SET"),
+  expect(Option.isSome(path)),
+  expect(missing == None)
+}

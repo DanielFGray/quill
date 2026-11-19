@@ -1,0 +1,217 @@
+-- Tests for stdlib/http.quill against a real HTTP server under node, through the host
+-- default. Each test starts its own server on a free port of 127.0.0.1 and closes
+-- it when the test ends, so no test reaches the outside network.
+-- Run them with: quill test stdlib/http_host_test.quill
+import "quill/prelude"
+import "quill/http" as Http
+import "quill/http" { http, hostHttp, Get, Post, RequestFailed }
+import "quill/stream" as Stream
+import "quill/sse" as Sse
+import "quill/resource" { scoped, makeDeferred, awaitDeferred, succeedDeferred, Deferred }
+import "quill/concurrency" { race }
+import "quill/clock" { clock, hostClock }
+
+import foreign js "node:http" {
+  type Server,
+  type Incoming,
+  type Outgoing,
+  type Pull,
+  createServer : ((Incoming, Outgoing) -> unit) -> Server,
+  method listen : (Server, int, string) -> Server as "listen",
+  method portOf : Server -> { port: int } as "address",
+  method closeConnections : Server -> unit as "closeAllConnections",
+  method closeServer : Server -> Server as "close",
+  property pathOf : Incoming -> string as "url",
+  property methodOf : Incoming -> string as "method",
+  property headersOf : Incoming -> RequestHeaders as "headers",
+  method pullOf : Incoming -> Pull as "iterator",
+  method nextChunk : Pull -> Promise<{ done: bool, value: bytes }> as "next",
+  method setHeader : (Outgoing, string, string) -> Outgoing as "setHeader",
+  method writeHead : (Outgoing, int) -> Outgoing as "writeHead",
+  method write : (Outgoing, bytes) -> bool as "write",
+  method endWith : (Outgoing, bytes) -> Outgoing as "end",
+  property closedOf : Outgoing -> bool as "closed"
+}
+
+import foreign js "node:events" {
+  nextEvent : (Server, string) -> Promise<Unknown> as "once",
+  closeEvent : (Outgoing, string) -> Promise<Unknown> as "once"
+}
+
+-- Buffer is node's, so these helpers are for this node-only file.
+import foreign js global {
+  type RequestHeaders,
+  headerOf : (RequestHeaders, string) -> Option<string> as "Reflect.get",
+  bytesOf : (string, string) -> bytes as "Buffer.from",
+  joinBytes : Array<bytes> -> bytes as "Buffer.concat",
+  method textOf : (bytes, string) -> string as "toString",
+  method cut : (bytes, int, int) -> bytes as "subarray",
+  property byteLength : bytes -> int as "length"
+}
+
+-- The echo server answers 201 with the method, the path and the x-quill header it
+-- received, and the request's body as its own.
+test "a request with headers and a body reaches a real server, and its response comes back" = provide { hostHttp } in withServer(echo, port -> scoped(do {
+  response <- http.send({
+    method: Post,
+    url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/echo?q=1",
+    headers: [{ name: "X-Quill", value: "yes" }, { name: "Content-Type", value: "text/plain; charset=utf-8" }],
+    body: Some { value: "héllo, wörld" }
+  }),
+  text <- bodyText(response),
+  expect(response.status == 201),
+  expect(Http.header(response, "X-Method") == Some { value: "POST" }),
+  expect(Http.header(response, "x-path") == Some { value: "/echo?q=1" }),
+  expect(Http.header(response, "x-quill") == Some { value: "yes" }),
+  expect(text == "héllo, wörld")
+}))
+
+test "a GET sends no body, and a 404 is a response, not a failure" = provide { hostHttp } in withServer(echo, port -> scoped(do {
+  response <- http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/missing", headers: [], body: None }),
+  text <- bodyText(response),
+  expect(response.status == 404),
+  expect(Http.header(response, "x-method") == Some { value: "GET" }),
+  expect(text == "")
+}))
+
+test "a refused connection fails with RequestFailed" = provide { hostHttp } in do {
+  why <- match scoped(do {
+    response <- http.send({ method: Get, url: "http://127.0.0.1:1/", headers: [], body: None }),
+    ok("answered")
+  }) {
+    RequestFailed { url: url, message: message } -> ok(url)
+  },
+  expect(why == "http://127.0.0.1:1/")
+}
+
+-- The server sends one chunk and never ends the body. The client reads that chunk
+-- and leaves the scope, and the server sees its response closed. The wait for the
+-- close is a Promise: a Deferred that only a host event completes reads to the
+-- scheduler as a fiber parked forever. Without the release the close never comes,
+-- and the race ends the wait at 10 s.
+test "the end of the sending scope stops reading the body and closes the connection" = provide { hostHttp, hostClock } in do {
+  served <- makeDeferred(()),
+  seen <- withServer(dribble(served), port -> do {
+    first <- scoped(do {
+      response <- http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/", headers: [], body: None }),
+      Stream.collect(Stream.take(Http.body(response), 1))
+    }),
+    res <- awaitDeferred(served),
+    closed <- race(closing(res), do { clock.sleep(10000), ok(false) }),
+    ok({ first: first, closed: closed })
+  }),
+  expect(textOf(joinBytes(seen.first), "utf8") == "first"),
+  expect(seen.closed)
+}
+
+-- The server writes an event stream in four writes, 20 ms apart, so they arrive as
+-- separate reads: one ends inside a field name, one inside the two bytes of "é",
+-- and the stream ends after its last blank line.
+test "a stream of server-sent events is read from a real server to its end" = provide { hostHttp, hostClock } in withServer(eventStream, port -> scoped(do {
+  response <- http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/events", headers: [{ name: "Accept", value: "text/event-stream" }], body: None }),
+  events <- Stream.collect(Sse.decode(Http.text(response))),
+  expect(Http.header(response, "content-type") == Some { value: "text/event-stream" }),
+  expect(Array.map(events, e -> e.type) == ["ready", "message", "message"]),
+  expect(Array.map(events, e -> e.data) == ["{}", "café", "two\nlines"]),
+  expect(Array.map(events, e -> e.lastEventId) == ["", "", "7"])
+}))
+
+-- bodyText reads the whole body as text. It has no signature: a declared E is
+-- rigid, and the stream fails with BodyFailed (design.md#stream, item 10).
+bodyText = response -> do {
+  texts <- Stream.collect(Http.text(response)),
+  ok(String.join(texts, ""))
+}
+
+-- withServer starts a server on a free port with handle as its handler, runs use
+-- with the port, and closes the server and every connection when use ends.
+withServer : ((Incoming, Outgoing) -> Effect<r, never, unit>, int -> Effect<r, e, a>) -> Effect<r, e, a>
+withServer = (handle, use) -> scoped(do {
+  runner <- makeRunner(()),
+  server <- acquireRelease(listening(runner, handle), (server, exit) -> stop(server)),
+  use(portOf(server).port)
+})
+
+listening : (Runner<r>, (Incoming, Outgoing) -> Effect<r, never, unit>) -> Effect<{}, never, Server>
+listening = (runner, handle) -> do {
+  server <- sync(() -> listen(createServer((req, res) -> forkWith(runner, handle(req, res))), 0, "127.0.0.1")),
+  ready <- promise(() -> nextEvent(server, "listening")),
+  ok(server)
+}
+
+-- stop refuses new connections, then ends the open ones, which a keep-alive client
+-- would otherwise hold until its own timeout.
+stop : Server -> Effect<{}, never, unit>
+stop = server -> do {
+  closing <- sync(() -> closeServer(server)),
+  sync(() -> closeConnections(server))
+}
+
+echo : (Incoming, Outgoing) -> Effect<{}, never, unit>
+echo = (req, res) -> do {
+  body <- readAll(pullOf(req), []),
+  status <- ok(if pathOf(req) == "/missing" then 404 else 201),
+  sync(() -> {
+    let a = setHeader(res, "x-method", methodOf(req));
+    let b = setHeader(res, "x-path", pathOf(req));
+    let c = setHeader(res, "x-quill", Option.getOrElse(headerOf(headersOf(req), "x-quill"), ""));
+    let d = writeHead(res, status);
+    let e = endWith(res, body);
+    ()
+  })
+}
+
+-- closing answers true once the response has closed. It reads closed before it
+-- listens, because a close that came first is not emitted again.
+closing : Outgoing -> Effect<{}, never, bool>
+closing = res -> do {
+  already <- sync(() -> closedOf(res)),
+  if already then ok(true) else do {
+    event <- promise(() -> closeEvent(res, "close")),
+    ok(true)
+  }
+}
+
+eventStream : (Incoming, Outgoing) -> Effect<{ clock }, never, unit>
+eventStream = (req, res) -> do {
+  whole <- ok(bytesOf(": hello\nevent: ready\ndata: {}\n\nda" ++ "ta: café\n\nid: 7\ndata: two\ndata: lines\n\n", "utf8")),
+  sync(() -> {
+    let a = setHeader(res, "content-type", "text/event-stream");
+    let b = writeHead(res, 200);
+    ()
+  }),
+  -- The first 33 bytes end inside "data"; the "é" of café is bytes 40 and 41, and
+  -- the second write ends between them.
+  sendPart(res, cut(whole, 0, 33)),
+  clock.sleep(20),
+  sendPart(res, cut(whole, 33, 41)),
+  clock.sleep(20),
+  sendPart(res, cut(whole, 41, 60)),
+  clock.sleep(20),
+  ended <- sync(() -> endWith(res, cut(whole, 60, byteLength(whole)))),
+  ok(())
+}
+
+sendPart : (Outgoing, bytes) -> Effect<{}, never, unit>
+sendPart = (res, part) -> do {
+  sent <- sync(() -> write(res, part)),
+  ok(())
+}
+
+-- dribble writes one chunk, never ends the body, and hands the response to the test.
+dribble : Deferred<Outgoing> -> (Incoming, Outgoing) -> Effect<{}, never, unit>
+dribble = served -> (req, res) -> do {
+  sync(() -> {
+    let a = writeHead(res, 200);
+    let b = write(res, bytesOf("first", "utf8"));
+    ()
+  }),
+  handed <- succeedDeferred(served, res),
+  ok(())
+}
+
+readAll : (Pull, Array<bytes>) -> Effect<{}, never, bytes>
+let rec readAll = (pull, kept) -> do {
+  step <- promise(() -> nextChunk(pull)),
+  if step.done then ok(joinBytes(kept)) else readAll(pull, [...kept, step.value])
+}

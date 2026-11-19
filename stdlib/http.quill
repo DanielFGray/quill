@@ -1,0 +1,172 @@
+-- An HTTP client is a capability (design.md#http-client). send makes one request and
+-- answers its Response as soon as the status and headers arrive; the body is a
+-- stream of bytes the caller pulls, so a long response, such as a stream of
+-- server-sent events, is read as it comes. Any status is a Response: a 404 or a 500
+-- is the server's answer, not a failure of the request.
+--
+-- The host default is the host's fetch, in every host. A Response belongs to the
+-- scope that sent it: when that scope closes, the host stops reading the body and
+-- lets go of the connection. testHttpLayer answers requests from a function instead.
+import "quill/prelude"
+import "quill/stream" { Stream, Step, Chunk, End, fromPull }
+import "quill/bytes" { decodeText }
+
+import foreign js global {
+  type HostResponse,
+  type HostHeaders,
+  type HostBody,
+  type Reader,
+  -- fetch takes a body only for a request that has one, and refuses one on a GET or
+  -- a HEAD, so the two shapes of its init are two declarations.
+  fetchBare : (string, { method: string, headers: Array<Array<string>> }) -> Promise<HostResponse> as "fetch",
+  fetchWithBody : (string, { method: string, headers: Array<Array<string>>, body: string }) -> Promise<HostResponse> as "fetch",
+  property statusOf : HostResponse -> int as "status",
+  property headersOf : HostResponse -> HostHeaders as "headers",
+  property bodyOf : HostResponse -> Option<HostBody> as "body",
+  -- A Headers object iterates as [name, value] pairs, names in lower case.
+  entriesOf : HostHeaders -> Array<Array<string>> as "Array.from",
+  method readerOf : HostBody -> Reader as "getReader",
+  method readChunk : Reader -> Promise<{ done: bool, value: bytes }> as "read",
+  method cancelReader : Reader -> Promise<unit> as "cancel"
+}
+
+pub type Method = Get | Head | Post | Put | Patch | Delete | Options
+
+pub alias Header = { name: string, value: string }
+
+pub alias Request = { method: Method, url: string, headers: Array<Header>, body: Option<string> }
+
+-- RequestFailed means no response came: the host could not connect, or refused the
+-- request. BodyFailed means a response came and its body broke off before its end.
+pub error RequestFailed { url: string, message: string }
+pub error BodyFailed { url: string, message: string }
+
+-- headers holds the response's headers with their names in lower case. A pull of
+-- body answers the next chunk of bytes, and End once the body has ended; a caller
+-- reads it through body(response).
+pub alias Response = {
+  status: int,
+  headers: Array<Header>,
+  body: Effect<{}, (BodyFailed), Step<bytes>>
+}
+
+pub alias HttpSurface = {
+  send: Request -> Effect<{}, (RequestFailed), Response>
+}
+
+pub service http : HttpSurface default hostHttp
+
+pub hostHttp : Effect<{}, never, { http: HttpSurface }>
+hostHttp = ok({ http: { send: fetchResponse } })
+
+-- body is the response body as a stream. Like process's accessors, it binds the
+-- field to a name before it uses it, so the stream's rows stay open for the caller.
+pub body = response -> {
+  let pull = response.body;
+  fromPull(pull)
+}
+
+-- text is the response body decoded as UTF-8, as a stream of strings: a stream of
+-- server-sent events reads as Sse.decode(Http.text(response)).
+pub text = response -> decodeText(body(response))
+
+-- header answers the value of the first header named name, compared without case.
+pub header : (Response, string) -> Option<string>
+header = (response, name) -> {
+  let wanted = String.toUpper(name);
+  Array.find(response.headers, h -> String.toUpper(h.name) == wanted) |> Option.map(h -> h.value)
+}
+
+-- What a test's server answers: a status, headers, and the body as the chunks it
+-- sends, in order.
+pub alias Reply = { status: int, headers: Array<Header>, body: Array<bytes> }
+
+-- testHttpLayer answers each request with the reply that serve gives for it, so a
+-- test can read the request, and fail it with RequestFailed.
+pub testHttpLayer : (Request -> Effect<{}, (RequestFailed), Reply>) -> Effect<{}, never, { http: HttpSurface }>
+testHttpLayer = serve -> ok({ http: { send: request -> do {
+  reply <- serve(request),
+  left <- ok(Ref.new(reply.body)),
+  ok({ status: reply.status, headers: reply.headers, body: replyPull(left) })
+} } })
+
+-- replyPull answers one chunk per pull. The chunks left live in a Ref made by the
+-- send, because a pull is one Effect run again at each step.
+replyPull : Ref<Array<bytes>> -> Effect<{}, (BodyFailed), Step<bytes>>
+replyPull = left -> do {
+  rest <- ok(Ref.get(left)),
+  match rest {
+    [] -> ok(End),
+    [first, ...others] -> do {
+      ok(Ref.set(left, others)),
+      ok(Chunk { items: [first] })
+    }
+  }
+}
+
+-- fetchResponse sends the request and registers the body's release on the current
+-- scope. A response with no body (a HEAD, a 204) has a pull that answers End.
+fetchResponse : Request -> Effect<{}, (RequestFailed), Response>
+fetchResponse = request -> do {
+  answer <- match start(request) {
+    JsError { message: why } -> err(RequestFailed { url: request.url, message: why })
+  },
+  found <- sync(() -> bodyOf(answer)),
+  pull <- match found {
+    None -> ok(ok(End)),
+    Some { value: stream } -> do {
+      reader <- acquireRelease(sync(() -> readerOf(stream)), (reader, exit) -> release(reader)),
+      ok(readerPull(request.url, reader))
+    }
+  },
+  ok({ status: statusOf(answer), headers: headerList(entriesOf(headersOf(answer))), body: pull })
+}
+
+start : Request -> Effect<{}, (JsError), HostResponse>
+start = request -> {
+  let method = methodName(request.method);
+  let headers = Array.map(request.headers, h -> [h.name, h.value]);
+  match request.body {
+    None -> tryPromise(() -> fetchBare(request.url, { method: method, headers: headers })),
+    Some { value: text } -> tryPromise(() -> fetchWithBody(request.url, { method: method, headers: headers, body: text }))
+  }
+}
+
+-- readerPull reads the next chunk. A read that rejects is a body that broke off,
+-- which a long stream meets when its connection drops, so it is BodyFailed and
+-- not a defect.
+readerPull : (string, Reader) -> Effect<{}, (BodyFailed), Step<bytes>>
+readerPull = (url, reader) -> do {
+  step <- match tryPromise(() -> readChunk(reader)) {
+    JsError { message: why } -> err(BodyFailed { url: url, message: why })
+  },
+  ok(if step.done then End else Chunk { items: [step.value] })
+}
+
+-- release cancels the reader, which ends the body and lets the host close the
+-- connection. A cancel of a body that already broke off rejects, and is ignored.
+release : Reader -> Effect<{}, never, unit>
+release = reader -> match do {
+  cancelled <- tryPromise(() -> cancelReader(reader)),
+  ok(())
+} {
+  JsError { message: why } -> ok(())
+}
+
+-- headerList reads the host's [name, value] pairs.
+headerList : Array<Array<string>> -> Array<Header>
+headerList = pairs -> Array.flatMap(pairs, (pair, i) -> match pair {
+  [name, value] -> [{ name: name, value: value }],
+  others -> []
+})
+
+methodName : Method -> string
+methodName = m -> match m {
+  Get -> "GET",
+  Head -> "HEAD",
+  Post -> "POST",
+  Put -> "PUT",
+  Patch -> "PATCH",
+  Delete -> "DELETE",
+  Options -> "OPTIONS"
+}
