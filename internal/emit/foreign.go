@@ -216,24 +216,34 @@ func readMember(receiver, name string) string {
 	return receiver + "[" + strconv.Quote(name) + "]"
 }
 
-// Global declarations name properties of the host global object, not lexical
-// Quill bindings. Each path segment may also be a string property name.
-func readPath(path string) string {
-	segments := strings.Split(path, ".")
-	out := "globalThis"
-	for _, segment := range segments {
-		out = readMember(out, segment)
+// readPath reads a dotted path off receiver, one member per segment. Each
+// segment may be a string property name.
+func readPath(receiver, path string) string {
+	for _, segment := range strings.Split(path, ".") {
+		receiver = readMember(receiver, segment)
 	}
-	return out
+	return receiver
 }
 
-// foreignReference is the JavaScript that names a member's target: a global
-// member's path written in place, or the local a module member's import binds.
+// foreignReference is the JavaScript that names a member's target. A path names
+// a member of an object (design.md#js-names). A global member's path starts at the
+// host global object and is written in place, importing nothing. A module
+// member's path starts at the export its first segment names: the module imports
+// that export, once for every member under it, and the call reads the rest of the
+// path off it, so the object stays the receiver of a method.
 func (e *emitter) foreignReference(binding checker.ForeignBinding) string {
 	if binding.Module == "" && !binding.Runtime {
-		return readPath(memberName(binding))
+		return readPath("globalThis", memberName(binding))
 	}
-	return e.foreignLocal(binding)
+	// A default member's `as` names its local, not a path (memberName).
+	if binding.Kind == syntax.ForeignDefault {
+		return e.foreignLocal(binding, memberName(binding), binding.Name)
+	}
+	export, rest, isPath := strings.Cut(memberName(binding), ".")
+	if !isPath {
+		return e.foreignLocal(binding, export, binding.Name)
+	}
+	return readPath(e.foreignLocal(binding, export, export), rest)
 }
 
 // foreignModule is the JavaScript specifier a member imports from: the emitter's
@@ -246,21 +256,23 @@ func (e *emitter) foreignModule(binding checker.ForeignBinding) string {
 	return binding.Module
 }
 
-// foreignLocal names a module member in the emitted module's scope, and records
-// the import that binds it. The local is the member's own name where that name
-// is free, and a fresh one where it is not, which is the emitter's temp scheme
-// used for a name it cannot have.
-func (e *emitter) foreignLocal(binding checker.ForeignBinding) string {
+// foreignLocal names one export of a member's module in the emitted module's
+// scope, and records the import that binds it. The local is preferred where that
+// is a free identifier: the member's own name when the import binds the member,
+// and the export's name when it binds an object a path reads, since several
+// members may read off it. Otherwise it is a fresh one, which is the emitter's
+// temp scheme used for a name it cannot have.
+func (e *emitter) foreignLocal(binding checker.ForeignBinding, export, preferred string) string {
 	imp := foreignImport{
 		Module:  e.foreignModule(binding),
 		Default: binding.Kind == syntax.ForeignDefault,
-		JSName:  memberName(binding),
+		JSName:  export,
 	}
 	if local, already := e.importLocals[imp.importKey()]; already {
 		return local
 	}
-	imp.Local = binding.Name
-	if e.taken[imp.Local] {
+	imp.Local = preferred
+	if e.taken[imp.Local] || !isJSIdentifier(imp.Local) {
 		imp.Local = e.temp("foreign")
 	}
 	e.taken[imp.Local] = true

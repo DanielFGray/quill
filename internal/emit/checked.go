@@ -123,33 +123,7 @@ func exprText(x checker.Expr) string {
 // withClauseParams makes the clause's parameter names read as the emitted parameters
 // while action renders the clause, then restores the names it replaced.
 func (e *emitter) withClauseParams(names, emitted []string, action func()) {
-	type prior struct {
-		local bool
-		name  string
-	}
-	saved := make(map[string]prior, len(names))
-	for i, name := range names {
-		if _, exists := saved[name]; !exists {
-			saved[name] = prior{local: e.locals[name], name: e.localNames[name]}
-		}
-		e.locals[name] = true
-		e.localNames[name] = emitted[i]
-	}
-	defer func() {
-		for name, previous := range saved {
-			if previous.local {
-				e.locals[name] = true
-			} else {
-				delete(e.locals, name)
-			}
-			if previous.name == "" {
-				delete(e.localNames, name)
-			} else {
-				e.localNames[name] = previous.name
-			}
-		}
-	}()
-	action()
+	e.withRenamedLocals(names, func(i int, _ string) string { return emitted[i] }, action)
 }
 
 // factMember renders one fact of an implementation as a dictionary member: a function

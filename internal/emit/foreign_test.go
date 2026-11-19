@@ -90,10 +90,10 @@ process.stdout.write(JSON.stringify([payload._tag, payload.name, payload.message
 // A local let in a foreign argument in a position with no hoist target becomes an
 // IIFE rather than a const lifted out of place. The run is what proves the binding
 // was not lost: an IIFE that computed nothing would settle on a different value.
-// The sequential sibling reads through the hoisted temp, as in every let.
+// The IIFE's consts are its own, so they keep their source names.
 func TestForeignBindingWithALetInArgumentEmitsAnIIFE(t *testing.T) {
 	src := foreignModule(t, "../../regress/foreign-binding-let-argument.quill")
-	assertContains(t, src, "add((() => { const $a0 = 1; const $b1 = $a0 + 1; return $b1; })(), 2)")
+	assertContains(t, src, "add((() => { const a = 1; const b = a + 1; return b; })(), 2)")
 	// Nothing was hoisted out of the binding: there is no const between the imports
 	// and the first export.
 	between := src[strings.Index(src, "\n\n"):strings.Index(src, "export const total")]
@@ -170,6 +170,58 @@ main = ok(plain)
 	emitted := Emit(program, absRuntime(t))
 	assertContains(t, emitted, `Number["MAX_SAFE_INTEGER-value"]`)
 	assertContains(t, emitted, `Number.MAX_SAFE_INTEGER`)
+}
+
+// A path names a member of a module's export, as it names a member of the global
+// object (design.md#js-names): the module imports the path's head, once for every
+// member under it, and the call reads the rest of the path off it, so the head is
+// the receiver of a method. The head may be a string name, like any export.
+func TestForeignModulePathImportsItsHead(t *testing.T) {
+	program := checkSource(t, "module-path.quill", `
+type Out = Result { sum: int, label: string }
+import foreign js "./paths.mjs" {
+  plus : int -> int as "Counter.plus",
+  scaled : int -> int as "Counter.scale.by",
+  label : string as "Counter.label",
+  quoted : int -> int as "the-counter.plus"
+}
+main = ok(Result { sum: plus(1) + scaled(2) + quoted(100), label: label })
+`)
+	src := Emit(program, absRuntime(t))
+	if got := strings.Count(src, `from "./paths.mjs"`); got != 1 {
+		t.Fatalf("want one import clause list from ./paths.mjs, got %d:\n%s", got, src)
+	}
+	assertContains(t, src, `Counter.scale.by(2)`)
+	dir := t.TempDir()
+	files := map[string]string{
+		"program.mjs": src,
+		"paths.mjs": `const Counter = {
+  base: 10,
+  label: "counted",
+  plus(n) { return this.base + n; },
+  scale: { factor: 3, by(n) { return this.factor * n; } },
+};
+export { Counter, Counter as "the-counter" };
+`,
+		"run.mjs": `import { $run } from "./program.mjs";
+const [value, ok] = (await $run()).value();
+if (!ok) process.exit(1);
+const { _tag, ...fields } = value;
+process.stdout.write(JSON.stringify(fields));
+`,
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := runNode(t, dir)
+	if err != nil {
+		t.Fatalf("node: %v\n%s\nmodule:\n%s", err, out, src)
+	}
+	if want := `{"sum":127,"label":"counted"}`; strings.TrimSpace(out) != want {
+		t.Fatalf("got %s, want %s\nmodule:\n%s", out, want, src)
+	}
 }
 
 // A runtime block binds the emitter's configured runtime path. The configured

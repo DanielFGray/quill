@@ -263,53 +263,56 @@ func (e *emitter) write(s string) { e.w.str(e.carry(s)) }
 
 func (e *emitter) f(format string, args ...any) { e.write(fmt.Sprintf(format, args...)) }
 
+// withLocals binds names as locals under their own names while action runs.
 func (e *emitter) withLocals(names []string, action func()) {
-	saved := make(map[string]bool, len(names))
-	savedNames := make(map[string]string, len(names))
-	for _, name := range names {
-		if _, exists := saved[name]; exists {
-			continue
-		}
-		saved[name] = e.locals[name]
-		savedNames[name] = e.localNames[name]
-		e.locals[name] = true
-		e.localNames[name] = name
-	}
-	defer func() {
-		for name, wasLocal := range saved {
-			if wasLocal {
-				e.locals[name] = true
-			} else {
-				delete(e.locals, name)
-			}
-			if savedNames[name] == "" {
-				delete(e.localNames, name)
-			} else {
-				e.localNames[name] = savedNames[name]
-			}
-		}
-	}()
-	action()
+	e.withRenamedLocals(names, func(_ int, name string) string { return name }, action)
 }
 
 // withPatternLocals gives a shadowing pattern binding a distinct JavaScript
 // name. This preserves the outer binding while a match evaluates its scrutinee.
 func (e *emitter) withPatternLocals(names []string, action func()) {
+	e.withRenamedLocals(names, func(_ int, name string) string { return e.freshIf(e.locals[name], name) }, action)
+}
+
+// withStepLocal binds a block step's name for the steps after it and passes
+// action the JavaScript name its const takes. The const shares a scope with the
+// steps before it, and its own value may read the binding it replaces, so a name
+// already visible (an earlier step, a parameter, a top-level or foreign name)
+// takes a fresh one: the source name would be a second const of one scope, or a
+// read of the const before it is initialised.
+func (e *emitter) withStepLocal(name string, action func(local string)) {
+	rename := func(_ int, name string) string {
+		_, foreign := e.foreign[name]
+		return e.freshIf(e.locals[name] || e.topLevel[name] || foreign, name)
+	}
+	e.withRenamedLocals([]string{name}, rename, func() { action(e.localName(name)) })
+}
+
+// freshIf is a fresh JavaScript name for name when it collides, and name itself
+// when it does not.
+func (e *emitter) freshIf(collides bool, name string) string {
+	if collides {
+		return e.fresh(name)
+	}
+	return name
+}
+
+// withRenamedLocals binds names as locals while action runs, each read as the
+// JavaScript name rename gives it (by position and name), and restores the
+// bindings they replaced when action returns. A name listed twice keeps its
+// first binding.
+func (e *emitter) withRenamedLocals(names []string, rename func(int, string) string, action func()) {
 	type prior struct {
 		local bool
 		name  string
 	}
 	saved := make(map[string]prior, len(names))
-	for _, name := range names {
+	for i, name := range names {
 		if _, exists := saved[name]; exists {
 			continue
 		}
-		previous := prior{local: e.locals[name], name: e.localNames[name]}
-		saved[name] = previous
-		emitted := name
-		if previous.local {
-			emitted = e.fresh(name)
-		}
+		saved[name] = prior{local: e.locals[name], name: e.localNames[name]}
+		emitted := rename(i, name)
 		e.locals[name] = true
 		e.localNames[name] = emitted
 	}
@@ -2658,8 +2661,24 @@ func (e *emitter) update(n *checker.Update, stmts *[]string) string {
 		b.WriteString(" }")
 		return b.String()
 	}
-	// A closed update emits an explicit literal over the canonical order (design.md#record-update):
-	// no property iteration, one fixed shape. An expression base is bound once.
+	// An expression base is bound once: to a const of the enclosing body, or of an
+	// IIFE of its own where there is no body to bind into (an Effect call's
+	// argument, a branch).
+	if stmts == nil {
+		var local []string
+		literal := e.closedUpdate(n, labels, &local)
+		if len(local) == 0 {
+			return literal
+		}
+		return e.iife(" " + strings.Join(local, " ") + " return " + literal + "; ")
+	}
+	return e.closedUpdate(n, labels, stmts)
+}
+
+// closedUpdate emits a closed update as an explicit literal over the canonical
+// order (design.md#record-update): no property iteration, one fixed shape. An
+// expression base is bound once, to a const in stmts.
+func (e *emitter) closedUpdate(n *checker.Update, labels []string, stmts *[]string) string {
 	base := func() string { return e.jsWith(n.Base, stmts) }
 	baseText := ""
 	if _, ok := n.Base.(*checker.Name); !ok {
@@ -2705,6 +2724,12 @@ func (e *emitter) hoistLet(n *checker.Let, stmts *[]string, emitValue func(check
 	names := make([]string, 0, len(n.Bindings))
 	for _, binding := range n.Bindings {
 		value := rewriteNames(binding.Value, subst)
+		// A nameless binding is a block's pure statement: it runs in its place
+		// and binds nothing.
+		if binding.Name == "" {
+			*stmts = append(*stmts, arrowBody(emitValue(value))+";")
+			continue
+		}
 		// A hoisted binding leaves the let's scope and lands in the enclosing
 		// body, so it always takes a fresh numbered name. The source name would
 		// collide with an enclosing declaration, and two sibling lets that
@@ -2725,7 +2750,7 @@ func (e *emitter) hoistLet(n *checker.Let, stmts *[]string, emitValue func(check
 // belong to the branch, so the let stays an IIFE.
 func (e *emitter) jsLet(n *checker.Let, stmts *[]string) (string, int) {
 	if stmts == nil {
-		return e.letIIFE(n), precPostfix
+		return e.letIIFE(n, e.js, e.js), precPostfix
 	}
 	body, names := e.hoistLet(n, stmts, e.js)
 	var out string
@@ -2737,21 +2762,36 @@ func (e *emitter) jsLet(n *checker.Let, stmts *[]string) (string, int) {
 }
 
 // letIIFE emits a let in expression position, where its bindings cannot become
-// consts of the enclosing body. The IIFE is still the boundary that keeps the
-// branch conditional, but the declarations inside it share hoistLet with every
-// other let emission: each initializer reads the bindings before it under a
-// fresh temp name, so sequential scope holds here too.
-func (e *emitter) letIIFE(n *checker.Let) string {
+// consts of the enclosing body: the IIFE is the boundary that keeps a branch
+// conditional. Its consts are the IIFE's own, so each keeps its source name and
+// is renamed only when it clashes with a visible name, as a block step is
+// (withStepLocal). emitValue and emitBody emit the bindings and the body, pure
+// for jsLet and Effect-aware for effLet: an Effect binding is a description
+// stored, never run where it is bound.
+func (e *emitter) letIIFE(n *checker.Let, emitValue, emitBody func(checker.Expr) string) string {
 	var b strings.Builder
 	b.WriteString(" ")
-	var stmts []string
-	body, names := e.hoistLet(n, &stmts, e.js)
-	for _, stmt := range stmts {
-		b.WriteString(stmt + " ")
+	var bind func(bindings []checker.LetBinding)
+	bind = func(bindings []checker.LetBinding) {
+		if len(bindings) == 0 {
+			b.WriteString("return " + emitBody(n.Body) + "; ")
+			return
+		}
+		binding := bindings[0]
+		value := emitValue(binding.Value)
+		// A nameless binding is a block's pure statement: it runs in its place
+		// and binds nothing.
+		if binding.Name == "" {
+			b.WriteString(arrowBody(value) + "; ")
+			bind(bindings[1:])
+			return
+		}
+		e.withStepLocal(binding.Name, func(local string) {
+			b.WriteString("const " + local + " = " + value + "; ")
+			bind(bindings[1:])
+		})
 	}
-	e.withLocals(names, func() {
-		b.WriteString("return " + e.js(body) + "; ")
-	})
+	bind(n.Bindings)
 	return e.iife(b.String())
 }
 
@@ -3241,7 +3281,7 @@ func (e *emitter) effCall(n *checker.Call, stmts *[]string) (string, int) {
 // name, as in jsLet.
 func (e *emitter) effLet(n *checker.Let, stmts *[]string) (string, int) {
 	if stmts == nil {
-		return e.effLetFrom(n, 0, nil), precPostfix
+		return e.letIIFE(n, e.effValue, e.eff), precPostfix
 	}
 	body, names := e.hoistLet(n, stmts, e.effValue)
 	var out string
@@ -3250,25 +3290,6 @@ func (e *emitter) effLet(n *checker.Let, stmts *[]string) (string, int) {
 		out, prec = e.effLowered(body, stmts)
 	})
 	return out, prec
-}
-
-// effLetFrom emits the IIFE form of an effect let, one nested closure per binding.
-// It is used only when the let has no hoist target (stmts == nil); with a target
-// its bindings hoist as consts in effLet. Sequencing a binding instead of storing
-// it would run the description at the binding, which is what a generic function
-// returning its Effect argument used to do.
-func (e *emitter) effLetFrom(n *checker.Let, i int, stmts *[]string) string {
-	if i == len(n.Bindings) {
-		return e.effWith(n.Body, stmts)
-	}
-	binding := n.Bindings[i]
-	value := e.effValue(binding.Value)
-	var b strings.Builder
-	b.WriteString("(() => { const " + binding.Name + " = " + value + "; ")
-	e.withLocals([]string{binding.Name}, func() {
-		b.WriteString("return " + e.effLetFrom(n, i+1, nil) + "; })()")
-	})
-	return b.String()
 }
 
 // effValue emits a binding's right-hand side, which may itself be an Effect
@@ -3454,11 +3475,16 @@ func patternBindingsOf(arm checker.Arm, src string) string {
 }
 
 func (e *emitter) doBlock(n *checker.Do, stmts *[]string) (string, int) {
-	if len(n.Info().Predicates) > 0 {
+	monad := len(n.Info().Predicates) > 0
+	effect := !monad && isEffectType(n.Info().Type)
+	if lead := leadingLets(n, effect); (monad || effect) && lead > 0 {
+		return e.blockLets(n, lead, stmts)
+	}
+	if monad {
 		defer e.plainFrame()()
 		return e.monadBlock(n)
 	}
-	if !isEffectType(n.Info().Type) {
+	if !effect {
 		return e.pureBlock(n.Steps), precPostfix
 	}
 	defer e.plainFrame()()
@@ -3466,6 +3492,43 @@ func (e *emitter) doBlock(n *checker.Do, stmts *[]string) (string, int) {
 		return e.use("Succeed") + "(null)", precPostfix
 	}
 	return e.doSteps(n.Steps), precPostfix
+}
+
+// blockLets lowers a block whose first lead steps come before its first bind.
+// A block means flatMap and of (design.md#monad-blocks), so those steps are lets
+// around the rest of the block: they run when the block is evaluated, not at each
+// run of the Effect or monadic value it builds. They lower as a let does, and the
+// rest of the block, which starts at a bind, lowers as a block.
+func (e *emitter) blockLets(n *checker.Do, lead int, stmts *[]string) (string, int) {
+	bindings := make([]checker.LetBinding, lead)
+	for i, step := range n.Steps[:lead] {
+		bindings[i] = checker.LetBinding{Name: step.Name, Value: step.Value}
+	}
+	let := &checker.Let{
+		ExprInfo: checker.ExprInfo{Span: n.Info().Span, Type: n.Info().Type},
+		Bindings: bindings,
+		Body:     &checker.Do{ExprInfo: n.ExprInfo, Steps: n.Steps[lead:]},
+	}
+	if isEffectType(n.Info().Type) {
+		return e.effLet(let, stmts)
+	}
+	return e.jsLet(let, stmts)
+}
+
+// leadingLets counts a block's steps before its first bind: its lets, and its
+// pure statements. A nameless step binds only in an Effect block whose step is
+// an Effect; a generic block runs a nameless step as a statement. The last step
+// is the block's result, so it is never counted.
+func leadingLets(n *checker.Do, effect bool) int {
+	for i := 0; i < len(n.Steps)-1; i++ {
+		step := n.Steps[i]
+		binds := step.Kind == syntax.EffectStep ||
+			(step.Kind == syntax.DiscardStep && effect && isEffectType(step.Value.Info().Type))
+		if binds {
+			return i
+		}
+	}
+	return max(len(n.Steps)-1, 0)
 }
 
 // monadBlock lowers a checked generic block through its resolved Monad dictionary.
@@ -3508,9 +3571,9 @@ func (e *emitter) monadBlock(n *checker.Do) (string, int) {
 		switch step.Kind {
 		case syntax.ValueStep:
 			value, _ := e.jsLowered(step.Value, nil)
-			var next string
-			e.withLocals([]string{step.Name}, func() { next, _ = lower(index + 1) })
-			return dictionary + ".flatMap((" + ignored + ") => { const " + e.localName(step.Name) + " = " + value + "; return " + next + "; }, " + dictionary + ".of(null))", precPostfix
+			var local, next string
+			e.withStepLocal(step.Name, func(name string) { local = name; next, _ = lower(index + 1) })
+			return dictionary + ".flatMap((" + ignored + ") => { const " + local + " = " + value + "; return " + next + "; }, " + dictionary + ".of(null))", precPostfix
 		case syntax.EffectStep:
 			action, _ := e.jsLowered(step.Value, nil)
 			if step.Name == "" {
@@ -3518,9 +3581,9 @@ func (e *emitter) monadBlock(n *checker.Do) (string, int) {
 				return dictionary + ".flatMap((" + ignored + ") => " + next + ", " + action + ")", precPostfix
 			}
 			value := e.fresh("value")
-			var next string
-			e.withLocals([]string{step.Name}, func() { next, _ = lower(index + 1) })
-			return dictionary + ".flatMap((" + value + ") => { const " + e.localName(step.Name) + " = " + value + "; return " + next + "; }, " + action + ")", precPostfix
+			var local, next string
+			e.withStepLocal(step.Name, func(name string) { local = name; next, _ = lower(index + 1) })
+			return dictionary + ".flatMap((" + value + ") => { const " + local + " = " + value + "; return " + next + "; }, " + action + ")", precPostfix
 		case syntax.DiscardStep:
 			value, _ := e.jsLowered(step.Value, nil)
 			next, _ := lower(index + 1)
@@ -3548,8 +3611,10 @@ func (e *emitter) doSteps(steps []checker.Step) string {
 func (e *emitter) writeSteps(b *strings.Builder, steps []checker.Step) {
 	step := steps[0]
 	var body []string
-	value := e.jsWith(step.Value, &body)
-	if step.Kind != syntax.ValueStep {
+	var value string
+	if step.Kind == syntax.ValueStep {
+		value = e.jsWith(step.Value, &body)
+	} else {
 		value = e.stepValueWith(step.Value, &body)
 	}
 	for _, stmt := range body {
@@ -3558,10 +3623,6 @@ func (e *emitter) writeSteps(b *strings.Builder, steps []checker.Step) {
 	switch {
 	case len(steps) == 1:
 		b.WriteString(indent("return "+value+";", "  "))
-		return
-	case step.Kind == syntax.ValueStep && step.Name != "":
-		b.WriteString(indent("const "+step.Name+" = "+value+";", "  "))
-		e.withLocals([]string{step.Name}, func() { e.writeSteps(b, steps[1:]) })
 	case step.Name == "" && (step.Kind == syntax.EffectStep || isEffectType(step.Value.Info().Type)):
 		b.WriteString(indent("yield* "+value+";", "  "))
 		e.writeSteps(b, steps[1:])
@@ -3569,12 +3630,14 @@ func (e *emitter) writeSteps(b *strings.Builder, steps []checker.Step) {
 		b.WriteString(indent(value+";", "  "))
 		e.writeSteps(b, steps[1:])
 	default:
-		if step.Kind == syntax.ValueStep {
-			b.WriteString(indent("const "+step.Name+" = "+value+";", "  "))
-		} else {
-			b.WriteString(indent("const "+step.Name+" = yield* "+value+";", "  "))
-		}
-		e.withLocals([]string{step.Name}, func() { e.writeSteps(b, steps[1:]) })
+		e.withStepLocal(step.Name, func(local string) {
+			if step.Kind == syntax.ValueStep {
+				b.WriteString(indent("const "+local+" = "+value+";", "  "))
+			} else {
+				b.WriteString(indent("const "+local+" = yield* "+value+";", "  "))
+			}
+			e.writeSteps(b, steps[1:])
+		})
 	}
 }
 
@@ -3598,8 +3661,10 @@ func (e *emitter) writePureSteps(b *strings.Builder, steps []checker.Step) {
 		return
 	}
 	if step.Kind == syntax.ValueStep && step.Name != "" {
-		b.WriteString(indent("const "+step.Name+" = "+value+";", "  "))
-		e.withLocals([]string{step.Name}, func() { e.writePureSteps(b, steps[1:]) })
+		e.withStepLocal(step.Name, func(local string) {
+			b.WriteString(indent("const "+local+" = "+value+";", "  "))
+			e.writePureSteps(b, steps[1:])
+		})
 		return
 	}
 	b.WriteString(indent(value+";", "  "))

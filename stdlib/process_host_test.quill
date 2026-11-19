@@ -35,14 +35,12 @@ test "Inherit passes the host's environment" = provide { hostProcess, hostClock 
 }
 
 test "stdin reaches the child, and cwd is where it runs" = provide { hostProcess, hostClock } in do {
-  base <- ok(sh("cat; pwd")),
-  outcome <- run({ ...base, cwd: "/tmp", stdin: "hello\n" }, limits),
+  outcome <- run({ ...sh("cat; pwd"), cwd: "/tmp", stdin: "hello\n" }, limits),
   expect(outcome.stdout.text == "hello\n/tmp\n")
 }
 
 test "a child that exits without reading its input does not end the host" = provide { hostProcess, hostClock } in do {
-  base <- ok(sh("exit 0")),
-  outcome <- run({ ...base, stdin: String.repeat("x", 1048576) }, limits),
+  outcome <- run({ ...sh("exit 0"), stdin: String.repeat("x", 1048576) }, limits),
   expect(outcome.status == Exited { code: 0 })
 }
 
@@ -81,8 +79,7 @@ test "a run that reaches its time limit lets go of its pipes" = provide { hostPr
 
 test "a program that cannot run fails with SpawnFailed" = provide { hostProcess, hostClock } in do {
   why <- match do {
-    base <- ok(sh("")),
-    outcome <- run({ ...base, program: "/nonexistent/quill-no-such-program" }, limits),
+    outcome <- run({ ...sh(""), program: "/nonexistent/quill-no-such-program" }, limits),
     ok("ran")
   } {
     SpawnFailed { program: program, message: message } -> ok(program)

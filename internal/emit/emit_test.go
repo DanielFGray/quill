@@ -186,9 +186,8 @@ inBranch = c -> if c then let a = 1 in a + 1 else 0
 		"const $first1 = 4;\nconst $second2 = $first1 + 1;\nexport const nestedArg = /* @__PURE__ */ identity($second2);",
 		// Inside a branch the let keeps its own scope: it may not run, so it
 		// cannot hoist above the condition. The IIFE stays in the branch, and
-		// the declarations inside it share the sequential hoisting: each
-		// initializer reads the bindings before it under a fresh temp name.
-		"export const inBranch = (c) => c ? (() => { const $a3 = 1; return $a3 + 1; })() : 0;",
+		// its consts are its own, so they keep their source names.
+		"export const inBranch = (c) => c ? (() => { const a = 1; return a + 1; })() : 0;",
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("emitted module does not contain %q:\n%s", want, src)

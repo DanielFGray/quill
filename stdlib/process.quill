@@ -17,13 +17,16 @@ import "quill/resource" { scoped, makeDeferred, awaitDeferred, succeedDeferred }
 
 -- A Bytes is a host byte buffer (a node Buffer). The output of a process is bytes,
 -- because a byte cap must count before any decoding.
-import foreign js global {
+import foreign js "node:buffer" {
   type Bytes,
   bytesOf : (string, string) -> Bytes as "Buffer.from",
   joinBytes : Array<Bytes> -> Bytes as "Buffer.concat",
   method decodeBytes : (Bytes, string) -> string as "toString",
   method bytesUpTo : (Bytes, int, int) -> Bytes as "subarray",
-  property byteCount : Bytes -> int as "length",
+  property byteCount : Bytes -> int as "length"
+}
+
+import foreign js global {
   type HostEnv,
   envFrom : Array<Array<string>> -> HostEnv as "Object.fromEntries",
   copyEnv : (HostEnv, HostEnv) -> HostEnv as "Object.assign",
@@ -206,11 +209,9 @@ scripted = (command, script) -> do {
     Some { value: status } -> succeedDeferred(ended, status),
     None -> ok(false)
   },
-  out <- ok(Ref.new(Array.map(s.stdout, part -> bytesOf(part, "utf8")))),
-  errs <- ok(Ref.new(Array.map(s.stderr, part -> bytesOf(part, "utf8")))),
   ok({
-    stdout: scriptedPull(out),
-    stderr: scriptedPull(errs),
+    stdout: scriptedPull(s.stdout),
+    stderr: scriptedPull(s.stderr),
     wait: awaitDeferred(ended),
     kill: do {
       succeedDeferred(ended, Signaled { signal: "SIGKILL" }),
@@ -219,12 +220,13 @@ scripted = (command, script) -> do {
   })
 }
 
--- scriptedPull answers one written chunk per pull. The chunks left live in a Ref
--- the spawn made: a pull is one Effect run again at each step, so a Ref made in it
--- would start over at each pull.
-scriptedPull : Ref<Array<Bytes>> -> Effect<{}, never, Step<Bytes>>
-scriptedPull = left -> do {
-  rest <- ok(Ref.get(left)),
+-- scriptedPull answers one written chunk per pull. A pull is one Effect run again
+-- at each step, so the chunks left live in a Ref made before the block's first
+-- bind, which runs once, when the pull is made.
+scriptedPull : Array<string> -> Effect<{}, never, Step<Bytes>>
+scriptedPull = parts -> {
+  let left = Ref.new(Array.map(parts, part -> bytesOf(part, "utf8")));
+  rest <- ok(Ref.get(left));
   match rest {
     [] -> ok(End),
     [first, ...others] -> do {

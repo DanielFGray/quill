@@ -848,7 +848,12 @@ in `A {}`, parse in either form.
   constraint does not, as in Haskell's monomorphism restriction.
 - <a id="monad-blocks"></a>`do` and semicolon blocks compose through any Monad. Effect blocks keep their
   generator lowering; generic blocks call the selected dictionary's `flatMap` and
-  `of`. One block holds one kind: a step of another kind is refused with a message
+  `of`. A block means its flatMap form, and [evaluation is strict](#strict-evaluation):
+  the steps before the first bind are lets around the rest of the block, so they run
+  when the block is evaluated, and a step after a bind runs inside the continuation, at
+  each run. `{ let n = Ref.new(0); x <- e; ... }` makes one cell, however often the
+  Effect runs. A step may rebind a name already in scope, and its value reads the
+  binding it replaces. One block holds one kind: a step of another kind is refused with a message
   that names the block's first type and the step's, such as `a block cannot sequence
   Option<int> and Effect<…>`. A `do` block ends in a brace, so it is an operand of `|>`
   and of every binary operator, and takes no suffix without parentheses. The bare `fold` binding works over any Foldable, and the bare `tryFold`
@@ -4294,7 +4299,12 @@ in the same way.
 4. <a id="js-names"></a>**JavaScript names.** Any member may name its JavaScript target
    with `as "js.name"`, for overloads, reserved words and paths.
    `import foreign js global { cosh : float -> float as "Math.cosh" }` binds globals,
-   and a `default` member binds a default export. Sources: Gleam's
+   and a `default` member binds a default export. A path names a member of an object.
+   On a global import it starts at the global object. On a module import its first
+   segment names the export to import, once for every member under it, and the rest is
+   read off that export, so the export is a method's receiver: `as "Buffer.from"` from
+   `"node:buffer"` imports `Buffer`. An export whose string name holds a dot cannot be
+   named. Sources: Gleam's
    [`@external(javascript, module, name)`](https://gleam.run/documentation/externals/), and ReScript's [`@val`, `@scope` and
    `@module`](https://rescript-lang.org/docs/manual/external/).
 
@@ -4506,7 +4516,10 @@ a code generator for TypeScript.
    `$gen(function* () { const x = yield* e; ... })`, as `Effect.gen` does, with the
    helper bound under a [compiler-only name](#emitted-compiler-names). A helper
    drives the generator through FlatMap. Effects are single-shot, so the single-shot
-   limit of a generator costs nothing. A block whose Monad is generic emits calls to
+   limit of a generator costs nothing. The generator starts at the first bind, and the
+   leading lets are emitted outside it ([monad blocks](#monad-blocks)). A step or let
+   that rebinds a visible name gets a fresh JavaScript name; every other one keeps its
+   source name. A block whose Monad is generic emits calls to
    its selected `flatMap` and `of` dictionary methods; the Effect path keeps the
    generator lowering for its smaller, faster output.
 5. <a id="top-level-order"></a>**Top level.** Every top-level binding is a plain
