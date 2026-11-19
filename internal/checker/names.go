@@ -96,6 +96,9 @@ type object struct {
 	// predicateAlias is the body a predicate alias, or a fact with a body, expands to;
 	// nil for any other declaration.
 	predicateAlias *predicateAliasInfo
+	// importedMarked marks an imported declaration whose interface carries the
+	// stacksafe mark (design.md#stacksafe-rules).
+	importedMarked bool
 }
 
 // objectOf is the object of the declaration name means, or nil when the name
@@ -227,4 +230,11 @@ func (c *Checker) hasFacts() bool {
 		return true
 	}
 	return false
+}
+
+// isImportedMarked reports whether name means an imported declaration whose
+// interface carries the stacksafe mark.
+func (c *Checker) isImportedMarked(name string) bool {
+	o := c.objectOf(name)
+	return o != nil && o.importedMarked
 }

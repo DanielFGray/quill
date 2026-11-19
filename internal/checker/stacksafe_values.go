@@ -103,7 +103,7 @@ func (a *stacksafeCalls) callee(fn Expr, scope *Scope) calleeKind {
 		switch {
 		case a.c.foreignMembers[fn.Text].Name != "" && a.c.foreignMembers[fn.Text].Kind != syntax.ForeignType:
 			return calleeHost
-		case a.marked[fn.Text] || a.c.importedMarked[fn.Text]:
+		case a.marked[fn.Text] || a.c.isImportedMarked(fn.Text):
 			return calleeMarked
 		}
 		if _, ok := a.c.valueType(fn.Text); ok {
@@ -147,7 +147,7 @@ func (a *stacksafeCalls) reaches(x Expr, scope *Scope, seen map[Expr]bool) bool 
 			}
 			return !found
 		}
-		found = a.marked[name.Text] || a.reachesMarked[name.Text] || a.c.importedMarked[name.Text]
+		found = a.marked[name.Text] || a.reachesMarked[name.Text] || a.c.isImportedMarked(name.Text)
 		return !found
 	})
 	return found

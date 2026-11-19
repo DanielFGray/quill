@@ -71,7 +71,6 @@ type Checker struct {
 	signatures          map[string]types.Type
 	signaturePredicates map[string][]types.Predicate
 	publicSigs          map[string]bool
-	importedMarked      map[string]bool  // imported bindings whose interface carries the stacksafe mark
 	valueExpanding      map[FactKey]bool // predicates whose body is being checked as a value
 	allFacts            map[FactKey]factInfo
 	declaredRefinements map[FactKey]refinementInfo // every refined type this module's types can name, imported ones included, by declaring module and name

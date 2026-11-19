@@ -331,22 +331,17 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				}
 				names = append(names, local)
 				typ, qualified, ctor := c.localizeImportedExport(ex)
-				if ex.marked {
-					if c.importedMarked == nil {
-						c.importedMarked = map[string]bool{}
-					}
-					c.importedMarked[local] = true
-				}
 				importedBindings = append(importedBindings, Binding{Name: local, Type: typ, Imported: true})
 				c.bindImportedDeclaration(local, ex.identity, n.Span)
-				c.define(local).typ = typ
+				imported := c.define(local)
+				imported.importedMarked = ex.marked
+				imported.typ = typ
 				if ex.qualified.Type != nil {
-					c.define(local).scheme = &qualified
+					imported.scheme = &qualified
 				}
-				c.define(local).monomorphic = containsMutableType(typ)
+				imported.monomorphic = containsMutableType(typ)
 				if ctor != nil {
-					localized := *ctor
-					c.define(local).constructor = &localized
+					imported.constructor = new(*ctor)
 					c.typeOwners[ctor.parent] = ex.owner
 					// Constructor exports carry the parent's parameters so
 					// instantiateConstructor can freshen rigid/<DeclarationID>/<param>

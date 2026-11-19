@@ -36,7 +36,14 @@ import (
 // The call-site rules (callback, value, Host) and the instance rule run once these hold,
 // in stacksafe_values.go and stacksafe_instances.go.
 func (c *Checker) auditStacksafe(file *syntax.File, program *Program) {
-	program.ImportedMarked = c.importedMarked
+	for name, id := range c.scope.names() {
+		if o := c.objects[id]; o != nil && o.importedMarked {
+			if program.ImportedMarked == nil {
+				program.ImportedMarked = map[string]bool{}
+			}
+			program.ImportedMarked[name] = true
+		}
+	}
 	marked := map[string]bool{}
 	markable := map[string]bool{}
 	spans := map[string]syntax.Span{}
