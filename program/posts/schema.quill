@@ -104,7 +104,7 @@ pub service orgStore : {
 -- built.
 pub signedIn : (sessionId: string) -> Effect<{ sql }, (SqlError | Unauthenticated), { session }>
 pub signedIn = sessionId -> {
-  found <- db.call(sessionId, "app_public.current_user", {});
+  found <- sql.call(sessionId, "app_public.current_user", {});
   match found {
     Some { value: user } ->
       ok({ session: { viewer: () -> Viewer { id: user.id, role: user.role, session: sessionId } } }),
