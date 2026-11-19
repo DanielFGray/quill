@@ -2614,13 +2614,14 @@ day is it, for a person in a zone, and what is the day after it?
    right for years 0000 to 9999 and writes an ISO 8601 expanded year (`+010000`) outside
    them, which is not an `IsoDate`. A checked build tests it. `toIsoInstant` writes any
    year in the form JavaScript's `toISOString` does.
-8. **Names are flat.** A library module cannot export an uppercase value, so `Date.inZone`
-   and `Zone.utc`, the spelling `program/tasks` was written in, are `inZone` and `utc`
-   here, and the program imports them. `program/tasks/entry.quill` keeps its own
-   `isoDate`, `addDays` and `instant`, now one-line calls into the module. A namespace
-   such as `String` or `Option` is a core or prelude name the checker owns
-   ([core kernels](#core-kernels)); a module-defined namespace would be a checker
-   change, and no second module wants one yet.
+8. **Names read under the `Time` namespace.** A file imports the module as
+   `import "quill/time" as Time` and writes `Time.inZone` and `Time.utc`
+   ([namespace imports](#namespace-imports)). A braced import of `IsoDate` or `Zone`
+   beside it keeps a type that recurs bare. No name carries the module as a prefix, so
+   none was renamed: `timeZone` is a service label and stays bare, `hostTimeZone` and
+   `fixedTimeZone` are its layers, named as `hostClock` is, and `TimeZoneSurface` is its
+   surface, named as `ClockSurface` is. `program/tasks/entry.quill` keeps its own
+   `isoDate`, `addDays` and `instant`, each a one-line call into the module.
 
 **Measured, 2026-11-19.** `quill check program/tasks/entry.quill` printed 7 diagnostics
 before (`Zone` undeclared, `Date` unbound four times, `Zone` unbound twice) and none
@@ -2849,7 +2850,8 @@ provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
    Effect's and ZIO's choice; the measurement below is the reason.
 4. **The surface.** Constructors `fromArray`, `fromPull` and `fromReader(acquire, read,
    release)`; stages `map`, `filter`, `mapEffect` (in order, one at a time), `take`,
-   `concat` and `splitLines`; runs `runFold`, `runCollect` and `runForEach`.
+   `concat` and `splitLines`; runs `fold`, `collect` and `forEach`. A file imports the
+   module as a [namespace](#namespace-imports), so a run reads `Stream.collect(s)`.
 5. **A run owns one scope.** Each run is a [`usingScope`](#layer-resources): it makes
    a scope, opens the stream in it, pulls until `End`, and closes the scope with the
    run's exit, so a resource closes when the run succeeds, fails, or is interrupted.
@@ -2873,7 +2875,7 @@ provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
    do; a `"\r\n"` split across chunks is one line end, and the end of the text ends a
    last line that is not empty. Decoding bytes to text is the source's: Quill has no
    `bytes` kernels, and a streaming UTF-8 decoder is the host's `TextDecoder`.
-8. **`runCollect` is linear.** Arrays are immutable and a `do` block cannot mutate, so
+8. **`collect` is linear.** Arrays are immutable and a `do` block cannot mutate, so
    appending each chunk with spread is quadratic. The run conses chunks onto a list,
    reverses it, and turns it into an array with a [tail-modulo-cons
    builder](#arrays) that compiles to one loop, then joins the chunks with
@@ -3765,6 +3767,91 @@ for marked code ([stacksafe calls](#stacksafe-calls)). **Stated limit:** filteri
 refine. `Array.filter(xs, p -> big(p))` is an `Array<a>`, never an `Array<a where big>`, because
 the checker does not read a predicate's body as a claim about the elements it keeps.
 
+<a id="namespace-imports"></a>
+
+### A namespace import qualifies a module's names
+
+`import "quill/time" as Time` binds each public value, type and constructor of the
+module under `Time.`: `Time.inZone`, `Time.Zone`, `Time.IsoDate.check`. The module itself
+stays flat: it declares `inZone`, and only the importing file writes the qualifier. A
+file may import one module both ways, `import "quill/time" { IsoDate }` beside
+`import "quill/time" as Time`, so a type that recurs stays bare and every function
+names its module.
+
+1. **Parsing.** `as` on the path's line names the namespace, a capital name (P19p).
+   `Ns.Upper` is one qualified name in a type, an expression or a pattern (P2a),
+   because nothing else puts a capital name after a dot. `Ns.lower` is a qualified name
+   only when the file imports a namespace `Ns`; otherwise it is field access (P43), as
+   in `String.length`. The parser reads the file's imports from its tokens before the
+   main pass, so a use above its import reads the same.
+2. **Checking.** A qualified name is a key `Ns.name` in the same tables a bare import
+   fills, bound to the declaration's identity. So `Time.Zone` and a braced `Zone` are
+   one type. A constructor's tag, a match's exhaustiveness and the label of an error
+   row (`Effect<{}, Geo.TooBig, int>`) use the declared name, so a qualified
+   constructor matches in the declaring module and a qualified error meets its bare
+   spelling. A protocol may be qualified in a constraint and an `implement` head
+   (`implement Geo.Sized<Box>`, P14d), and `Geo.Sized.size` names its method.
+3. **A service label stays bare.** A namespace import binds a module's service under
+   its declared label, and the default layer comes with it (user decision 2026-10-29,
+   `ts-c1ccb8`). A label is a key of a requirement row, and a row is compared by its
+   labels, so a qualified label would make two rows of one service differ by import.
+4. **Errors.** A namespace alone is not a value or a type (S11), so `x = Time` and
+   `f : Time -> int` are refused with a hint to name a member. `Time.nope` names a
+   public member of the module or nothing (S15), and the report quotes the path as the
+   import wrote it; a member that is not `pub` is refused the same way. `Geo.Dot` with
+   no `as Geo` import is refused (S11). One namespace for two modules is refused at the
+   import (S7).
+5. <a id="namespace-shares-type-name"></a>**A namespace may share a type's name, not a
+   name with members.** Without a namespace, the checker reads `Upper.lower` as a
+   method of the protocol `Upper` (`Sized.size`) or as a field of the value `Upper`, which has a record type:
+   a core namespace (`String.length`), the prelude's `Option` (`Option.map`), a
+   refined type (`Port.check`) or a capitalized foreign value (`Math.floor`). A
+   namespace with one of those names, declared in the file or imported, would give
+   `Ns.member` two readings, and S7 refuses it at the import. A type, an alias, a
+   constructor and an error have no members, so `import "quill/stream" as Stream`
+   beside `{ Stream }` reads one way: `Stream.fold` is the namespace's and a bare
+   `Stream` is the type. A shared constructor or error keeps its bare uses as well:
+   `Dot` and `err(TooBig { … })` are the braced import's.
+6. **Emission.** A namespace erases to the bindings it qualifies: the import line is
+   `import { inZone as Time$inZone } from "./time.js"`, and only members the file uses
+   are listed. `$` cannot start or continue a Quill name, so `Time$inZone` collides
+   with no binding. A named import keeps each member a static binding, which the
+   emitter's reference marking and a bundler's tree shaking both read; `import * as`
+   would hand both an object. **Stated cost:** a member a file reaches both bare and
+   through a namespace is listed on two import lines of one module,
+   `import { area as Geo$area } from "./geo.js"` and `import { area } from "./geo.js"`.
+   A namespace import brings every service of the module, as an import without braces
+   does, so `main` builds each one's default layer.
+7. <a id="core-namespaces"></a>**The core namespaces are not module namespaces.**
+   `String`, `Int`, `Float` and `Array` are core values the checker owns, with
+   [kernels](#core-kernels) that emit in place, and `Option` and `Array.get` come from
+   the prelude. They read like a namespace (`String.length`), and a module cannot be
+   imported under one of their names (S7). They stay values: a kernel needs no import
+   line, and `Array` gathers members from the core and the prelude, which one module's
+   namespace cannot. Unifying them would cost every kernel call an import, and the
+   [speed and size](#speed-and-size-first) rule refuses that.
+8. **Names drop the prefix the namespace carries.** `quill/stream`'s runs are `fold`,
+   `collect` and `forEach`, read as `Stream.collect`; they were `runFold`, `runCollect`
+   and `runForEach`. A name that a namespace would repeat is renamed, with no alias left.
+
+Prior art. Go binds an import's package name in the file block and reads a member as a
+qualified identifier, `m.Sin` after `import m "lib/math"`, and only exported identifiers
+are reachable ([Go spec, import declarations](https://go.dev/ref/spec#Import_declarations),
+[qualified identifiers](https://go.dev/ref/spec#Qualified_identifiers)). Elm's
+`import Post as P exposing (Post)` qualifies the module under `P` and exposes one name
+bare, its `Post` module is built around a `Post` type, as `List` is around `List`, and
+its guide recommends `exposing` "pretty rarely"
+([Elm guide, modules](https://guide.elm-lang.org/webapps/modules.html)). Gleam names a
+module by the last part of its path, renames it with `as`, and advises that "it is best
+to use qualified imports" ([Gleam tour, modules](https://tour.gleam.run/basics/modules/),
+[unqualified imports](https://tour.gleam.run/basics/unqualified-imports/)). OCaml reads a
+structure's components in dot notation, `Fifo.add`, and `open` brings every identifier
+of a module into scope, as Quill's [import without braces](#import-all) does
+([OCaml manual, modules](https://ocaml.org/manual/5.2/moduleexamples.html)). Quill
+differs from Go and Gleam in one place: the namespace is always written, because a
+module path ends in a lower-case segment (`quill/time`) and a namespace is a capital
+name, so a default would be a guess at the capitalisation.
+
 <a id="core-kernels"></a>
 <a id="string-operations"></a>
 
@@ -4372,6 +4459,10 @@ targets stay unchanged.
 5. [`stacksafe`](#stacksafe-mechanism) reserves the depth parameter `$d`, the value
    `$S`, the driver `$deep`, the suffix `$g` for a generator copy and the suffix `$d`
    for a deep entry (`f$d`). Source names cannot contain `$`, so none of them clashes.
+6. A name a [namespace import](#namespace-imports) binds is the local `Ns$name`:
+   `Time.inZone` is imported as `inZone as Time$inZone`. It starts with the
+   namespace's capital, and every other name with an inner `$` starts with a
+   lower-case binding name, so none clashes.
 
 `cmd/quill/foreign_pub_export_test.go` owns the executable contract. Its binding
 module exports `Perform` and `run`, and its importer calls them through ordinary

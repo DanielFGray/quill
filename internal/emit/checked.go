@@ -30,12 +30,12 @@ func (e *emitter) demandChecks(bind checker.Binding, params []string) ([]string,
 			continue
 		}
 		e.attempt(func() {
-			ref, known := e.refinedNamespace(refined.Name)
+			ref, namespace, known := e.refinedNamespace(refined)
 			if !known {
 				refuse("checked build: %s takes %s, a refined type this module neither declares nor imports, so its predicate is not emitted", bind.Name, refined.Name)
 			}
 			checks = append(checks, violation(
-				refined.Name+".check("+params[i]+")._tag === \"None\"",
+				namespace+".check("+params[i]+")._tag === \"None\"",
 				strconv.Quote(bind.Name+" expects "+refined.Name+" ("+ref.Text+"); arguments "), argumentsJSON))
 		})
 	}

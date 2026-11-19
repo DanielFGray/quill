@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: namespace-import-prelude-clash-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: namespace Option has the name of the value Option from an import of this file
+-- feature: modules
+-- role: must-reject
+-- note: The prelude's Option is a value with members (Option.map), so a namespace named Option would give Option.map two readings, and it is refused at the import (design.md#namespace-shares-type-name).
+import "quill/prelude"
+import "namespace-import-other-lib.quill" as Option
+main = ok(1)

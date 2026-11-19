@@ -244,6 +244,8 @@ var productionCases = []productionCase{
 	{"P14l", "protocol P<a,b,c,d>|a,b->c,d{p:int}", "protocol P<a,b,c,d>|a,b->c,d{p:int}"},
 	{"P14c", "implement Functor<Array>{map=x->x}", "implement Functor<Array>{map=lambda(x,name(x))}"},
 	{"P14d", "x:Foldable<f> => int", "signature x=[Foldable<var(f)>]=>int"},
+	{"P14d", "x:Geo.Sized<f> => int", "signature x=[Geo.Sized<var(f)>]=>int"},
+	{"P14d", "implement Geo.Sized<Box>{size=x->x}", "implement Geo.Sized<Box>{size=lambda(x,name(x))}"},
 	{"P14e", "x:(Functor<f>,Foldable<f>) => int", "signature x=[Functor<var(f)>,Foldable<var(f)>]=>int"},
 	{"P14f", "implement Functor<Array>{map=x->x}", "implement Functor<Array>{map=lambda(x,name(x))}"},
 	{"P14g", "protocol Foldable<f>{}", "protocol Foldable<f>{}"},
@@ -273,6 +275,9 @@ var productionCases = []productionCase{
 	{"P19k", "error Stop{type:string}", "error Stop{type:string}"},
 	{"P19b", `import "lib.quill" { load }`, `import "lib.quill"{load}`},
 	{"P19c", `import "lib.quill" { Point }`, `import "lib.quill"{Point}`},
+	{"P19o", `import "lib.quill" { }`, `import "lib.quill"{}`},
+	{"P19p", `import "lib.quill" as Geo`, `import "lib.quill" as Geo`},
+	{"P2a", "x:Geo.Shape", "signature x=Geo.Shape"},
 	{"P19d", `pub import foreign js "date-fns" { format : Date -> string }`, `pub foreign js "date-fns"{format:(Date -> string)}`},
 	{"P19e", "import foreign js global { cosh : float -> float }", "foreign js global{cosh:(float -> float)}"},
 	{"P19f", "import foreign js global { type Date }", "foreign js global{type Date}"},
@@ -368,8 +373,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 141 {
-		t.Fatalf("have %d cases, want 141", len(productionCases))
+	if len(productionCases) != 146 {
+		t.Fatalf("have %d cases, want 146", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -1331,6 +1336,10 @@ func describeFile(file *syntax.File) string {
 	for _, decl := range file.Declarations {
 		switch d := decl.(type) {
 		case *syntax.ImportDecl:
+			if d.Namespace != "" {
+				parts = append(parts, "import "+strconv.Quote(d.Path)+" as "+d.Namespace)
+				continue
+			}
 			if !d.Braced {
 				parts = append(parts, "import "+strconv.Quote(d.Path))
 				continue

@@ -220,7 +220,7 @@ func (k matchCase) accepts(pattern *syntax.Pattern) bool {
 		return k.member(pattern)
 	}
 	if pattern.Kind == syntax.ConstructorPattern {
-		return k.name != "" && pattern.Name == k.name
+		return k.name != "" && syntax.DeclaredName(pattern.Name) == k.name
 	}
 	if pattern.Kind == syntax.LiteralPattern {
 		return (!k.other && k.literal != "" && literalPatternKey(pattern) == k.literal) || (k.other && literalPatternKey(pattern) == "")
@@ -466,12 +466,12 @@ func (c *Checker) constructorCases(typ types.Type, rows []matchRow) []matchCase 
 	cases := make([]matchCase, 0, len(names))
 	for _, row := range rows {
 		pattern := patternAt(row, 0)
-		if pattern == nil || pattern.Kind != syntax.ConstructorPattern || stated[pattern.Name] {
+		if pattern == nil || pattern.Kind != syntax.ConstructorPattern || stated[syntax.DeclaredName(pattern.Name)] {
 			continue
 		}
-		if slices.Contains(names, pattern.Name) {
-			stated[pattern.Name] = true
-			cases = append(cases, c.constructorCase(typ, pattern.Name))
+		if declared := syntax.DeclaredName(pattern.Name); slices.Contains(names, declared) {
+			stated[declared] = true
+			cases = append(cases, c.constructorCase(typ, declared))
 		}
 	}
 	for _, name := range names {
@@ -484,7 +484,7 @@ func (c *Checker) constructorCases(typ types.Type, rows []matchRow) []matchCase 
 
 func (c *Checker) constructorCase(typ types.Type, name string) matchCase {
 	k := matchCase{name: name}
-	con, ok := c.constructors[name]
+	con, ok := c.constructorOfType(typ, name)
 	if !ok {
 		return k
 	}
@@ -525,13 +525,14 @@ func (c *Checker) constructorNames(typ types.Type) []string {
 	var names []string
 	for name, constructor := range c.constructors {
 		if constructor.parent == constructorID(app.Con) {
-			names = append(names, name)
+			names = append(names, syntax.DeclaredName(name))
 		}
 	}
 	if len(names) == 0 {
 		names = c.unionMembers[constructorID(app.Con)]
 	}
 	slices.Sort(names)
+	names = slices.Compact(names)
 	return names
 }
 
@@ -748,4 +749,22 @@ func expandPatternRows(pattern syntax.Pattern) []matchRow {
 		rows[i] = matchRow{&p}
 	}
 	return rows
+}
+
+// constructorOfType is the constructor of typ declared as name, whichever name the
+// file binds it under: bare, or qualified by a namespace (design.md#namespace-imports).
+func (c *Checker) constructorOfType(typ types.Type, name string) (constructor, bool) {
+	app, isApply := typ.(types.Apply)
+	if !isApply {
+		return constructor{}, false
+	}
+	if con, ok := c.constructors[name]; ok && con.parent == constructorID(app.Con) {
+		return con, true
+	}
+	for bound, con := range c.constructors {
+		if con.parent == constructorID(app.Con) && syntax.DeclaredName(bound) == name {
+			return con, true
+		}
+	}
+	return constructor{}, false
 }

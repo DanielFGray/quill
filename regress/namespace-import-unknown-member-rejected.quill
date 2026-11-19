@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: namespace-import-unknown-member-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: has no public hidden
+-- feature: modules
+-- role: must-reject
+-- note: A qualified name names a public member of the namespace's module or nothing. hidden is declared but not pub, so Geo.hidden is refused, and the report names the module as the import wrote it (design.md#namespace-imports).
+import "namespace-import-lib.quill" as Geo
+main = ok(Geo.hidden)

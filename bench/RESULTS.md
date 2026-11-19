@@ -945,9 +945,9 @@ every sample. 1 warm-up and 5 timed samples per variant. Ranges are minimum–ma
 
 - `handLoop`: a `let rec` Effect loop that reads and advances a Ref counter once per
   step and adds the value, the work a one-element pull does.
-- `streamPerElement`: `runFold(fromPull(counter), 0, +)`, one element per pull, the
+- `streamPerElement`: `Stream.fold(Stream.fromPull(counter), 0, +)`, one element per pull, the
   stream's worst case.
-- `streamChunked`: `runFold(fromArray(range(n)), 0, +)`, every element in one chunk.
+- `streamChunked`: `Stream.fold(Stream.fromArray(range(n)), 0, +)`, every element in one chunk.
 
 Machine: Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz, Linux 7.0.9-arch1-1, Node v26.13.0.
 Other agents ran on the machine: load average 23.2 at the start and 27.9 at the end

@@ -37,9 +37,9 @@ type decoder struct {
 	// dictionary returns the JavaScript name of the Decode dictionary of a declared type.
 	// Its parts are called by reference, so a recursive type does not unfold.
 	dictionary func(t types.Type) string
-	// refinement returns the declaration of a named refined type, whose namespace holds
-	// its predicate.
-	refinement func(name string) checker.Refinement
+	// refinement returns the declaration of a named refined type and the JavaScript name
+	// of its namespace, which holds its predicate.
+	refinement func(named types.Named) (checker.Refinement, string)
 	// predicate renders an inline refinement's test with the binder bound to a
 	// JavaScript expression of the built base value, as an operand of the position
 	// whose precedence is enclosing.
@@ -182,9 +182,9 @@ func (de decoder) Refinement(t types.Type, base decoding) decoding {
 	var holds func(v string, enclosing int) string
 	var expected string
 	if refined, _, ok := types.NamedOuter(t); ok {
-		ref := de.refinement(refined.Name)
+		ref, namespace := de.refinement(refined)
 		holds = func(v string, _ int) string {
-			return refined.Name + ".holds(" + base.build(v) + ")"
+			return namespace + ".holds(" + base.build(v) + ")"
 		}
 		expected = refined.Name + " (" + ref.Text + ")"
 	} else if refined, refinedBase, ok := types.WhereOuter(t); ok {
@@ -350,12 +350,12 @@ func (e *emitter) emitDerivedDecode(implementation checker.CheckedImplementation
 	} else {
 		visitor := decoder{fresh: e.fresh, dictionary: func(t types.Type) string {
 			return e.derivedDictionary(checker.PreludeDecodeDeclID, t)
-		}, refinement: func(name string) checker.Refinement {
-			ref, known := e.refinedNamespace(name)
+		}, refinement: func(named types.Named) (checker.Refinement, string) {
+			ref, namespace, known := e.refinedNamespace(named)
 			if !known {
-				refuse("derive: refined type %s is neither declared nor imported here, so its predicate is not emitted", name)
+				refuse("derive: refined type %s is neither declared nor imported here, so its predicate is not emitted", named.Name)
 			}
-			return ref
+			return ref, namespace
 		}, predicate: func(inline types.Where, inlineBase types.Type, value string, enclosing int) string {
 			// A decoder mints a refined value from this test, so every conjunct must run.
 			if checker.NamesBodilessFact(e.bodilessFacts, inline.Predicate) {

@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: namespace-import-core-clash-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: namespace String has the name of String from the core
+-- feature: modules
+-- role: must-reject
+-- note: The core namespaces String, Int, Array and Option are values the checker owns, with members such as String.length. A module imported as String would give String.length two readings, so it is refused (design.md#namespace-imports).
+import "namespace-import-lib.quill" as String
+main = ok(1)

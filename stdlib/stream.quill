@@ -1,14 +1,14 @@
 -- A pull-based stream (design.md#stream). A Stream says how to open a pull in a
--- scope; a run makes the scope, opens the pull, pulls until End, and closes the
--- scope with the run's exit however the run ends, so every resource the stream
--- opened is released on success, failure and interruption. Nothing is produced
--- until the consumer pulls, so a slow consumer slows the producer and no stage
--- buffers.
+-- scope; a run (fold, collect or forEach) makes the scope, opens the pull, pulls
+-- until End, and closes the scope with the run's exit however the run ends, so
+-- every resource the stream opened is released on success, failure and
+-- interruption. Nothing is produced until the consumer pulls, so a slow consumer
+-- slows the producer and no stage buffers.
 --
 -- A pull answers one Chunk of elements or End. A chunk may be empty; End is the only
 -- end signal, and a consumer never pulls again after it.
 import "quill/resource" { Scope, newScope, closeScope, scopeAddFinalizer, inScope, usingScope, exitSucceed }
-import "quill/concurrency" { forEach, Sequential }
+import "quill/concurrency" as Concurrency
 
 pub type Step<a> = Chunk { items: Array<a> } | End
 
@@ -54,7 +54,7 @@ filter = (stream, keep) -> mapChunks(stream, items -> ok(Array.filter(items, kee
 
 -- mapEffect runs f on each element in order, one at a time.
 pub mapEffect : (Stream<r, e, a>, a -> Effect<r, e, b>) -> Stream<r, e, b>
-mapEffect = (stream, f) -> mapChunks(stream, items -> forEach(items, f, { concurrency: Sequential }))
+mapEffect = (stream, f) -> mapChunks(stream, items -> Concurrency.forEach(items, f, { concurrency: Concurrency.Sequential }))
 
 -- take ends after n elements and does not pull again once it has them.
 pub take : (Stream<r, e, a>, int) -> Stream<r, e, a>
@@ -134,19 +134,19 @@ splitLines = stream -> Source {
   }
 }
 
--- runFold folds every element into one value.
-pub runFold : (Stream<r, e, a>, b, (b, a) -> b) -> Effect<r, e, b>
-runFold = (stream, initial, f) -> foldChunks(stream, initial, (acc, items) -> Array.fold(items, acc, f))
+-- fold folds every element into one value.
+pub fold : (Stream<r, e, a>, b, (b, a) -> b) -> Effect<r, e, b>
+fold = (stream, initial, f) -> foldChunks(stream, initial, (acc, items) -> Array.fold(items, acc, f))
 
-pub runCollect : Stream<r, e, a> -> Effect<r, e, Array<a>>
-runCollect = stream -> do {
+pub collect : Stream<r, e, a> -> Effect<r, e, Array<a>>
+collect = stream -> do {
   newestFirst <- foldChunks(stream, Empty, (rest, items) -> Link { items: items, rest: rest }),
   ok(Array.flatMap(toArray(reverse(newestFirst, Empty)), (items, i) -> items))
 }
 
--- runForEach runs f on each element in order, one at a time.
-pub runForEach : (Stream<r, e, a>, a -> Effect<r, e, unit>) -> Effect<r, e, unit>
-runForEach = (stream, f) -> usingScope(scope -> do {
+-- forEach runs f on each element in order, one at a time.
+pub forEach : (Stream<r, e, a>, a -> Effect<r, e, unit>) -> Effect<r, e, unit>
+forEach = (stream, f) -> usingScope(scope -> do {
   pull <- openIn(stream, scope),
   eachStep(pull, f)
 })
@@ -201,7 +201,7 @@ let rec eachStep = (pull, f) -> do {
   step <- pull,
   match step {
     Chunk { items: items } -> do {
-      forEach(items, f, { concurrency: Sequential }),
+      Concurrency.forEach(items, f, { concurrency: Concurrency.Sequential }),
       eachStep(pull, f)
     },
     End -> ok(())

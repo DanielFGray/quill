@@ -88,7 +88,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 		renamedTop:        renamedTop,
 	}
 	e.stacksafe = stacksafeNames(program, renamedTop)
-	e.importedMarked = program.ImportedMarked
+	e.importedMarked = renameKeys(program.ImportedMarked, renamedTop)
 	e.lemmas = program.Lemmas
 	e.linear = analyzeLinear(program)
 	e.file(program, options.Tests)
@@ -527,7 +527,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	e.valueReferences = map[checker.DeclarationID]bool{}
 	for _, imp := range program.Imports {
 		for _, name := range imp.Names {
-			e.valueReferences[checker.DeclarationID{Module: imp.Path, Name: name}] = false
+			e.valueReferences[checker.DeclarationID{Module: imp.Path, Name: syntax.DeclaredName(name)}] = false
 		}
 	}
 	for _, bind := range program.Bindings {
@@ -652,12 +652,14 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 			continue
 		}
 		names := make([]string, 0, len(imp.Names))
-		for _, name := range imp.Names {
+		for _, local := range imp.Names {
+			// A name a namespace binds is imported under its declared name.
+			name := syntax.DeclaredName(local)
 			if !e.valueReferences[checker.DeclarationID{Module: imp.Path, Name: name}] {
 				continue
 			}
-			if local, renamed := e.renamedTop[name]; renamed {
-				names = append(names, name+" as "+local)
+			if emitted, renamed := e.renamedTop[local]; renamed {
+				names = append(names, name+" as "+emitted)
 			} else {
 				names = append(names, name)
 			}

@@ -1,5 +1,6 @@
 -- Tests for stdlib/stream.quill. Run them with: quill test stdlib/stream_test.quill
-import "quill/stream" { Stream, Step, Chunk, End, fromArray, fromPull, fromReader, map, filter, mapEffect, take, concat, splitLines, runFold, runCollect, runForEach }
+import "quill/stream" as Stream
+import "quill/stream" { Stream }
 import "quill/resource" { makeDeferred, awaitDeferred, succeedDeferred, forkIn, interruptAll, currentScope }
 
 error Boom { reason: string }
@@ -12,56 +13,56 @@ note = (log, entry) -> do {
 }
 
 -- counter answers 1, 2, ... one element per pull, and End after limit.
-counter : (Ref<int>, int) -> Effect<{}, never, Step<int>>
+counter : (Ref<int>, int) -> Effect<{}, never, Stream.Step<int>>
 counter = (cell, limit) -> do {
   v <- ok(Ref.get(cell)),
-  if v >= limit then ok(End) else do {
+  if v >= limit then ok(Stream.End) else do {
     ok(Ref.set(cell, v + 1)),
-    ok(Chunk { items: [v + 1] })
+    ok(Stream.Chunk { items: [v + 1] })
   }
 }
 
 -- pieces emits each string as a chunk of its own, so a test crosses chunk edges.
 pieces : Array<string> -> Stream<r, e, string>
-pieces = parts -> Array.fold(parts, fromArray([]), (stream, part) -> concat(stream, fromArray([part])))
+pieces = parts -> Array.fold(parts, Stream.fromArray([]), (stream, part) -> Stream.concat(stream, Stream.fromArray([part])))
 
 -- logged is a reader over items that tells say of its acquire and release under
 -- name. It takes say, not the log, because a binding whose type holds a Ref is not
 -- generalized (grammar.md, the value restriction), and its stream must stay open in
 -- R and E.
 logged : (string -> Effect<{}, never, unit>, string, Array<int>) -> Stream<r, e, int>
-logged = (say, name, items) -> fromReader(
+logged = (say, name, items) -> Stream.fromReader(
   do {
     say("acquire " ++ name),
     ok(Ref.new(false))
   },
-  sent -> if Ref.get(sent) then ok(End) else do {
+  sent -> if Ref.get(sent) then ok(Stream.End) else do {
     ok(Ref.set(sent, true)),
-    ok(Chunk { items: items })
+    ok(Stream.Chunk { items: items })
   },
   sent -> say("release " ++ name)
 )
 
 test "map and filter transform every chunk, and collect keeps the order" = do {
-  xs <- runCollect(filter(map(fromArray([1, 2, 3, 4, 5, 6]), x -> x * 10), x -> x > 20)),
+  xs <- Stream.collect(Stream.filter(Stream.map(Stream.fromArray([1, 2, 3, 4, 5, 6]), x -> x * 10), x -> x > 20)),
   expect(xs == [30, 40, 50, 60])
 }
 
 test "a pull runs once per step until it answers End" = do {
   cell <- ok(Ref.new(0)),
-  total <- runFold(fromPull(counter(cell, 100)), 0, (acc, x) -> acc + x),
+  total <- Stream.fold(Stream.fromPull(counter(cell, 100)), 0, (acc, x) -> acc + x),
   expect(total == 5050 and Ref.get(cell) == 100)
 }
 
 test "collect joins many chunks in order" = do {
   cell <- ok(Ref.new(0)),
-  xs <- runCollect(fromPull(counter(cell, 5))),
+  xs <- Stream.collect(Stream.fromPull(counter(cell, 5))),
   expect(xs == [1, 2, 3, 4, 5])
 }
 
-test "mapEffect and runForEach run their effects in element order" = do {
+test "mapEffect and forEach run their effects in element order" = do {
   log <- ok(Ref.new([])),
-  runForEach(mapEffect(fromArray(["a", "b"]), x -> do {
+  Stream.forEach(Stream.mapEffect(Stream.fromArray(["a", "b"]), x -> do {
     note(log, "map " ++ x),
     ok(x ++ x)
   }), x -> note(log, "each " ++ x)),
@@ -70,57 +71,57 @@ test "mapEffect and runForEach run their effects in element order" = do {
 
 test "take ends after n elements and never pulls again" = do {
   pulls <- ok(Ref.new(0)),
-  guarded <- ok(fromPull(do {
+  guarded <- ok(Stream.fromPull(do {
     n <- ok(Ref.get(pulls)),
     ok(Ref.set(pulls, n + 1)),
-    if n >= 3 then err(Boom { reason: "pulled past the take" }) else ok(Chunk { items: [n] })
+    if n >= 3 then err(Boom { reason: "pulled past the take" }) else ok(Stream.Chunk { items: [n] })
   })),
-  xs <- runCollect(take(guarded, 3)),
+  xs <- Stream.collect(Stream.take(guarded, 3)),
   expect(xs == [0, 1, 2] and Ref.get(pulls) == 3)
 }
 
 test "take cuts a chunk that holds more than it wants" = do {
-  xs <- runCollect(take(fromArray([1, 2, 3, 4]), 2)),
-  none <- runCollect(take(fromArray([1, 2]), 0)),
+  xs <- Stream.collect(Stream.take(Stream.fromArray([1, 2, 3, 4]), 2)),
+  none <- Stream.collect(Stream.take(Stream.fromArray([1, 2]), 0)),
   expect(xs == [1, 2] and none == [])
 }
 
 test "concat emits the first stream, then the second" = do {
-  xs <- runCollect(concat(fromArray([1, 2]), concat(fromArray([]), fromArray([3])))),
+  xs <- Stream.collect(Stream.concat(Stream.fromArray([1, 2]), Stream.concat(Stream.fromArray([]), Stream.fromArray([3])))),
   expect(xs == [1, 2, 3])
 }
 
 test "splitLines ends a line at LF, CRLF and a lone CR, across chunk edges" = do {
-  lines <- runCollect(splitLines(pieces(["one\r", "\ntwo\nthr", "ee\rfour\r\n", "\nlast"]))),
+  lines <- Stream.collect(Stream.splitLines(pieces(["one\r", "\ntwo\nthr", "ee\rfour\r\n", "\nlast"]))),
   expect(lines == ["one", "two", "three", "four", "", "last"])
 }
 
 test "splitLines keeps empty lines and adds none for a final newline" = do {
-  whole <- runCollect(splitLines(fromArray(["a\n\nb\n", "", "c\r"]))),
-  apart <- runCollect(splitLines(pieces(["a\n\nb\n", "", "c\r"]))),
+  whole <- Stream.collect(Stream.splitLines(Stream.fromArray(["a\n\nb\n", "", "c\r"]))),
+  apart <- Stream.collect(Stream.splitLines(pieces(["a\n\nb\n", "", "c\r"]))),
   expect(whole == ["a", "", "b", "c"] and apart == ["a", "", "b", "c"])
 }
 
 test "splitLines reads a CRLF split across chunks as one line end, and only one" = do {
-  split <- runCollect(splitLines(pieces(["x\r", "\n", "\ny"]))),
-  gap <- runCollect(splitLines(pieces(["p\r", "", "\nq"]))),
+  split <- Stream.collect(Stream.splitLines(pieces(["x\r", "\n", "\ny"]))),
+  gap <- Stream.collect(Stream.splitLines(pieces(["p\r", "", "\nq"]))),
   expect(split == ["x", "", "y"] and gap == ["p", "q"])
 }
 
 test "a stream's resource is released when the run succeeds" = do {
   log <- ok(Ref.new([])),
-  xs <- runCollect(map(logged(entry -> note(log, entry), "r", [1, 2]), x -> x + 1)),
+  xs <- Stream.collect(Stream.map(logged(entry -> note(log, entry), "r", [1, 2]), x -> x + 1)),
   expect(xs == [2, 3] and Ref.get(log) == ["acquire r", "release r"])
 }
 
 test "a stream's resource is released when a pull fails" = do {
   log <- ok(Ref.new([])),
-  failing <- ok(fromReader(
+  failing <- ok(Stream.fromReader(
     note(log, "acquire"),
     held -> err(Boom { reason: "read failed" }),
     held -> note(log, "release")
   )),
-  outcome <- match runCollect(failing) {
+  outcome <- match Stream.collect(failing) {
     Boom { reason: reason } -> ok([reason])
   },
   expect(outcome == ["read failed"] and Ref.get(log) == ["acquire", "release"])
@@ -129,7 +130,7 @@ test "a stream's resource is released when a pull fails" = do {
 test "a stream's resource is released when a stage downstream fails" = do {
   log <- ok(Ref.new([])),
   run <- ok(do {
-    runForEach(logged(entry -> note(log, entry), "r", [1, 2]), x ->
+    Stream.forEach(logged(entry -> note(log, entry), "r", [1, 2]), x ->
       if x == 2 then err(Boom { reason: "stage" }) else note(log, "saw 1")),
     ok("finished")
   }),
@@ -143,17 +144,17 @@ test "a stream's resource is released when the run is interrupted" = do {
   log <- ok(Ref.new([])),
   started <- makeDeferred(()),
   gate <- makeDeferred(()),
-  blocked <- ok(fromReader(
+  blocked <- ok(Stream.fromReader(
     note(log, "acquire"),
     held -> do {
       succeedDeferred(started, ()),
       awaitDeferred(gate),
-      ok(End)
+      ok(Stream.End)
     },
     held -> note(log, "release")
   )),
   scope <- currentScope(()),
-  fiber <- forkIn(runForEach(blocked, x -> ok(())), scope),
+  fiber <- forkIn(Stream.forEach(blocked, x -> ok(())), scope),
   awaitDeferred(started),
   interruptAll([fiber]),
   expect(Ref.get(log) == ["acquire", "release"])
@@ -161,12 +162,12 @@ test "a stream's resource is released when the run is interrupted" = do {
 
 test "concat releases the first stream's resource before the second acquires" = do {
   log <- ok(Ref.new([])),
-  xs <- runCollect(concat(logged(entry -> note(log, entry), "a", [1]), logged(entry -> note(log, entry), "b", [2]))),
+  xs <- Stream.collect(Stream.concat(logged(entry -> note(log, entry), "a", [1]), logged(entry -> note(log, entry), "b", [2]))),
   expect(xs == [1, 2] and Ref.get(log) == ["acquire a", "release a", "acquire b", "release b"])
 }
 
 test "take releases the resource of a stream it stops early" = do {
   log <- ok(Ref.new([])),
-  xs <- runCollect(concat(take(logged(entry -> note(log, entry), "a", [1, 2, 3]), 1), logged(entry -> note(log, entry), "b", [9]))),
+  xs <- Stream.collect(Stream.concat(Stream.take(logged(entry -> note(log, entry), "a", [1, 2, 3]), 1), logged(entry -> note(log, entry), "b", [9]))),
   expect(xs == [1, 9] and Ref.get(log) == ["acquire a", "release a", "acquire b", "release b"])
 }

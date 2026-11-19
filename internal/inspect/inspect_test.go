@@ -174,6 +174,42 @@ func TestModuleRowsAcrossImports(t *testing.T) {
 	}
 }
 
+// A namespaced name is one node whose span covers the qualifier, so a hover over it shows
+// the name as written with the member's type, the import binds it under its qualified
+// name, and the namespace node covers only the namespace (design.md#namespace-imports).
+func TestNamespacedNameIsOneHoverableNode(t *testing.T) {
+	app := "import \"lib.quill\" as Lib\ntwice = n -> Lib.double(Lib.double(n))\n"
+	r := Compile(Input{Runtime: "./rt.js", Files: []SourceFile{
+		{Name: "lib.quill", Source: "pub double : int -> int\ndouble = n -> n * 2\n"},
+		{Name: "app.quill", Source: app},
+	}})
+	if len(r.Diagnostics) != 0 {
+		t.Fatalf("diagnostics: %+v", r.Diagnostics)
+	}
+	namespaces := nodesWhere(r.Files[1].Parse, func(n *Node) bool { return n.Role == "namespace" })
+	if len(namespaces) != 1 || app[namespaces[0].Span.Start.Offset:namespaces[0].Span.End.Offset] != "Lib" {
+		t.Errorf("the import's namespace nodes are %+v, want one that covers Lib", namespaces)
+	}
+	names := nodesWhere(r.Files[1].Checked, func(n *Node) bool { return n.Kind == "name" && n.Text == "Lib.double" })
+	if len(names) != 2 {
+		t.Fatalf("found %d Lib.double nodes, want 2", len(names))
+	}
+	for _, n := range names {
+		if written := app[n.Span.Start.Offset:n.Span.End.Offset]; written != "Lib.double" || n.Type != "int -> int" {
+			t.Errorf("node covers %q with type %q, want \"Lib.double\" with int -> int", written, n.Type)
+		}
+	}
+	var imported []string
+	for _, b := range r.Files[1].Bindings {
+		if b.Imported {
+			imported = append(imported, b.Name)
+		}
+	}
+	if !slices.Equal(imported, []string{"Lib.double"}) {
+		t.Errorf("imported bindings = %v, want [Lib.double]", imported)
+	}
+}
+
 // A binding's span is its declaration's span, the same one its node in the checked tree has.
 func TestBindingSpanIsTheDeclarationSpan(t *testing.T) {
 	r := Compile(Input{Runtime: "./rt.js", Files: []SourceFile{
@@ -226,17 +262,7 @@ func TestCleanFileCarriesASourceMapAndTheRowsOfItsEffectNodes(t *testing.T) {
 
 	// The match's scrutinee still carries ParseError and NoSuchFile; the match
 	// itself, after the handled tag, carries the residual.
-	var matches []*Node
-	var walk func(*Node)
-	walk = func(n *Node) {
-		if n.Kind == "match" && n.Effect != nil {
-			matches = append(matches, n)
-		}
-		for _, c := range n.Children {
-			walk(c)
-		}
-	}
-	walk(f.Checked)
+	matches := nodesWhere(f.Checked, func(n *Node) bool { return n.Kind == "match" && n.Effect != nil })
 	if len(matches) == 0 {
 		t.Fatal("no checked match node carries an effect")
 	}
@@ -254,4 +280,20 @@ func TestDirtyFileHasNoSourceMap(t *testing.T) {
 	if r.Files[0].SourceMap != "" {
 		t.Error("a file with diagnostics has a source map")
 	}
+}
+
+// nodesWhere lists the nodes of tree that satisfy keep, in preorder.
+func nodesWhere(tree *Node, keep func(*Node) bool) []*Node {
+	var found []*Node
+	var walk func(*Node)
+	walk = func(n *Node) {
+		if keep(n) {
+			found = append(found, n)
+		}
+		for _, child := range n.Children {
+			walk(child)
+		}
+	}
+	walk(tree)
+	return found
 }

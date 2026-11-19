@@ -582,8 +582,9 @@ type Checker struct {
 	signatures          map[string]types.Type
 	signaturePredicates map[string][]types.Predicate
 	publicSigs          map[string]bool
-	ambiguousImports    map[string][]string // names two brace-less imports bring at different identities; unbound here
-	importedMarked      map[string]bool     // imported bindings whose interface carries the stacksafe mark
+	ambiguousImports    map[string][]string           // names two brace-less imports bring at different identities; unbound here
+	namespaces          map[string]*syntax.ImportDecl // the import that binds each namespace (design.md#namespace-imports)
+	importedMarked      map[string]bool               // imported bindings whose interface carries the stacksafe mark
 	aliases             map[string]aliasInfo
 	predicateAliases    map[string]predicateAliasInfo
 	valueExpanding      map[FactKey]bool // predicates whose body is being checked as a value
@@ -732,7 +733,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUn
 	c := &Checker{
 		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), env: map[string]types.Type{}, monomorphic: map[string]bool{}, open: map[string]bool{}, constructors: map[string]constructor{},
 		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, identities: map[string]DeclarationID{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
-		publicSigs: map[string]bool{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, valueExpanding: map[FactKey]bool{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
+		publicSigs: map[string]bool{}, namespaces: map[string]*syntax.ImportDecl{}, aliases: map[string]aliasInfo{}, predicateAliases: map[string]predicateAliasInfo{}, valueExpanding: map[FactKey]bool{}, facts: map[string]factInfo{}, allFacts: map[FactKey]factInfo{}, refinements: map[string]refinementInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{}, schemes: map[string]types.Qualified{},
 		foreignMembers: map[string]ForeignBinding{}, bounds: map[decider.Key]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
@@ -3068,10 +3069,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		for _, member := range u.Members {
 			if app, ok := member.(types.Apply); ok {
 				c.validateType(app, u.Span)
-				if seen[app.Con.Name] {
+				label := syntax.DeclaredName(app.Con.Name)
+				if seen[label] {
 					c.report(u.Span, app.Con.Name, "S12: duplicate union label", nil, nil)
 				}
-				seen[app.Con.Name] = true
+				seen[label] = true
 			}
 		}
 	}
@@ -3165,7 +3167,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				valid = false
 			}
 			for _, prior := range names[:i] {
-				if prior == name {
+				if syntax.DeclaredName(prior) == syntax.DeclaredName(name) {
 					valid = false
 				}
 			}
@@ -4666,7 +4668,8 @@ func (c *Checker) makeUnion(names []string, cases []types.Type, tail types.Type)
 	}
 	for i := len(names) - 1; i >= 0; i-- {
 		name := names[i]
-		row = types.Case(name, types.Apply{Con: c.namedConstructor(name)}, row)
+		// A row label is the declared name (design.md#namespace-imports).
+		row = types.Case(syntax.DeclaredName(name), types.Apply{Con: c.namedConstructor(name)}, row)
 	}
 	return row
 }
@@ -4999,11 +5002,12 @@ func (c *Checker) inferNamedUpdate(n *syntax.RecordExpr, base Expr, local map[st
 	return &Let{ExprInfo: build.ExprInfo, Bindings: bindings, Body: build}, true
 }
 
-// constructorName is the name a constructor value is written with.
+// constructorName is a constructor's declared name, which is its tag at run time,
+// whichever name the file binds it under.
 func (c *Checker) constructorName(con constructor) string {
 	for name, candidate := range c.constructors {
 		if candidate.parent == con.parent && candidate.ordinal == con.ordinal {
-			return name
+			return syntax.DeclaredName(name)
 		}
 	}
 	return ""
@@ -5190,7 +5194,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 				}
 				typ, _ := c.instantiateConstructor(con)
-				return &Name{ExprInfo: info(typ), Text: n.Text, Declaration: c.identities[n.Text], Representation: con.repr}
+				return &Name{ExprInfo: info(typ), Text: syntax.DeclaredName(n.Text), Declaration: c.identities[n.Text], Representation: con.repr}
 			}
 		}
 		if b, ok := local[n.Text]; ok {
@@ -5471,7 +5475,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		con, ok := c.constructors[name.Text]
 		if !ok {
-			c.report(n.Span, name.Text, "unknown constructor", nil, nil)
+			c.report(n.Span, name.Text, c.unboundMessage(name.Text, "unknown constructor", nil), nil, nil)
 			return &Construct{ExprInfo: info(c.freshType())}
 		}
 		if c.refuseOpaque(n.Span, con) {
@@ -5516,7 +5520,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				ordered = append(ordered, RecordField{Label: label, Value: value})
 			}
 		}
-		return &Construct{ExprInfo: info(result), Constructor: name.Text, Fields: ordered, Representation: con.repr}
+		return &Construct{ExprInfo: info(result), Constructor: syntax.DeclaredName(name.Text), Fields: ordered, Representation: con.repr}
 	case *syntax.RecordExpr:
 		inferFields := func() ([]RecordField, []types.Entry) {
 			fields := make([]RecordField, 0, len(n.Fields))
@@ -6509,7 +6513,15 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 		c.knownFacts = priorKnown
 	}
 	for i := range arms {
-		arms[i].ElementRepresentation = c.elementRepresentations(&arms[i].Pattern)
+		written := arms[i].Pattern
+		representations := c.elementRepresentations(&written)
+		arms[i].Pattern = written
+		// The checked arm names each constructor as declared, so its tag is the same
+		// however the file qualified it (design.md#namespace-imports).
+		if declared, qualified := syntax.DeclaredPattern(written); qualified {
+			arms[i].Pattern = declared
+		}
+		arms[i].ElementRepresentation = RemapRepresentations(&written, &arms[i].Pattern, representations)
 	}
 	if !isEffect {
 		c.closeMatchedUnion(a, n.Arms)

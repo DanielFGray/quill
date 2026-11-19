@@ -207,11 +207,22 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 		}
 		c := newConfiguredChecker(path, settings.config, settings.core, settings.coreUnions)
 		for _, declaration := range file.Declarations {
-			if imported, ok := declaration.(*syntax.ImportDecl); ok && imported.Braced {
-				if dependency := resolvers[modulepath.Resolve(path, imported.Path)]; dependency != nil {
-					for _, name := range imported.Names {
-						importIdentity(c, dependency, name.Text)
-					}
+			imported, ok := declaration.(*syntax.ImportDecl)
+			if !ok || imported.Wildcard() {
+				continue
+			}
+			target := modulepath.Resolve(path, imported.Path)
+			dependency := resolvers[target]
+			if dependency == nil {
+				continue
+			}
+			if imported.Braced {
+				for _, name := range imported.Names {
+					importIdentity(c, dependency, name.Text, name.Text)
+				}
+			} else if targetFile := files[target]; targetFile != nil {
+				for name := range publicNames(targetFile) {
+					importIdentity(c, dependency, name, imported.Qualified(name))
 				}
 			}
 		}
@@ -235,10 +246,10 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 			return ids
 		})
 		for _, declaration := range file.Declarations {
-			if imported, ok := declaration.(*syntax.ImportDecl); ok && !imported.Braced {
+			if imported, ok := declaration.(*syntax.ImportDecl); ok && imported.Wildcard() {
 				if dependency := resolvers[modulepath.Resolve(path, imported.Path)]; dependency != nil {
 					for _, name := range brings[imported] {
-						importIdentity(c, dependency, name.Text)
+						importIdentity(c, dependency, name.Text, name.Text)
 					}
 				}
 			}
@@ -291,24 +302,25 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 	return implementations, protocols, diagnostics
 }
 
-// importIdentity binds a name a braced or brace-less import brings into c, with
-// the declaration identity and the alias and refinement metadata it has in
-// dependency. Implementation heads read these before the module is checked.
-func importIdentity(c, dependency *Checker, name string) {
+// importIdentity binds a name an import brings into c as local, which is the name
+// itself or its qualified name under a namespace, with the declaration identity and
+// the alias and refinement metadata it has in dependency. Implementation heads read
+// these before the module is checked.
+func importIdentity(c, dependency *Checker, name, local string) {
 	id, found := dependency.identities[name]
 	if !found {
 		return
 	}
-	c.identities[name] = id
+	c.identities[local] = id
 	if params, found := dependency.typeParams[id]; found {
 		c.typeParams[id] = params
 	}
 	if alias, found := dependency.aliases[name]; found {
 		alias.target = dependency.expandAliases(alias.target)
-		c.aliases[name] = alias
+		c.aliases[local] = alias
 	}
 	if refinement, found := dependency.refinements[name]; found {
 		refinement.base = dependency.expandAliases(refinement.base)
-		c.refinements[name] = refinement
+		c.refinements[local] = refinement
 	}
 }

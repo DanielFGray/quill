@@ -16,7 +16,7 @@ the design record, `doc/design.md`.
 
 A quoted word followed by `~` is a contextual word: the grammar reads it as a
 keyword where it stands, and it is also a LowerName everywhere a LowerName is
-allowed. `"test"~`, `"rejects"~` and `"derive"~` are the only ones. The mark is for the test
+allowed. Each such word carries the mark where the grammar uses it. The mark is for the test
 harness, which must not treat a valid name as an invalid input.
 
 Production numbers are stable labels, not reading order. The lexical block is
@@ -31,12 +31,15 @@ explained before the declarations that mention them, and expressions last.
 Names split on their first letter, so a parser can tell a constructor from a
 value without a symbol table. In expressions, a name that starts with a capital
 is a type or a constructor; anything else is a value, a label, or a variable.
-P19h also allows a capitalized foreign value member to declare a namespace.
-A wrong-class name is a lexical error, not a scope error.
+P19h also allows a capitalized foreign value member to declare a namespace, and
+P19p binds a capital name as the namespace of an imported module. A namespace is
+not a value: its qualified members (P2a) are. A wrong-class name is a lexical
+error, not a scope error.
 
 ```
 P1   Comment        ::= "--" { any char up to but not including newline }
 P2   UpperName      ::= UpperLetter { Letter | Digit }
+P2a  QualifiedName  ::= UpperName "." UpperName
 P3   LowerName      ::= LowerLetter { Letter | Digit }
 P4   IntLit         ::= Digit { Digit }
 P5   FloatLit       ::= Digit { Digit } "." Digit { Digit }
@@ -117,7 +120,7 @@ P25  BracedType  ::= "{" [ Entry { "," Entry } [ "," ] ]
 P25a Entry       ::= LabelType | FieldName
 P26  UnionType   ::= "(" Type { "|" Type } ")"
 P27  VarName     ::= LowerName
-P28  TypeName    ::= UpperName | ReservedType
+P28  TypeName    ::= QualifiedName | UpperName | ReservedType
 P29  ReservedType ::= "Effect" | "never" | "int" | "string" | "bool" | "float"
                     | "unit" | "bytes" | "Ref" | "Map"
 ```
@@ -307,7 +310,7 @@ P14l Fundep        ::= VarName { "," VarName } "->" VarName { "," VarName }
 P14c ImplementDecl ::= "implement" [ ProtocolConstraint { "," ProtocolConstraint } "=>" ]
                     ProtocolConstraint "{" [ ( ImplementFact | ImplementMethod )
                     { "," ( ImplementFact | ImplementMethod ) } [ "," ] ] "}"
-P14d ProtocolConstraint ::= UpperName "<" [ Type { "," Type } [ "," ] ] ">"
+P14d ProtocolConstraint ::= ( UpperName | QualifiedName ) "<" [ Type { "," Type } [ "," ] ] ">"
 P14e ConstraintPrefix ::= ProtocolConstraint "=>"
                         | "(" ProtocolConstraint { "," ProtocolConstraint } ")" "=>"
 P14f ImplementMethod ::= LowerName "=" Expr
@@ -340,8 +343,9 @@ P19k FieldName     ::= LowerName | "service" | "default" | "type" | "alias"
                     | "implement" | "requires" | "do" | "provide" | "match"
                     | "where" | "and" | "or" | "not" | "true" | "false"
                     | "never" | "int" | "string" | "bool" | "float" | "unit" | "bytes"
-P19b ImportDecl    ::= "import" StringLit
-                    [ "{" [ ImportName { "," ImportName } [ "," ] ] "}" ]
+P19b ImportDecl    ::= "import" StringLit [ Namespace | ImportNames ]
+P19o ImportNames   ::= "{" [ ImportName { "," ImportName } [ "," ] ] "}"
+P19p Namespace     ::= "as"~ UpperName
 P19c ImportName    ::= LowerName | UpperName
 P19d ForeignDecl   ::= [ "pub" ] "import" "foreign" ForeignHost ForeignTarget
                     "{" [ ForeignMember { "," ForeignMember } [ "," ] ] "}"
@@ -390,15 +394,29 @@ static rules). There is no separate module-name declaration.
 
 ```
 import "lib.quill" { load, Point }
+import "quill/time" as Time
 ```
 
-P19b is the only import form. The string is the module path. With a brace list,
-the listed names are brought into scope. Without one, the import brings every
-public name of the module (S15). A name the importing file declares itself, or
-that a braced import lists, takes precedence over a name an import without braces
-brings. Two imports without braces that bring one name leave it unbound, and a
-use of that name is an error (S15). Qualification-by-alias is not in this
-grammar: every imported name is bound bare in the importer.
+P19b is the import form, and the string is the module path. With a brace list
+(P19o), the listed names are brought into scope. With `as` and a capital name
+(P19p), every public name of the module is bound under that namespace: `Time.inZone`,
+`Time.Zone`, `Time.IsoDate.check` (design.md#namespace-imports). `as` names a
+namespace only on the path's line, so a declaration named `as` on the next line is
+unaffected. Without either, the import brings every public name of the module bare
+(S15). A name the importing file declares itself, or that a braced import lists,
+takes precedence over a name an import without braces brings. Two imports without
+braces that bring one name leave it unbound, and a use of that name is an error
+(S15). One module may be imported both braced and under a namespace, and a
+namespace may share its name with a type the file uses bare, as
+`import "quill/stream" as Stream` beside `{ Stream }` does (S7).
+
+A qualified name `Ns.Upper` (P2a) is a type, a constructor, a pattern name or the
+protocol of a constraint (P14d).
+`Ns.lower` parses as a name followed by field access (P44, P43); when the file
+imports a namespace `Ns`, the parser reads it as one qualified name instead. A core
+member such as `String.length` stays field access on a core value
+(design.md#core-namespaces). A service label is never
+qualified: a namespace import binds a module's service under its label (S9).
 
 `pub` marks the public surface of a module. Only a `pub` declaration may appear
 in another file's import list (S15). A declaration without `pub` is private to
@@ -805,7 +823,7 @@ P41  Args          ::= "(" [ Arg { "," Arg } [ "," ] ] ")"
 P41a Arg           ::= Expr | "_"
 P42  BracedPayload ::= "{" [ PayloadField { "," PayloadField } [ "," ] ] "}"
 P43  FieldAccess   ::= "." FieldName
-P44  Atom          ::= LowerName | UpperName | IntLit | FloatLit | StringLit | BoolLit
+P44  Atom          ::= QualifiedName | LowerName | UpperName | IntLit | FloatLit | StringLit | BoolLit
                       | UnitLit | Paren | Tuple | Record | Block | Array
 P45  Paren         ::= "(" Expr ")"
 P45a Tuple         ::= "(" Expr "," Expr [ "," Expr ] ")"
@@ -819,7 +837,7 @@ P46  Pattern       ::= OrPattern
 P47  OrPattern     ::= PatternAtom { "|" PatternAtom }
 P48  PatternAtom   ::= CtorPattern | LiteralPattern | TypedPattern | "_" | LowerName | ArrayPattern | TuplePattern
 P49  CtorPattern   ::= PatternName [ BracedPattern ]
-P50  PatternName   ::= UpperName | "true" | "false"
+P50  PatternName   ::= QualifiedName | UpperName | "true" | "false"
 P53  ArrayPattern  ::= "[" [ ElementPattern { "," ElementPattern } [ "," ] ] "]"
 P54  ElementPattern ::= Pattern | RestPattern
 P55  RestPattern   ::= "..." ( LowerName | "_" )
@@ -1459,6 +1477,12 @@ S6   A field pattern may contain another pattern and may match any subset of a
 S7   Types, constructors, values, and service names share one flat namespace per
      file. A type and a constructor of its own may share a name; no other pair
      may. A duplicate name is an error; local values shadow top-level names.
+     A namespace (P19p) may share a name with a type, an alias, a constructor
+     or an error, which have no members. One named like a protocol or a value
+     of record type, which have members (`Sized.size`,
+     `String.length`, `Option.map`, `Port.check`), is an error, and so is one
+     namespace for two modules. Its
+     qualified names (P2a) are keys of their own and shadow nothing.
 S8   Field access applies to a record value and to a single-constructor ADT
      value. Not to a multi-constructor ADT.
 S9   A service declaration's type is a closed record of function methods. Its
@@ -1497,7 +1521,10 @@ S15  Every name in a braced ImportDecl refers to a `pub` declaration of the targ
      module. A name that is missing or not `pub` is rejected. An ImportDecl
      without braces brings only the target's `pub` names. A name that two such
      imports bring at different identities is unbound, and a use of it is
-     rejected.
+     rejected. A qualified name `Ns.name` refers to a `pub` declaration of the
+     module imported as `Ns`; a member that is missing or not `pub` is rejected,
+     and the report quotes the import's path. A namespace alone, as a value or a
+     type, is rejected (S11).
 S16  An import path is a StringLit resolved relative to the directory of the
      importing file's path. The module's identity is that resolved path. There
      is no declared module name distinct from the path.
@@ -1586,14 +1613,15 @@ language can satisfy it by erasing `E`.
 
 | token | uses | how they are kept apart |
 |---|---|---|
-| `,` | separates elements of every braced list: P18, P25, P33, P35, P41, P56, P19b | one separator everywhere, trailing comma allowed everywhere |
+| `,` | separates elements of every braced list: P18, P25, P33, P35, P41, P56, P19o | one separator everywhere, trailing comma allowed everywhere |
 | `;` | separates steps and result in P35a | only a semicolon at the current brace level selects a block; nested groups retain their own delimiters |
 | `|` | constructor separator (P14), row tail (P25), union separator (P26, P24a) | P14 sits at declaration level, P25 inside braces, P26 inside parens, P24a only as a type argument, where `,` and `>` delimit it. A `|` beside a `->` in one argument is an error that asks for parentheses |
 | `->` | type arrow (P22), lambda (P31), match arm (P34) | by position: inside a type, after a parameter, after a pattern |
 | `:` | labelled type (P21), annotation (P13, P17, P17b, P17c), field pattern (P57) | P21 is the only one inside a type, and a record entry *is* a P21 |
 | `-` | binary (P37), unary (P38) | by position: at the start of an operand it prefixes |
 | `()` | unit literal (P7), empty argument list (P41) | `f()` is one call of one `unit` argument; the bare `()` is a unit value |
-| `{` | BracedFields (P18), BracedType (P25), match/do bodies, semicolon Block (P35a), BracedPayload (P42), BracedPattern (P56), import names (P19b), foreign members (P19d) | a semicolon at the current brace level selects Block; otherwise the expression braces form a record. Other braces are selected by the token that opened their declaration or expression |
+| `{` | BracedFields (P18), BracedType (P25), match/do bodies, semicolon Block (P35a), BracedPayload (P42), BracedPattern (P56), import names (P19o), foreign members (P19d) | a semicolon at the current brace level selects Block; otherwise the expression braces form a record. Other braces are selected by the token that opened their declaration or expression |
+| `.` | FieldAccess (P43), QualifiedName (P2a), FloatLit (P5) | an UpperName after the dot makes a qualified name; a LowerName after it is field access, which the parser reads as a qualified name when the name before the dot is a namespace the file imports (P19p) |
 | `=>` | ConstraintPrefix (P14e) | it is distinct from `->`; parenthesised constraints are recognized only when `)` is followed by `=>`. A one-member parenthesised type without that token remains grouping (design.md#grammar-rules-found-by-derivation/design.md#grammar-rules-found-by-derivation). The prefix belongs to an Annotation or ProtocolMethod signature, not to `Type` itself. |
 | `>` | comparison (P37c), type-argument closer (P24) | a comparison is followed by an operand; a closer is followed by a token that continues or ends the type, or by the next declaration's head. Section 2 states the rule for an inline refinement in a type argument. |
 
@@ -1630,8 +1658,9 @@ one; a parser must not expect one.
 - **No module-name declaration distinct from the path.** A module's identity is
   its resolved path (S16). Import syntax names that path; there is no `module Foo`
   form.
-- **No import alias / qualified import.** P19b binds imported names bare. An
-  alias form would be a separate amendment.
+- **No alias for one imported name.** P19o binds each listed name as the module
+  declares it, and P19p qualifies the whole module (section 23). An alias for one
+  name, as in `{ inZone as zoned }`, would be a separate amendment.
 - **No moving a typed error to the defect channel.** Effect v4 has it, as
   `Effect<R, E, A> => Effect<R, never, A>` (Effect.ts:3688). It would satisfy S4
   rather than defeat it, because the result still has an empty error row, so it is
@@ -1869,11 +1898,11 @@ Witness: `import "lib.quill" { load }`
 
 1. P11 File → Decl
 2. P12 Decl → ImportDecl
-3. P19b → `import` StringLit `{` ImportName `}`
+3. P19b → `import` StringLit ImportNames; P19o → `{` ImportName `}`
 4. P6 StringLit derives `"lib.quill"`
 5. P19c ImportName → LowerName → P3 `load`
 
-Termination: P19b does not recurse into Decl or Expr; the brace list is a flat
+Termination: P19b and P19o do not recurse into Decl or Expr; the brace list is a flat
 sequence of ImportName. Nesting depth is constant.
 
 ### Reachability of an UpperName import
@@ -2170,3 +2199,52 @@ pun fixture checks the LowerName restriction. P19k has a production-table case;
 the grammar reader and rejected-mutant checks use the amended grammar. Existing
 LowerName fields keep every previous derivation because P19k includes LowerName.
 The amendment adds no declaration or standalone expression alternative.
+
+## 23. Derivation record: namespace imports
+
+Checked against the grammar as it stood: P19b took a brace list or nothing, and
+section 13 said an alias form was out (design.md#namespace-imports).
+
+### Pre-amendment: the witnesses do not derive
+
+Witness 1: `import "quill/time" as Time`
+
+1. P12 Decl → ImportDecl; P19b takes `import` and StringLit, then its optional
+   brace list. The next token is LowerName `as`, not `{`, so P19b ends.
+2. A new Decl starts at `as`. P17 ValueDecl takes LowerName `as`, then expects `:`
+   or `=` and finds UpperName `Time`. The witness does not derive.
+
+Witness 2: `x : Time.Zone`
+
+1. P17a takes `x :` and reads a Type. P28 TypeName takes UpperName `Time`.
+2. No type production continues with `.`. The witness does not derive.
+
+### Post-amendment derivations
+
+Witness 1: P12 → ImportDecl; P19b → `import` StringLit Namespace; P19p → `"as"~`
+UpperName. `as` is a contextual word, so a value named `as` still derives through
+P17; the parser reads `as` as P19p only on the path's line.
+
+Witness 2: P28 TypeName → QualifiedName; P2a → UpperName `.` UpperName. The same
+alternative serves P44 Atom (`Time.utc` reads as P44 UpperName then P43 FieldAccess,
+and the parser forms the qualified name when `Time` is an imported namespace) and
+P50 PatternName (`Stream.Chunk { items }`) and P14d ProtocolConstraint
+(`implement Geo.Sized<Box>`).
+
+Termination: P2a and P19p are fixed sequences of tokens and recurse into nothing.
+
+### Ambiguity
+
+Before the amendment `Upper "." Upper` derived nowhere, because P43 FieldAccess
+takes a FieldName after the dot. So P2a adds sentences and changes the derivation
+of none. `Upper "." lower` keeps its one derivation in the grammar, P44 then P43.
+The parser picks the reading: before the main pass it reads the namespaces of the
+file's imports from its tokens, and it forms a qualified name where the name before
+the dot is one of them. S7 keeps that choice unambiguous: a namespace cannot have the
+name of anything with members.
+
+### What this does not break
+
+A file with no `as` import has the derivations it had: P19o is the old brace list
+under a name, and P2a matches no sentence that derived before. The corpus checks the
+same, measured by `go run ./cmd/quill-gaps`, whose ledger is unchanged.

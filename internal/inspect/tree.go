@@ -49,6 +49,9 @@ func declNode(d syntax.Decl) *Node {
 		return &Node{Kind: "service", Span: spanOf(d.Span), Public: d.Public, Text: d.Name, Type: types.Print(d.Type)}
 	case *syntax.ImportDecl:
 		n := &Node{Kind: "import", Span: spanOf(d.Span), Text: d.Path}
+		if d.Namespace != "" {
+			n.Children = append(n.Children, &Node{Kind: "name", Role: "namespace", Span: spanOf(d.NamespaceSpan), Text: d.Namespace})
+		}
 		for _, name := range d.Names {
 			n.Children = append(n.Children, &Node{Kind: "name", Role: "imported", Span: spanOf(name.Span), Text: name.Text})
 		}

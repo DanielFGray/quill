@@ -1,0 +1,47 @@
+-- quill-regress
+-- id: namespace-import-accepted
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: import "path" as Ns binds each public name of the module under Ns. (design.md#namespace-imports): a value, a function, a type, nullary and payload constructors in expressions and patterns, a refined type and its namespace, a function inside a refinement's predicate, an error in a written error row and in a match on failures, and a protocol in a constraint, an implement head and a method call. A braced import of the same module coexists, a local named like a member is a separate binding, and the service label stays bare, its default layer coming along.
+import "namespace-import-lib.quill" as Geo
+import "namespace-import-lib.quill" { Dot }
+
+one = Geo.one + 1
+
+weigh : Geo.Shape -> int
+weigh = s -> match s {
+  Geo.Dot -> 0,
+  Geo.Circle { r } -> r + Geo.area(s)
+}
+
+type Tiny = int where n -> Geo.isSmall(n) and n >= 0
+
+grow : Geo.Small -> int
+grow = n -> n + 1
+
+checked = Geo.Small.check(3)
+
+main = do {
+  m <- meter.read(()),
+  ok(weigh(Geo.Circle { r: one }) + weigh(Dot) + m)
+}
+
+limit : int -> Effect<{}, Geo.TooBig, int>
+limit = n -> if n > 9 then err(Geo.TooBig { size: n }) else ok(n)
+
+clamped : Effect<{}, never, int>
+clamped = match limit(12) {
+  Geo.TooBig { size } -> ok(size - 3)
+}
+
+type Box = Box { n: int }
+
+implement Geo.Sized<Box> {
+  size = b -> b.n
+}
+
+measured : Geo.Sized<a> => a -> int
+measured = x -> Geo.size(x) + Geo.Sized.size(x)
+
+boxed = measured(Box { n: 4 })

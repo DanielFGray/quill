@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: namespace-import-lower-alias-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: name the namespace with a capital name
+-- feature: modules
+-- role: must-reject
+-- note: A namespace is a capital name, like the types and constructors it qualifies, so as geo is a parse error at the alias (design.md#namespace-imports).
+import "namespace-import-lib.quill" as geo
+main = ok(1)

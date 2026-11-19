@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: namespace-import-two-modules-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: namespace Geo already names
+-- feature: modules
+-- role: must-reject
+-- note: One namespace names one module. Two imports of different modules under one namespace are refused at the second (design.md#namespace-imports).
+import "namespace-import-lib.quill" as Geo
+import "namespace-import-other-lib.quill" as Geo
+main = ok(1)

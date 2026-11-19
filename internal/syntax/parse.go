@@ -29,7 +29,7 @@ func parse(name, source string, reserved map[string][]types.Param) (*File, []Dia
 		}
 	}
 	p := parser{name: name, source: source, tokens: tokens, diagnostics: diagnostics,
-		stops: map[int]bool{}, constructors: constructors}
+		stops: map[int]bool{}, constructors: constructors, namespaces: importedNamespaces(tokens)}
 	file := &File{Name: name, Source: source}
 	// anchor is the first token of the declaration that recovery belongs to. An
 	// attempt that does not start a line at or left of the anchor's column continues
@@ -81,7 +81,10 @@ type parser struct {
 	annotations             []annotation
 	splits                  []split
 	constructors            map[string][]types.Param
-	diagnostics             []Diagnostic
+	// namespaces are the names this file's P19b imports bind with `as`. A namespace
+	// followed by `.` and a lower-case name is a qualified value, not a field access.
+	namespaces  map[string]bool
+	diagnostics []Diagnostic
 }
 
 type annotation struct {
@@ -261,32 +264,72 @@ func (p *parser) readImportDecl() (Decl, *Diagnostic) {
 	if err != nil {
 		return nil, err
 	}
-	path := escapes.Replace(pathTok.Text[1 : len(pathTok.Text)-1])
-	if p.token().Kind != LBrace {
-		return &ImportDecl{Span: p.span(start), Path: path}, nil
+	decl := &ImportDecl{Path: escapes.Replace(pathTok.Text[1 : len(pathTok.Text)-1])}
+	// `as` on the path's line names a namespace; on a later line it is the name of
+	// the next declaration, so an import without braces stays one line.
+	if as := p.token(); as.Kind == LowerName && as.Text == aliasKeyword && as.Span.Start.Line == pathTok.Span.Start.Line {
+		namespace, err := p.readNamespace()
+		if err != nil {
+			return nil, err
+		}
+		decl.Namespace, decl.NamespaceSpan = namespace.Text, namespace.Span
+	} else if p.token().Kind == LBrace {
+		if decl.Names, err = p.readImportNames(); err != nil {
+			return nil, err
+		}
+		decl.Braced = true
 	}
+	decl.Span = p.span(start)
+	return decl, nil
+}
+
+// readNamespace reads P19p Namespace, `as` and a capital name.
+func (p *parser) readNamespace() (Token, *Diagnostic) {
 	p.pos++
-	var names []ImportedName
-	if p.token().Kind != RBrace {
-		for {
-			name, err := p.readImportName()
-			if err != nil {
-				return nil, err
-			}
-			names = append(names, name)
-			if p.match(Comma) {
-				if p.token().Kind == RBrace {
-					break
-				}
-				continue
-			}
-			break
+	if p.token().Kind != UpperName {
+		return Token{}, p.fail("P19b ImportDecl", "name the namespace with a capital name, as import \"path\" as Name")
+	}
+	return p.take(), nil
+}
+
+// readImportNames reads P19o ImportNames, a brace list.
+func (p *parser) readImportNames() ([]ImportedName, *Diagnostic) {
+	p.pos++
+	return readItems(p, RBrace, "P19b ImportDecl", p.readImportName)
+}
+
+// importedNamespaces reads the namespaces of a file's P19b imports from its tokens,
+// before the main pass, so a use that comes before its import reads the same.
+func importedNamespaces(tokens []Token) map[string]bool {
+	namespaces := map[string]bool{}
+	for i := 0; i+3 < len(tokens); i++ {
+		as := tokens[i+2]
+		if tokens[i].Kind == Import && tokens[i+1].Kind == StringLit && as.Kind == LowerName && as.Text == aliasKeyword &&
+			as.Span.Start.Line == tokens[i+1].Span.Start.Line && tokens[i+3].Kind == UpperName {
+			namespaces[tokens[i+3].Text] = true
 		}
 	}
-	if _, err = p.expect(RBrace, "P19b ImportDecl"); err != nil {
-		return nil, err
+	return namespaces
+}
+
+// qualify reads the member after a namespace, P2a QualifiedName: `Time.Zone` or
+// `Time.inZone`. head is the UpperName already taken. An upper-case member always
+// qualifies, because no other form puts an UpperName after a dot. A lower-case
+// member qualifies only when values is set and head is a namespace this file
+// imports; otherwise the dot is the field access of P43, as in `String.length`,
+// which the caller reads. The result is one token whose text keeps the dot, so a
+// table keyed by name holds the qualified name as one key, which no bare name can
+// equal.
+func (p *parser) qualify(head Token, values bool) Token {
+	if head.Kind != UpperName || p.token().Kind != Dot {
+		return head
 	}
-	return &ImportDecl{Span: p.span(start), Path: path, Braced: true, Names: names}, nil
+	member := p.peek(1)
+	if member.Kind != UpperName && !(values && member.Kind == LowerName && p.namespaces[head.Text]) {
+		return head
+	}
+	p.pos += 2
+	return Token{Kind: member.Kind, Text: head.Text + "." + member.Text, Span: Span{Start: head.Span.Start, End: member.Span.End}}
 }
 
 func (p *parser) readImportName() (ImportedName, *Diagnostic) {
@@ -884,6 +927,7 @@ func (p *parser) readProtocolConstraint() (ProtocolConstraint, *Diagnostic) {
 	if err != nil {
 		return ProtocolConstraint{}, err
 	}
+	name = p.qualify(name, false)
 	if _, err = p.expect(Less, "P14d ProtocolConstraint"); err != nil {
 		return ProtocolConstraint{}, err
 	}
@@ -917,7 +961,7 @@ func (p *parser) readConstrainedType() ([]ProtocolConstraint, types.Type, *Diagn
 			return constraints, typ, err
 		}
 		p.restore(mark)
-	} else if p.token().Kind == UpperName && p.peek(1).Kind == Less {
+	} else if p.token().Kind == UpperName && (p.peek(1).Kind == Less || p.peek(1).Kind == Dot && p.peek(2).Kind == UpperName && p.peek(3).Kind == Less) {
 		constraint, err := p.readProtocolConstraint()
 		if err == nil && p.match(FatArrow) {
 			typ, err := p.readType(false)
@@ -1758,7 +1802,7 @@ func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
 		return v, nil
 	case UpperName, Effect, Never, Int, String, Bool, Float, Unit, Bytes:
 		p.pos++
-		return p.readNamedType(token)
+		return p.readNamedType(p.qualify(token, false))
 	}
 	return nil, p.fail("P23 SimpleType", "use a named type, variable, record row or union")
 }
@@ -2561,6 +2605,7 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 	switch token.Kind {
 	case LowerName, UpperName:
 		p.pos++
+		token = p.qualify(token, true)
 		return &Name{ExprInfo: p.info(token.Span.Start, token.Span.End), Text: token.Text, Kind: token.Kind}, nil
 	case IntLit, FloatLit, StringLit, True, False:
 		p.pos++
@@ -2993,6 +3038,7 @@ func (p *parser) readPatternAtom() (Pattern, *Diagnostic) {
 		return p.readLiteralPattern()
 	case UpperName, True, False:
 		p.pos++
+		token = p.qualify(token, false)
 		pattern := Pattern{Kind: ConstructorPattern, Name: token.Text}
 		if p.match(LBrace) {
 			fields, err := readItems(p, RBrace, "P56 BracedPattern", p.readPatternField)

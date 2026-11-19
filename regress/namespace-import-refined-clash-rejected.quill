@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: namespace-import-refined-clash-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: namespace Small has the name of a refined type from an import of this file
+-- feature: modules
+-- role: must-reject
+-- note: A refined type has members (Small.check), so a namespace named like one would give Small.check two readings, and it is refused at the import (design.md#namespace-imports).
+import "namespace-import-lib.quill" { Small }
+import "namespace-import-other-lib.quill" as Small
+main = ok(1)

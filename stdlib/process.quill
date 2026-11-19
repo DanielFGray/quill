@@ -10,7 +10,7 @@
 -- node:child_process, so a browser build that imports it is refused
 -- (design.md#server-host). testProcessLayer scripts a process instead.
 import "quill/prelude"
-import "quill/stream" { Stream, Step, Chunk, End, fromPull, runForEach }
+import "quill/stream" { Stream, Step, Chunk, End, fromPull, forEach }
 import "quill/clock" { clock }
 import "quill/concurrency" { all, race, Unbounded }
 import "quill/resource" { scoped, makeDeferred, awaitDeferred, succeedDeferred }
@@ -132,7 +132,7 @@ pub alias Output = { text: string, dropped: int }
 pub collect : (Stream<r, e, Bytes>, int) -> Effect<r, e, Output>
 collect = (stream, cap) -> do {
   kept <- ok(Ref.new(noBytes)),
-  runForEach(stream, chunk -> ok(Ref.set(kept, keep(Ref.get(kept), cap, chunk)))),
+  forEach(stream, chunk -> ok(Ref.set(kept, keep(Ref.get(kept), cap, chunk)))),
   ok(outputOf(Ref.get(kept)))
 }
 
@@ -154,8 +154,8 @@ run = (command, limits) -> scoped(do {
   finished <- race(
     do {
       ended <- all({
-        out: runForEach(stdout(p), chunk -> ok(Ref.set(out, keep(Ref.get(out), limits.outputCap, chunk)))),
-        errs: runForEach(stderr(p), chunk -> ok(Ref.set(errs, keep(Ref.get(errs), limits.outputCap, chunk)))),
+        out: forEach(stdout(p), chunk -> ok(Ref.set(out, keep(Ref.get(out), limits.outputCap, chunk)))),
+        errs: forEach(stderr(p), chunk -> ok(Ref.set(errs, keep(Ref.get(errs), limits.outputCap, chunk)))),
         status: wait(p)
       }, { concurrency: Unbounded }),
       ok(Finished { status: ended.status })

@@ -1,10 +1,14 @@
--- The clean half of the parity fixtures: one service, one pure binding, one main. It
--- compiles with no diagnostics and emits a module. See wasm-parity.test.ts.
+-- The clean half of the parity fixtures: one service, one pure binding, one main, and a
+-- namespace import of a standard-library module. It compiles with no diagnostics and
+-- emits a module. See wasm-parity.test.ts.
+
+import "quill/concurrency" as Concurrency
 
 service out : { printLine: string -> unit }
 
 greet = (name) -> "Hello, " ++ name
 
 main = do {
-  out.printLine(greet("Ada"))
+  printed <- Concurrency.forEach(["Ada"], name -> out.printLine(greet(name)), { concurrency: Concurrency.Sequential }),
+  ok(())
 }

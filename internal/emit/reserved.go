@@ -2,6 +2,7 @@ package emit
 
 import (
 	"fmt"
+	"strings"
 
 	"quill/internal/checker"
 	"quill/internal/syntax"
@@ -25,7 +26,9 @@ import (
 // name, so a fresh name cannot collide with a source name, and the emitter's own
 // temp names never use a reserved word as their base, so a fresh name cannot
 // collide with one of those either. Property names (record fields), constructor
-// names and export names are left as the author wrote them.
+// names and export names are left as the author wrote them. A name a namespace
+// import binds is renamed too, to its qualifiedLocal, because its dot cannot be in
+// a JavaScript name.
 //
 // The map it also returns gives the new name of each renamed top-level binding,
 // keyed by its source name.
@@ -40,9 +43,13 @@ func renameReserved(program *checker.Program) (*checker.Program, map[string]stri
 	out := *program
 	out.Bindings = make([]checker.Binding, len(program.Bindings))
 	out.Foreign = append([]checker.ForeignBinding(nil), program.Foreign...)
-	top := map[string]string{}
+	top := qualifiedLocals(program.Imports)
 	for i, bind := range program.Bindings {
 		out.Bindings[i] = bind
+		if local, qualified := top[bind.Name]; qualified {
+			out.Bindings[i].Name = local
+			continue
+		}
 		if !reserved[bind.Name] {
 			continue
 		}
@@ -109,6 +116,28 @@ func renameReserved(program *checker.Program) (*checker.Program, map[string]stri
 		out.RefinedTypes[i].Predicate = renameExpr(refined.Predicate, inner, reserved, fresh)
 	}
 	return &out, top
+}
+
+// qualifiedLocals maps each name a namespace import binds to its qualifiedLocal.
+func qualifiedLocals(imports []checker.ImportRef) map[string]string {
+	locals := map[string]string{}
+	for _, imported := range imports {
+		for _, name := range imported.Names {
+			if syntax.DeclaredName(name) != name {
+				locals[name] = qualifiedLocal(name)
+			}
+		}
+	}
+	return locals
+}
+
+// qualifiedLocal is the JavaScript local of a name a namespace import binds:
+// `Time.inZone` is `Time$inZone`, imported as `inZone as Time$inZone`. A Quill
+// name holds no `$`, and every other name the emitter makes with a `$` starts
+// with one or with a lower-case binding name, so none can equal it
+// (design.md#namespace-imports).
+func qualifiedLocal(name string) string {
+	return strings.Replace(name, ".", "$", 1)
 }
 
 // renameGroups renames the binding names in the hazard order, which names the

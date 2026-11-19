@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: namespace-import-as-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: is the namespace of
+-- feature: modules
+-- role: must-reject
+-- note: A namespace is not a value: it erases to the bindings it qualifies, so there is no record to pass. The report says to name a member (design.md#namespace-imports).
+import "namespace-import-lib.quill" as Geo
+main = ok(Geo)

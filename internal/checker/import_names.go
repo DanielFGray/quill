@@ -32,7 +32,7 @@ func wildcardImports(file *syntax.File, local map[string]bool, publicIDs func(*s
 	providers := map[string][]provider{}
 	for _, d := range file.Declarations {
 		imp, ok := d.(*syntax.ImportDecl)
-		if !ok || imp.Braced {
+		if !ok || !imp.Wildcard() {
 			continue
 		}
 		for name, id := range publicIDs(imp) {
@@ -70,6 +70,9 @@ func wildcardImports(file *syntax.File, local map[string]bool, publicIDs func(*s
 // imports without braces bring the name, the S15 ambiguous-import message wins
 // over any suggestion. Otherwise the fallback may gain a close in-scope name.
 func (c *Checker) unboundMessage(name, fallback string, candidates []string) string {
+	if message := c.namespaceMessage(name); message != "" {
+		return message
+	}
 	paths, ambiguous := c.ambiguousImports[name]
 	if ambiguous {
 		quoted := make([]string, len(paths))
@@ -82,4 +85,24 @@ func (c *Checker) unboundMessage(name, fallback string, candidates []string) str
 		return fallback + "; did you mean " + suggestion + "?"
 	}
 	return fallback
+}
+
+// namespaceMessage is the diagnostic for an unbound name that a namespace explains,
+// or "" when none does. A namespace alone is not a value or a type, and a qualified
+// name names a public member of the namespace's module or nothing
+// (design.md#namespace-imports).
+func (c *Checker) namespaceMessage(name string) string {
+	if imp, ok := c.namespaces[name]; ok {
+		return "S11: " + name + " is the namespace of " + strconv.Quote(imp.Path) + ", not a value or a type: name one of its members, as " + name + ".member"
+	}
+	dot := strings.IndexByte(name, '.')
+	if dot < 0 {
+		return ""
+	}
+	namespace, member := name[:dot], name[dot+1:]
+	imp, ok := c.namespaces[namespace]
+	if !ok {
+		return "S11: " + namespace + " is not a namespace this file imports, so " + name + " names nothing"
+	}
+	return "S15: " + strconv.Quote(imp.Path) + " has no public " + member + ", so " + name + " names nothing"
 }

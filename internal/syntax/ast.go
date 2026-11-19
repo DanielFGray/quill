@@ -1,6 +1,11 @@
 package syntax
 
-import "quill/internal/types"
+import (
+	"slices"
+	"strings"
+
+	"quill/internal/types"
+)
 
 // File contains terms and type values. Unions are the deferred S13 questions:
 // a row-variable hole in a written type refers to the Union with that Result.
@@ -169,12 +174,40 @@ type ImplementationMethod struct {
 // bare bindings brought into the importer; the target module's public
 // requirements row is added regardless of which names are listed. Braced is
 // false for an import without a brace list, which brings every public name of
-// the target instead of the listed ones.
+// the target instead of the listed ones. Namespace is the UpperName of
+// `import "<path>" as <Namespace>`, written at NamespaceSpan: such an import
+// binds every public name of the target as `<Namespace>.<name>` and nothing
+// bare (design.md#namespace-imports).
 type ImportDecl struct {
-	Span   Span
-	Path   string
-	Braced bool
-	Names  []ImportedName
+	Span          Span
+	Path          string
+	Braced        bool
+	Names         []ImportedName
+	Namespace     string
+	NamespaceSpan Span
+}
+
+// Wildcard reports whether the import brings every public name of its target
+// bare: it has neither a brace list nor a namespace.
+func (d *ImportDecl) Wildcard() bool { return !d.Braced && d.Namespace == "" }
+
+// Qualified is the name the importer binds for the target's public name: the name
+// itself, or `<Namespace>.<name>` under a namespace.
+func (d *ImportDecl) Qualified(name string) string {
+	if d.Namespace == "" {
+		return name
+	}
+	return d.Namespace + "." + name
+}
+
+// DeclaredName is the name a qualified name refers to: `Red` for `Time.Red`,
+// and the name itself for a bare one. A qualified name never renames what it
+// names, so a constructor's tag is its DeclaredName.
+func DeclaredName(name string) string {
+	if dot := strings.LastIndexByte(name, '.'); dot >= 0 {
+		return name[dot+1:]
+	}
+	return name
 }
 
 // ImportedName is P19c: a LowerName or UpperName from the target module.
@@ -585,6 +618,39 @@ type Pattern struct {
 	// fills it after resolving aliases and declared types, which the emitter
 	// cannot do; it is nil on every other pattern.
 	Tests []string
+}
+
+// DeclaredPattern is a copy of p in which every constructor is named by its
+// DeclaredName, which is the tag the emitter tests. It reports false, and returns
+// p itself, when p names no constructor through a namespace.
+func DeclaredPattern(p Pattern) (Pattern, bool) {
+	qualified := false
+	var copyOf func(Pattern) Pattern
+	copyOf = func(p Pattern) Pattern {
+		out := p
+		if p.Kind == ConstructorPattern && DeclaredName(p.Name) != p.Name {
+			out.Name, qualified = DeclaredName(p.Name), true
+		}
+		out.Fields = slices.Clone(p.Fields)
+		for i, field := range p.Fields {
+			if field.Pattern != nil {
+				nested := copyOf(*field.Pattern)
+				out.Fields[i].Pattern = &nested
+			}
+		}
+		for _, list := range []*[]Pattern{&out.Elements, &out.Alternatives} {
+			*list = slices.Clone(*list)
+			for i := range *list {
+				(*list)[i] = copyOf((*list)[i])
+			}
+		}
+		return out
+	}
+	out := copyOf(p)
+	if !qualified {
+		return p, false
+	}
+	return out, true
 }
 
 type PatternField struct {

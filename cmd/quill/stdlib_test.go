@@ -31,7 +31,7 @@ func TestStdlibQuillTests(t *testing.T) {
 			"map and filter transform every chunk, and collect keeps the order",
 			"a pull runs once per step until it answers End",
 			"collect joins many chunks in order",
-			"mapEffect and runForEach run their effects in element order",
+			"mapEffect and forEach run their effects in element order",
 			"take ends after n elements and never pulls again",
 			"take cuts a chunk that holds more than it wants",
 			"concat emits the first stream, then the second",

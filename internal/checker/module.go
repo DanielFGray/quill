@@ -4,6 +4,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"quill/internal/modulepath"
@@ -217,7 +218,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			target := modulepath.Resolve(path, imp.Path)
 			dep, ok := states[target]
 			if !ok {
-				if !imp.Braced {
+				if len(imp.Names) == 0 {
 					diagnostics = append(diagnostics, Diagnostic{
 						File: path, Span: imp.Span, Name: imp.Path,
 						Message: "S16: import module not found: " + target,
@@ -250,13 +251,28 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				c.declaredRefinements[key] = info
 			}
 			listed := imp.Names
-			if !imp.Braced {
+			switch {
+			case imp.Namespace != "":
+				listed = namespaceMembers(imp, dep)
+				if bound, ok := c.namespaces[imp.Namespace]; ok && modulepath.Resolve(path, bound.Path) != target {
+					diagnostics = append(diagnostics, Diagnostic{File: path, Span: imp.NamespaceSpan, Name: imp.Namespace,
+						Message: "S7: namespace " + imp.Namespace + " already names " + strconv.Quote(bound.Path)})
+				}
+				c.namespaces[imp.Namespace] = imp
+			case !imp.Braced:
 				listed = brings[imp]
 			}
 			listed = withServiceDefaults(listed, dep)
 			names := make([]string, 0, len(listed))
 			for _, n := range listed {
 				ex, found := dep.exports[n.Text]
+				// A service label stays bare under a namespace: a row has one label
+				// space, so a qualified label would name nothing a provide could
+				// supply (design.md#namespace-imports).
+				local := n.Text
+				if !(found && ex.service) {
+					local = imp.Qualified(n.Text)
+				}
 				if found && ex.public {
 					for _, shape := range ex.shapes {
 						c.importNamedTypeShape(shape)
@@ -264,7 +280,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				}
 				if found && ex.protocol != nil {
 					c.protocols[ex.identity] = *ex.protocol
-					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
+					c.bindImportedDeclaration(local, ex.identity, n.Span)
 					continue
 				}
 				if found && ex.public && ex.service {
@@ -276,6 +292,8 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 						})
 						continue
 					}
+					// The default layer is a value, so it is bound under the namespace.
+					service.defaultLayer = imp.Qualified(service.defaultLayer)
 					c.services[n.Text] = service
 					continue
 				}
@@ -287,47 +305,47 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					continue
 				}
 				if ex.refinement != nil {
-					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
-					c.refinements[n.Text] = *ex.refinement
-					c.typeParams[c.identities[n.Text]] = ex.typeParams
+					c.bindImportedDeclaration(local, ex.identity, n.Span)
+					c.refinements[local] = *ex.refinement
+					c.typeParams[c.identities[local]] = ex.typeParams
 					typ, _, _ := c.localizeImportedExport(ex)
-					c.env[n.Text] = typ
-					names = append(names, n.Text)
-					refinedImports[n.Text] = Refinement{Module: target, Text: ex.refinement.text}
+					c.env[local] = typ
+					names = append(names, local)
+					refinedImports[local] = Refinement{Module: target, Text: ex.refinement.text}
 					continue
 				}
 				if ex.fact != nil {
-					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
-					c.facts[n.Text] = *ex.fact
+					c.bindImportedDeclaration(local, ex.identity, n.Span)
+					c.facts[local] = *ex.fact
 					c.allFacts[FactKey{ex.fact.owner, n.Text}] = *ex.fact
 					if ex.fact.body != nil {
-						c.predicateAliases[n.Text] = predicateAliasInfo{name: n.Text, params: ex.fact.params, body: ex.fact.body}
+						c.predicateAliases[local] = predicateAliasInfo{name: local, params: ex.fact.params, body: ex.fact.body}
 					}
 					continue
 				}
 				if ex.alias != nil {
-					c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
-					c.typeParams[c.identities[n.Text]] = ex.alias.params
-					c.aliases[n.Text] = *ex.alias
+					c.bindImportedDeclaration(local, ex.identity, n.Span)
+					c.typeParams[c.identities[local]] = ex.alias.params
+					c.aliases[local] = *ex.alias
 					continue
 				}
-				names = append(names, n.Text)
+				names = append(names, local)
 				typ, qualified, ctor := c.localizeImportedExport(ex)
 				if ex.marked {
 					if c.importedMarked == nil {
 						c.importedMarked = map[string]bool{}
 					}
-					c.importedMarked[n.Text] = true
+					c.importedMarked[local] = true
 				}
-				importedBindings = append(importedBindings, Binding{Name: n.Text, Type: typ, Imported: true})
-				c.bindImportedDeclaration(n.Text, ex.identity, n.Span)
-				c.env[n.Text] = typ
+				importedBindings = append(importedBindings, Binding{Name: local, Type: typ, Imported: true})
+				c.bindImportedDeclaration(local, ex.identity, n.Span)
+				c.env[local] = typ
 				if ex.qualified.Type != nil {
-					c.schemes[n.Text] = qualified
+					c.schemes[local] = qualified
 				}
-				c.monomorphic[n.Text] = containsMutableType(typ)
+				c.monomorphic[local] = containsMutableType(typ)
 				if ctor != nil {
-					c.constructors[n.Text] = *ctor
+					c.constructors[local] = *ctor
 					c.typeOwners[ctor.parent] = ex.owner
 					// Constructor exports carry the parent's parameters so
 					// instantiateConstructor can freshen rigid/<DeclarationID>/<param>
@@ -336,9 +354,9 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					c.typeParams[ctor.parent] = ex.typeParams
 				}
 				if ex.typeHead {
-					c.typeParams[c.identities[n.Text]] = ex.typeParams
-					c.adtNames[c.identities[n.Text]] = true
-					c.typeOwners[c.identities[n.Text]] = ex.owner
+					c.typeParams[c.identities[local]] = ex.typeParams
+					c.adtNames[c.identities[local]] = true
+					c.typeOwners[c.identities[local]] = ex.owner
 				}
 				if len(ex.unionMembers) > 0 {
 					c.unionMembers[ex.unionKey] = append([]string{}, ex.unionMembers...)
@@ -350,6 +368,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 		if c.identities["Option"] == PreludeOptionDeclID {
 			c.installPreludeOption()
 		}
+		diagnostics = append(diagnostics, c.namespaceClashes(file)...)
 		program, _ := c.check(file)
 		maps.Copy(program.Refinements, refinedImports)
 		publicRow := modulePublicRow(file, program, c)
@@ -821,6 +840,65 @@ func implementationSignature(implementations map[ImplementationKey]implementatio
 	return signature.String()
 }
 
+// namespaceClashes reports each namespace of file whose name also names
+// something `Ns.member` would read: a protocol, whose methods are read as
+// `Sized.size`, or a value of record type, whose fields are read as
+// `String.length`, `Option.map` or `Port.check`. Such a namespace would give
+// `Ns.member` two readings. A type, a constructor or an error has no members, so
+// it may share a namespace's name: `Stream.fold` is the namespace's and a bare
+// `Stream` is the type, as Elm's `import Post exposing (Post)` reads. It runs
+// after every import is bound and the prelude's Option is installed, so the
+// order of the imports does not matter (design.md#namespace-shares-type-name).
+func (c *Checker) namespaceClashes(file *syntax.File) []Diagnostic {
+	local := declaredWithMembers(file.Declarations)
+	var diagnostics []Diagnostic
+	for _, declaration := range file.Declarations {
+		imp, ok := declaration.(*syntax.ImportDecl)
+		if !ok || imp.Namespace == "" {
+			continue
+		}
+		name := imp.Namespace
+		clash := ""
+		if kind, ok := local[name]; ok {
+			clash = kind + " in this file"
+		} else if id, ok := c.identities[name]; ok {
+			_, protocol := c.protocols[id]
+			_, refined := c.refinements[name]
+			t, bound := c.env[name]
+			_, record := c.u.Resolve(t).(types.RecordType)
+			fields := bound && record
+			switch {
+			case protocol:
+				clash = "a protocol from an import of this file"
+			case refined:
+				clash = "a refined type from an import of this file"
+			case fields && id.Module == coreModule:
+				clash = name + " from the core"
+			case fields:
+				clash = "the value " + name + " from an import of this file"
+			}
+		}
+		if clash != "" {
+			diagnostics = append(diagnostics, Diagnostic{File: c.file, Span: imp.NamespaceSpan, Name: name,
+				Message: "S7: namespace " + name + " has the name of " + clash + ", so " + name + ".name would have two readings"})
+		}
+	}
+	return diagnostics
+}
+
+// namespaceMembers lists every public name of dep, in name order, for an import
+// with a namespace. The spans point at the import, which is where a diagnostic
+// about one of them belongs.
+func namespaceMembers(imp *syntax.ImportDecl, dep *moduleState) []syntax.ImportedName {
+	var members []syntax.ImportedName
+	for _, name := range slices.Sorted(maps.Keys(dep.exports)) {
+		if dep.exports[name].public {
+			members = append(members, syntax.ImportedName{Span: imp.Span, Text: name})
+		}
+	}
+	return members
+}
+
 // withServiceDefaults adds the default layer of each imported pub service to the
 // import list. The importer builds the default from the layer's own binding
 // (serviceLayerSpecs), so the binding must come across with the service. A default
@@ -839,4 +917,27 @@ func withServiceDefaults(listed []syntax.ImportedName, dep *moduleState) []synta
 		out = append(out, syntax.ImportedName{Text: layer, Span: n.Span})
 	}
 	return out
+}
+
+// declaredWithMembers maps each name the declarations bind to something with
+// members (a protocol, a refined type or a foreign value) to what it is. The
+// file's own declarations are not in env when namespaceClashes runs, so it reads
+// them from the syntax.
+func declaredWithMembers(declarations []syntax.Decl) map[string]string {
+	kinds := map[string]string{}
+	for _, declaration := range declarations {
+		switch d := declaration.(type) {
+		case *syntax.ProtocolDecl:
+			kinds[d.Name] = "a protocol"
+		case *syntax.RefinedDecl:
+			kinds[d.Name] = "a refined type"
+		case *syntax.ForeignDecl:
+			for _, member := range d.Members {
+				if member.Kind != syntax.ForeignType {
+					kinds[member.Name] = "a foreign value"
+				}
+			}
+		}
+	}
+	return kinds
 }

@@ -100,7 +100,12 @@ func containsMutableType(t types.Type) bool {
 }
 
 func (c *Checker) namedConstructor(name string) types.Con {
-	id := c.identities[name]
+	id, found := c.identities[name]
+	if found {
+		// A type names its declaration, not the namespace it was reached through
+		// (design.md#namespace-imports).
+		name = id.Name
+	}
 	return types.Con{Module: id.Module, Name: name, Params: c.typeParams[id]}
 }
 
@@ -124,7 +129,13 @@ func (c *Checker) elaboratePredicates(predicates []types.Predicate) []types.Pred
 	result := make([]types.Predicate, len(predicates))
 	for i, predicate := range predicates {
 		if predicate.Module == "" {
-			predicate.Module = c.identities[predicate.Protocol].Module
+			// A qualified protocol name resolves to its declaration
+			// (design.md#namespace-imports).
+			id := c.identities[predicate.Protocol]
+			predicate.Module = id.Module
+			if id.Name != "" {
+				predicate.Protocol = id.Name
+			}
 		}
 		args := make([]types.Type, len(predicate.Args))
 		for j, argument := range predicate.Args {

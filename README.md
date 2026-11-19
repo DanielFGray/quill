@@ -191,6 +191,12 @@ The notices file includes their MIT license.
 - **[Haskell 2010, section 5.5.2](https://www.haskell.org/onlinereport/haskell2010/haskellch5.html)** — a name clash between imports is an error at the use, not at the import.
 - **[Haskell 2010, section 4.3.2](https://www.haskell.org/onlinereport/haskell2010/haskellch4.html#x10-760004.3.2)** — method definitions in an instance bind no names in their bodies, so a method body reaches the top-level name ([protocol-declarations](doc/design.md#protocol-declarations)).
 
+### Namespace imports ([namespace-imports](doc/design.md#namespace-imports))
+- **[Go, import declarations](https://go.dev/ref/spec#Import_declarations)** — an import's package name lives in the file block and reaches only exported identifiers, as `m.Sin`.
+- **[Elm, modules](https://guide.elm-lang.org/webapps/modules.html)** — `import Post as P exposing (Post)`: one module both qualified and with a few names bare, and a `Post` module built around a `Post` type, which is why a namespace may share a type's name.
+- **[Gleam, modules](https://tour.gleam.run/basics/modules/) and [unqualified imports](https://tour.gleam.run/basics/unqualified-imports/)** — `as` renames a module, and qualified use is the default style.
+- **[OCaml, modules](https://ocaml.org/manual/5.2/moduleexamples.html)** — dot notation for a structure's components, and `open` as the unqualified alternative.
+
 ### Field labels and array flattening
 - [ECMAScript property names](https://tc39.es/ecma262/#prod-PropertyName) let reserved words name properties, as Quill's [field labels](doc/design.md#keyword-field-labels) do.
 - [ECMAScript Array.prototype.flatMap](https://tc39.es/ecma262/#sec-array.prototype.flatmap) supplies the ordered, indexed flattening operation used by [Array.flatMap](doc/design.md#array-flat-map).

@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: namespace-import-other-lib
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: A second support module for the namespace-import-* clash cases.
+pub two = 2

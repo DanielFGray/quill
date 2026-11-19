@@ -161,7 +161,7 @@ func (c *Checker) bindMatchPattern(pattern syntax.Pattern, expected types.Type, 
 		}
 		con, ok := c.constructors[pattern.Name]
 		if !ok {
-			c.report(pattern.Span, pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil, expected)
+			c.report(pattern.Span, pattern.Name, c.unboundMessage(pattern.Name, "S5: pattern is not an inhabitant of the scrutinee type", nil), nil, expected)
 			return false
 		}
 		if c.refuseOpaque(pattern.Span, con) {
@@ -248,7 +248,9 @@ func (c *Checker) bindEffectMatchPattern(arm syntax.Arm, row types.Type, seen ma
 				valid = false
 				continue
 			}
-			caseType, found := findCase(row, pattern.Name)
+			// A row label is the declared name, so a qualified tag finds its case
+			// (design.md#namespace-imports).
+			caseType, found := findCase(row, syntax.DeclaredName(pattern.Name))
 			con, known := c.constructors[pattern.Name]
 			if !found || !known {
 				c.report(pattern.Span, pattern.Name, "S5: pattern is not an inhabitant of the Effect error row", nil, row)
@@ -302,7 +304,7 @@ func (c *Checker) bindEffectMatchPattern(arm syntax.Arm, row types.Type, seen ma
 					c.unifyRule(pattern.Span, name, "S5", typ, other)
 				}
 			}
-			tags = append(tags, pattern.Name)
+			tags = append(tags, syntax.DeclaredName(pattern.Name))
 		default:
 			message := "S5: Effect matches need whole error tags or a catch-all"
 			name := "pattern"

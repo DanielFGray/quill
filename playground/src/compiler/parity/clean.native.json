@@ -9,16 +9,136 @@
           "span": {
             "end": {
               "col": 36,
-              "line": 6,
-              "offset": 244
+              "line": 9,
+              "offset": 343
             },
             "start": {
               "col": 1,
-              "line": 6,
-              "offset": 209
+              "line": 9,
+              "offset": 308
             }
           },
           "type": "string -\u003e string"
+        },
+        {
+          "imported": true,
+          "name": "Concurrency.Bounded",
+          "public": false,
+          "type": "{ limit: int } -\u003e Concurrency"
+        },
+        {
+          "imported": true,
+          "name": "Concurrency.Concurrency",
+          "public": false,
+          "type": "Concurrency"
+        },
+        {
+          "imported": true,
+          "name": "Concurrency.Inherit",
+          "public": false,
+          "type": "Concurrency"
+        },
+        {
+          "imported": true,
+          "name": "Concurrency.Sequential",
+          "public": false,
+          "type": "Concurrency"
+        },
+        {
+          "imported": true,
+          "name": "Concurrency.Unbounded",
+          "public": false,
+          "type": "Concurrency"
+        },
+        {
+          "effect": {
+            "a": "t10",
+            "arity": 2,
+            "e": {
+              "tags": [],
+              "tail": "clean.quill/import/r9"
+            },
+            "r": {
+              "capabilities": [],
+              "tail": "clean.quill/import/r8"
+            }
+          },
+          "imported": true,
+          "name": "Concurrency.all",
+          "public": false,
+          "type": "(t7, { concurrency: Concurrency }) -\u003e Effect\u003cr8, r9, t10\u003e"
+        },
+        {
+          "effect": {
+            "a": "Array\u003ct13\u003e",
+            "arity": 2,
+            "e": {
+              "tags": [],
+              "tail": "clean.quill/import/r12"
+            },
+            "r": {
+              "capabilities": [],
+              "tail": "clean.quill/import/r11"
+            }
+          },
+          "imported": true,
+          "name": "Concurrency.allArray",
+          "public": false,
+          "type": "(Array\u003cEffect\u003cr11, r12, t13\u003e\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr11, r12, Array\u003ct13\u003e\u003e"
+        },
+        {
+          "effect": {
+            "a": "Array\u003ct17\u003e",
+            "arity": 3,
+            "e": {
+              "tags": [],
+              "tail": "clean.quill/import/r16"
+            },
+            "r": {
+              "capabilities": [],
+              "tail": "clean.quill/import/r15"
+            }
+          },
+          "imported": true,
+          "name": "Concurrency.forEach",
+          "public": false,
+          "type": "(Array\u003ct14\u003e, t14 -\u003e Effect\u003cr15, r16, t17\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr15, r16, Array\u003ct17\u003e\u003e"
+        },
+        {
+          "effect": {
+            "a": "t20",
+            "arity": 2,
+            "e": {
+              "tags": [],
+              "tail": "clean.quill/import/r19"
+            },
+            "r": {
+              "capabilities": [],
+              "tail": "clean.quill/import/r18"
+            }
+          },
+          "imported": true,
+          "name": "Concurrency.race",
+          "public": false,
+          "type": "(Effect\u003cr18, r19, t20\u003e, Effect\u003cr18, r19, t20\u003e) -\u003e Effect\u003cr18, r19, t20\u003e"
+        },
+        {
+          "effect": {
+            "a": "t23",
+            "arity": 2,
+            "e": {
+              "tags": [],
+              "tail": "clean.quill/import/r22"
+            },
+            "r": {
+              "capabilities": [],
+              "tail": "clean.quill/import/r21"
+            }
+          },
+          "imported": true,
+          "name": "Concurrency.withConcurrency",
+          "public": false,
+          "type": "(Concurrency, Effect\u003cr21, r22, t23\u003e) -\u003e Effect\u003cr21, r22, t23\u003e"
         },
         {
           "effect": {
@@ -51,13 +171,13 @@
           "span": {
             "end": {
               "col": 2,
-              "line": 10,
-              "offset": 289
+              "line": 14,
+              "offset": 487
             },
             "start": {
               "col": 1,
-              "line": 8,
-              "offset": 246
+              "line": 11,
+              "offset": 345
             }
           },
           "type": "Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e"
@@ -93,13 +213,13 @@
                         "span": {
                           "end": {
                             "col": 28,
-                            "line": 6,
-                            "offset": 236
+                            "line": 9,
+                            "offset": 335
                           },
                           "start": {
                             "col": 19,
-                            "line": 6,
-                            "offset": 227
+                            "line": 9,
+                            "offset": 326
                           }
                         },
                         "text": "Hello, ",
@@ -111,13 +231,13 @@
                         "span": {
                           "end": {
                             "col": 36,
-                            "line": 6,
-                            "offset": 244
+                            "line": 9,
+                            "offset": 343
                           },
                           "start": {
                             "col": 32,
-                            "line": 6,
-                            "offset": 240
+                            "line": 9,
+                            "offset": 339
                           }
                         },
                         "text": "name",
@@ -129,13 +249,13 @@
                     "span": {
                       "end": {
                         "col": 36,
-                        "line": 6,
-                        "offset": 244
+                        "line": 9,
+                        "offset": 343
                       },
                       "start": {
                         "col": 19,
-                        "line": 6,
-                        "offset": 227
+                        "line": 9,
+                        "offset": 326
                       }
                     },
                     "text": "++",
@@ -147,13 +267,13 @@
                 "span": {
                   "end": {
                     "col": 36,
-                    "line": 6,
-                    "offset": 244
+                    "line": 9,
+                    "offset": 343
                   },
                   "start": {
                     "col": 9,
-                    "line": 6,
-                    "offset": 217
+                    "line": 9,
+                    "offset": 316
                   }
                 },
                 "type": "string -\u003e string"
@@ -163,13 +283,13 @@
             "span": {
               "end": {
                 "col": 36,
-                "line": 6,
-                "offset": 244
+                "line": 9,
+                "offset": 343
               },
               "start": {
                 "col": 1,
-                "line": 6,
-                "offset": 209
+                "line": 9,
+                "offset": 308
               }
             },
             "text": "greet",
@@ -184,81 +304,212 @@
                       {
                         "children": [
                           {
-                            "kind": "service-read",
+                            "kind": "name",
                             "role": "function",
                             "span": {
                               "end": {
-                                "col": 16,
-                                "line": 9,
-                                "offset": 273
+                                "col": 33,
+                                "line": 12,
+                                "offset": 389
                               },
                               "start": {
-                                "col": 3,
-                                "line": 9,
-                                "offset": 260
+                                "col": 14,
+                                "line": 12,
+                                "offset": 370
                               }
                             },
-                            "text": "out.printLine",
-                            "type": "string -\u003e Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e"
+                            "text": "Concurrency.forEach",
+                            "type": "(Array\u003cstring\u003e, string -\u003e Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e, { concurrency: Concurrency }) -\u003e Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, Array\u003cunit\u003e\u003e"
+                          },
+                          {
+                            "kind": "unknown",
+                            "role": "argument",
+                            "span": {
+                              "end": {
+                                "col": 41,
+                                "line": 12,
+                                "offset": 397
+                              },
+                              "start": {
+                                "col": 34,
+                                "line": 12,
+                                "offset": 390
+                              }
+                            },
+                            "type": "Array\u003cstring\u003e"
                           },
                           {
                             "children": [
                               {
-                                "kind": "name",
-                                "role": "function",
+                                "kind": "parameter",
                                 "span": {
                                   "end": {
-                                    "col": 22,
-                                    "line": 9,
-                                    "offset": 279
+                                    "col": 0,
+                                    "line": 0,
+                                    "offset": 0
                                   },
                                   "start": {
-                                    "col": 17,
-                                    "line": 9,
-                                    "offset": 274
+                                    "col": 0,
+                                    "line": 0,
+                                    "offset": 0
                                   }
                                 },
-                                "text": "greet",
-                                "type": "string -\u003e string"
+                                "text": "name"
                               },
                               {
-                                "kind": "literal",
-                                "role": "argument",
-                                "span": {
-                                  "end": {
-                                    "col": 28,
-                                    "line": 9,
-                                    "offset": 285
+                                "children": [
+                                  {
+                                    "kind": "service-read",
+                                    "role": "function",
+                                    "span": {
+                                      "end": {
+                                        "col": 64,
+                                        "line": 12,
+                                        "offset": 420
+                                      },
+                                      "start": {
+                                        "col": 51,
+                                        "line": 12,
+                                        "offset": 407
+                                      }
+                                    },
+                                    "text": "out.printLine",
+                                    "type": "string -\u003e Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e"
                                   },
-                                  "start": {
-                                    "col": 23,
-                                    "line": 9,
-                                    "offset": 280
+                                  {
+                                    "children": [
+                                      {
+                                        "kind": "name",
+                                        "role": "function",
+                                        "span": {
+                                          "end": {
+                                            "col": 70,
+                                            "line": 12,
+                                            "offset": 426
+                                          },
+                                          "start": {
+                                            "col": 65,
+                                            "line": 12,
+                                            "offset": 421
+                                          }
+                                        },
+                                        "text": "greet",
+                                        "type": "string -\u003e string"
+                                      },
+                                      {
+                                        "kind": "name",
+                                        "role": "argument",
+                                        "span": {
+                                          "end": {
+                                            "col": 75,
+                                            "line": 12,
+                                            "offset": 431
+                                          },
+                                          "start": {
+                                            "col": 71,
+                                            "line": 12,
+                                            "offset": 427
+                                          }
+                                        },
+                                        "text": "name",
+                                        "type": "string"
+                                      }
+                                    ],
+                                    "kind": "call",
+                                    "role": "argument",
+                                    "span": {
+                                      "end": {
+                                        "col": 76,
+                                        "line": 12,
+                                        "offset": 432
+                                      },
+                                      "start": {
+                                        "col": 65,
+                                        "line": 12,
+                                        "offset": 421
+                                      }
+                                    },
+                                    "type": "string"
+                                  }
+                                ],
+                                "effect": {
+                                  "a": "unit",
+                                  "arity": 0,
+                                  "e": {
+                                    "tags": []
+                                  },
+                                  "r": {
+                                    "capabilities": [
+                                      {
+                                        "fields": [
+                                          {
+                                            "name": "printLine",
+                                            "params": [
+                                              "string"
+                                            ],
+                                            "result": "unit",
+                                            "type": "string -\u003e unit"
+                                          }
+                                        ],
+                                        "label": "out",
+                                        "type": "{ printLine: (string -\u003e unit) }"
+                                      }
+                                    ]
                                   }
                                 },
-                                "text": "Ada",
-                                "type": "string"
+                                "kind": "call",
+                                "role": "body",
+                                "span": {
+                                  "end": {
+                                    "col": 77,
+                                    "line": 12,
+                                    "offset": 433
+                                  },
+                                  "start": {
+                                    "col": 51,
+                                    "line": 12,
+                                    "offset": 407
+                                  }
+                                },
+                                "type": "Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e"
                               }
                             ],
-                            "kind": "call",
+                            "kind": "lambda",
                             "role": "argument",
                             "span": {
                               "end": {
-                                "col": 29,
-                                "line": 9,
-                                "offset": 286
+                                "col": 77,
+                                "line": 12,
+                                "offset": 433
                               },
                               "start": {
-                                "col": 17,
-                                "line": 9,
-                                "offset": 274
+                                "col": 43,
+                                "line": 12,
+                                "offset": 399
                               }
                             },
-                            "type": "string"
+                            "type": "string -\u003e Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e"
+                          },
+                          {
+                            "kind": "unknown",
+                            "role": "argument",
+                            "span": {
+                              "end": {
+                                "col": 118,
+                                "line": 12,
+                                "offset": 474
+                              },
+                              "start": {
+                                "col": 79,
+                                "line": 12,
+                                "offset": 435
+                              }
+                            },
+                            "type": "{ concurrency: Concurrency }"
                           }
                         ],
                         "effect": {
-                          "a": "unit",
+                          "a": "Array\u003cunit\u003e",
                           "arity": 0,
                           "e": {
                             "tags": []
@@ -286,30 +537,112 @@
                         "role": "value",
                         "span": {
                           "end": {
-                            "col": 30,
-                            "line": 9,
-                            "offset": 287
+                            "col": 119,
+                            "line": 12,
+                            "offset": 475
                           },
                           "start": {
-                            "col": 3,
-                            "line": 9,
-                            "offset": 260
+                            "col": 14,
+                            "line": 12,
+                            "offset": 370
                           }
                         },
-                        "type": "Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e"
+                        "type": "Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, Array\u003cunit\u003e\u003e"
                       }
                     ],
                     "kind": "step",
                     "span": {
                       "end": {
-                        "col": 30,
-                        "line": 9,
-                        "offset": 287
+                        "col": 119,
+                        "line": 12,
+                        "offset": 475
+                      },
+                      "start": {
+                        "col": 14,
+                        "line": 12,
+                        "offset": 370
+                      }
+                    },
+                    "text": "printed"
+                  },
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "kind": "name",
+                            "role": "function",
+                            "span": {
+                              "end": {
+                                "col": 5,
+                                "line": 13,
+                                "offset": 481
+                              },
+                              "start": {
+                                "col": 3,
+                                "line": 13,
+                                "offset": 479
+                              }
+                            },
+                            "text": "ok",
+                            "type": "unit -\u003e Effect\u003c{}, never, unit\u003e"
+                          },
+                          {
+                            "kind": "literal",
+                            "role": "argument",
+                            "span": {
+                              "end": {
+                                "col": 8,
+                                "line": 13,
+                                "offset": 484
+                              },
+                              "start": {
+                                "col": 6,
+                                "line": 13,
+                                "offset": 482
+                              }
+                            },
+                            "type": "unit"
+                          }
+                        ],
+                        "effect": {
+                          "a": "unit",
+                          "arity": 0,
+                          "e": {
+                            "tags": []
+                          },
+                          "r": {
+                            "capabilities": []
+                          }
+                        },
+                        "kind": "call",
+                        "role": "value",
+                        "span": {
+                          "end": {
+                            "col": 9,
+                            "line": 13,
+                            "offset": 485
+                          },
+                          "start": {
+                            "col": 3,
+                            "line": 13,
+                            "offset": 479
+                          }
+                        },
+                        "type": "Effect\u003c{}, never, unit\u003e"
+                      }
+                    ],
+                    "kind": "step",
+                    "span": {
+                      "end": {
+                        "col": 9,
+                        "line": 13,
+                        "offset": 485
                       },
                       "start": {
                         "col": 3,
-                        "line": 9,
-                        "offset": 260
+                        "line": 13,
+                        "offset": 479
                       }
                     }
                   }
@@ -344,13 +677,13 @@
                 "span": {
                   "end": {
                     "col": 2,
-                    "line": 10,
-                    "offset": 289
+                    "line": 14,
+                    "offset": 487
                   },
                   "start": {
                     "col": 8,
-                    "line": 8,
-                    "offset": 253
+                    "line": 11,
+                    "offset": 352
                   }
                 },
                 "type": "Effect\u003c{ out: { printLine: (string -\u003e unit) } }, never, unit\u003e"
@@ -385,13 +718,13 @@
             "span": {
               "end": {
                 "col": 2,
-                "line": 10,
-                "offset": 289
+                "line": 14,
+                "offset": 487
               },
               "start": {
                 "col": 1,
-                "line": 8,
-                "offset": 246
+                "line": 11,
+                "offset": 345
               }
             },
             "text": "main",
@@ -402,34 +735,69 @@
         "span": {
           "end": {
             "col": 2,
-            "line": 10,
-            "offset": 289
+            "line": 14,
+            "offset": 487
           },
           "start": {
             "col": 1,
-            "line": 6,
-            "offset": 209
+            "line": 9,
+            "offset": 308
           }
         },
         "text": "clean.quill"
       },
-      "emitted": "import { gen as $gen } from \"/quill-runtime/emitter.js\";\nimport { FlatMap as $FlatMap, Run as $Run, Service as $Service, Succeed as $Succeed } from \"/quill-runtime/index.js\";\n\nexport const greet = (name) =\u003e \"Hello, \" + name;\n\nexport const main = $gen(function* () {\n  return $FlatMap($Service(\"out\"), ($cap) =\u003e $Succeed($cap.printLine(greet(\"Ada\"))));\n});\n\nexport function $run($host = new Map()) {\n  const $services = new Map($host);\n  const $missing = [\"out\"].filter(($label) =\u003e !$services.has($label));\n  if ($missing.length \u003e 0) throw new Error(`run: the host did not supply ${$missing.join(\", \")}`);\n  const $host0 = $services.get(\"out\");\n  $services.set(\"out\", { \"printLine\": ($a0) =\u003e $host0[\"printLine\"]($a0) });\n  return $Run(main, $services);\n}\n",
+      "emitted": "import { forEach as Concurrency$forEach } from \"./quill/concurrency.js\";\nimport { gen as $gen } from \"/quill-runtime/emitter.js\";\nimport { FlatMap as $FlatMap, Run as $Run, Service as $Service, Succeed as $Succeed } from \"/quill-runtime/index.js\";\n\nexport const greet = (name) =\u003e \"Hello, \" + name;\n\nexport const main = $gen(function* () {\n  const printed = yield* Concurrency$forEach([\"Ada\"], (name) =\u003e $FlatMap($Service(\"out\"), ($cap) =\u003e $Succeed($cap.printLine(greet(name)))), { concurrency: { _tag: \"Sequential\" }});\n  return $Succeed(null);\n});\n\nexport function $run($host = new Map()) {\n  const $services = new Map($host);\n  const $missing = [\"out\"].filter(($label) =\u003e !$services.has($label));\n  if ($missing.length \u003e 0) throw new Error(`run: the host did not supply ${$missing.join(\", \")}`);\n  const $host0 = $services.get(\"out\");\n  $services.set(\"out\", { \"printLine\": ($a0) =\u003e $host0[\"printLine\"]($a0) });\n  return $Run(main, $services);\n}\n",
       "module": "clean.js",
       "name": "clean.quill",
       "parse": {
         "children": [
           {
+            "children": [
+              {
+                "kind": "name",
+                "role": "namespace",
+                "span": {
+                  "end": {
+                    "col": 42,
+                    "line": 5,
+                    "offset": 261
+                  },
+                  "start": {
+                    "col": 31,
+                    "line": 5,
+                    "offset": 250
+                  }
+                },
+                "text": "Concurrency"
+              }
+            ],
+            "kind": "import",
+            "span": {
+              "end": {
+                "col": 42,
+                "line": 5,
+                "offset": 261
+              },
+              "start": {
+                "col": 1,
+                "line": 5,
+                "offset": 220
+              }
+            },
+            "text": "quill/concurrency"
+          },
+          {
             "kind": "service",
             "span": {
               "end": {
                 "col": 44,
-                "line": 4,
-                "offset": 207
+                "line": 7,
+                "offset": 306
               },
               "start": {
                 "col": 1,
-                "line": 4,
-                "offset": 164
+                "line": 7,
+                "offset": 263
               }
             },
             "text": "out",
@@ -444,13 +812,13 @@
                     "span": {
                       "end": {
                         "col": 14,
-                        "line": 6,
-                        "offset": 222
+                        "line": 9,
+                        "offset": 321
                       },
                       "start": {
                         "col": 10,
-                        "line": 6,
-                        "offset": 218
+                        "line": 9,
+                        "offset": 317
                       }
                     },
                     "text": "name"
@@ -463,13 +831,13 @@
                         "span": {
                           "end": {
                             "col": 28,
-                            "line": 6,
-                            "offset": 236
+                            "line": 9,
+                            "offset": 335
                           },
                           "start": {
                             "col": 19,
-                            "line": 6,
-                            "offset": 227
+                            "line": 9,
+                            "offset": 326
                           }
                         },
                         "text": "Hello, ",
@@ -481,13 +849,13 @@
                         "span": {
                           "end": {
                             "col": 36,
-                            "line": 6,
-                            "offset": 244
+                            "line": 9,
+                            "offset": 343
                           },
                           "start": {
                             "col": 32,
-                            "line": 6,
-                            "offset": 240
+                            "line": 9,
+                            "offset": 339
                           }
                         },
                         "text": "name",
@@ -499,13 +867,13 @@
                     "span": {
                       "end": {
                         "col": 36,
-                        "line": 6,
-                        "offset": 244
+                        "line": 9,
+                        "offset": 343
                       },
                       "start": {
                         "col": 19,
-                        "line": 6,
-                        "offset": 227
+                        "line": 9,
+                        "offset": 326
                       }
                     },
                     "text": "++",
@@ -517,13 +885,13 @@
                 "span": {
                   "end": {
                     "col": 36,
-                    "line": 6,
-                    "offset": 244
+                    "line": 9,
+                    "offset": 343
                   },
                   "start": {
                     "col": 9,
-                    "line": 6,
-                    "offset": 217
+                    "line": 9,
+                    "offset": 316
                   }
                 },
                 "type": "a1 -\u003e a3"
@@ -533,13 +901,13 @@
             "span": {
               "end": {
                 "col": 36,
-                "line": 6,
-                "offset": 244
+                "line": 9,
+                "offset": 343
               },
               "start": {
                 "col": 1,
-                "line": 6,
-                "offset": 209
+                "line": 9,
+                "offset": 308
               }
             },
             "text": "greet",
@@ -554,127 +922,306 @@
                       {
                         "children": [
                           {
-                            "children": [
-                              {
-                                "kind": "name",
-                                "role": "value",
-                                "span": {
-                                  "end": {
-                                    "col": 6,
-                                    "line": 9,
-                                    "offset": 263
-                                  },
-                                  "start": {
-                                    "col": 3,
-                                    "line": 9,
-                                    "offset": 260
-                                  }
-                                },
-                                "text": "out",
-                                "type": "a5"
-                              }
-                            ],
-                            "kind": "select",
+                            "kind": "name",
                             "role": "function",
                             "span": {
                               "end": {
-                                "col": 16,
-                                "line": 9,
-                                "offset": 273
+                                "col": 33,
+                                "line": 12,
+                                "offset": 389
                               },
                               "start": {
-                                "col": 3,
-                                "line": 9,
-                                "offset": 260
+                                "col": 14,
+                                "line": 12,
+                                "offset": 370
                               }
                             },
-                            "text": "printLine",
+                            "text": "Concurrency.forEach",
                             "type": "a6"
+                          },
+                          {
+                            "kind": "unknown",
+                            "role": "argument",
+                            "span": {
+                              "end": {
+                                "col": 41,
+                                "line": 12,
+                                "offset": 397
+                              },
+                              "start": {
+                                "col": 34,
+                                "line": 12,
+                                "offset": 390
+                              }
+                            },
+                            "type": "a7"
                           },
                           {
                             "children": [
                               {
-                                "kind": "name",
-                                "role": "function",
+                                "kind": "parameter",
                                 "span": {
                                   "end": {
-                                    "col": 22,
-                                    "line": 9,
-                                    "offset": 279
+                                    "col": 47,
+                                    "line": 12,
+                                    "offset": 403
                                   },
                                   "start": {
-                                    "col": 17,
-                                    "line": 9,
-                                    "offset": 274
+                                    "col": 43,
+                                    "line": 12,
+                                    "offset": 399
                                   }
                                 },
-                                "text": "greet",
-                                "type": "a7"
+                                "text": "name"
                               },
                               {
-                                "kind": "literal",
-                                "role": "argument",
+                                "children": [
+                                  {
+                                    "children": [
+                                      {
+                                        "kind": "name",
+                                        "role": "value",
+                                        "span": {
+                                          "end": {
+                                            "col": 54,
+                                            "line": 12,
+                                            "offset": 410
+                                          },
+                                          "start": {
+                                            "col": 51,
+                                            "line": 12,
+                                            "offset": 407
+                                          }
+                                        },
+                                        "text": "out",
+                                        "type": "a9"
+                                      }
+                                    ],
+                                    "kind": "select",
+                                    "role": "function",
+                                    "span": {
+                                      "end": {
+                                        "col": 64,
+                                        "line": 12,
+                                        "offset": 420
+                                      },
+                                      "start": {
+                                        "col": 51,
+                                        "line": 12,
+                                        "offset": 407
+                                      }
+                                    },
+                                    "text": "printLine",
+                                    "type": "a10"
+                                  },
+                                  {
+                                    "children": [
+                                      {
+                                        "kind": "name",
+                                        "role": "function",
+                                        "span": {
+                                          "end": {
+                                            "col": 70,
+                                            "line": 12,
+                                            "offset": 426
+                                          },
+                                          "start": {
+                                            "col": 65,
+                                            "line": 12,
+                                            "offset": 421
+                                          }
+                                        },
+                                        "text": "greet",
+                                        "type": "a11"
+                                      },
+                                      {
+                                        "kind": "name",
+                                        "role": "argument",
+                                        "span": {
+                                          "end": {
+                                            "col": 75,
+                                            "line": 12,
+                                            "offset": 431
+                                          },
+                                          "start": {
+                                            "col": 71,
+                                            "line": 12,
+                                            "offset": 427
+                                          }
+                                        },
+                                        "text": "name",
+                                        "type": "a12"
+                                      }
+                                    ],
+                                    "kind": "call",
+                                    "role": "argument",
+                                    "span": {
+                                      "end": {
+                                        "col": 76,
+                                        "line": 12,
+                                        "offset": 432
+                                      },
+                                      "start": {
+                                        "col": 65,
+                                        "line": 12,
+                                        "offset": 421
+                                      }
+                                    },
+                                    "type": "a13"
+                                  }
+                                ],
+                                "kind": "call",
+                                "role": "body",
                                 "span": {
                                   "end": {
-                                    "col": 28,
-                                    "line": 9,
-                                    "offset": 285
+                                    "col": 77,
+                                    "line": 12,
+                                    "offset": 433
                                   },
                                   "start": {
-                                    "col": 23,
-                                    "line": 9,
-                                    "offset": 280
+                                    "col": 51,
+                                    "line": 12,
+                                    "offset": 407
                                   }
                                 },
-                                "text": "Ada",
-                                "type": "string"
+                                "type": "a14"
                               }
                             ],
-                            "kind": "call",
+                            "kind": "lambda",
                             "role": "argument",
                             "span": {
                               "end": {
-                                "col": 29,
-                                "line": 9,
-                                "offset": 286
+                                "col": 77,
+                                "line": 12,
+                                "offset": 433
                               },
                               "start": {
-                                "col": 17,
-                                "line": 9,
-                                "offset": 274
+                                "col": 43,
+                                "line": 12,
+                                "offset": 399
                               }
                             },
-                            "type": "a8"
+                            "type": "a8 -\u003e a14"
+                          },
+                          {
+                            "kind": "unknown",
+                            "role": "argument",
+                            "span": {
+                              "end": {
+                                "col": 118,
+                                "line": 12,
+                                "offset": 474
+                              },
+                              "start": {
+                                "col": 79,
+                                "line": 12,
+                                "offset": 435
+                              }
+                            },
+                            "type": "a16"
                           }
                         ],
                         "kind": "call",
                         "role": "value",
                         "span": {
                           "end": {
-                            "col": 30,
-                            "line": 9,
-                            "offset": 287
+                            "col": 119,
+                            "line": 12,
+                            "offset": 475
                           },
                           "start": {
-                            "col": 3,
-                            "line": 9,
-                            "offset": 260
+                            "col": 14,
+                            "line": 12,
+                            "offset": 370
                           }
                         },
-                        "type": "a9"
+                        "type": "a17"
                       }
                     ],
                     "kind": "step",
                     "span": {
                       "end": {
-                        "col": 30,
-                        "line": 9,
-                        "offset": 287
+                        "col": 119,
+                        "line": 12,
+                        "offset": 475
                       },
                       "start": {
                         "col": 3,
-                        "line": 9,
-                        "offset": 260
+                        "line": 12,
+                        "offset": 359
+                      }
+                    },
+                    "text": "printed"
+                  },
+                  {
+                    "children": [
+                      {
+                        "children": [
+                          {
+                            "kind": "name",
+                            "role": "function",
+                            "span": {
+                              "end": {
+                                "col": 5,
+                                "line": 13,
+                                "offset": 481
+                              },
+                              "start": {
+                                "col": 3,
+                                "line": 13,
+                                "offset": 479
+                              }
+                            },
+                            "text": "ok",
+                            "type": "a18"
+                          },
+                          {
+                            "kind": "literal",
+                            "role": "argument",
+                            "span": {
+                              "end": {
+                                "col": 8,
+                                "line": 13,
+                                "offset": 484
+                              },
+                              "start": {
+                                "col": 6,
+                                "line": 13,
+                                "offset": 482
+                              }
+                            },
+                            "text": "()",
+                            "type": "unit"
+                          }
+                        ],
+                        "kind": "call",
+                        "role": "value",
+                        "span": {
+                          "end": {
+                            "col": 9,
+                            "line": 13,
+                            "offset": 485
+                          },
+                          "start": {
+                            "col": 3,
+                            "line": 13,
+                            "offset": 479
+                          }
+                        },
+                        "type": "a19"
+                      }
+                    ],
+                    "kind": "step",
+                    "span": {
+                      "end": {
+                        "col": 9,
+                        "line": 13,
+                        "offset": 485
+                      },
+                      "start": {
+                        "col": 3,
+                        "line": 13,
+                        "offset": 479
                       }
                     }
                   }
@@ -684,46 +1231,46 @@
                 "span": {
                   "end": {
                     "col": 2,
-                    "line": 10,
-                    "offset": 289
+                    "line": 14,
+                    "offset": 487
                   },
                   "start": {
                     "col": 8,
-                    "line": 8,
-                    "offset": 253
+                    "line": 11,
+                    "offset": 352
                   }
                 },
-                "type": "a10"
+                "type": "a20"
               }
             ],
             "kind": "main",
             "span": {
               "end": {
                 "col": 2,
-                "line": 10,
-                "offset": 289
+                "line": 14,
+                "offset": 487
               },
               "start": {
                 "col": 1,
-                "line": 8,
-                "offset": 246
+                "line": 11,
+                "offset": 345
               }
             },
             "text": "main",
-            "type": "a11"
+            "type": "a21"
           }
         ],
         "kind": "file",
         "span": {
           "end": {
             "col": 2,
-            "line": 10,
-            "offset": 289
+            "line": 14,
+            "offset": 487
           },
           "start": {
             "col": 1,
-            "line": 4,
-            "offset": 164
+            "line": 5,
+            "offset": 220
           }
         },
         "text": "clean.quill"
@@ -749,7 +1296,2536 @@
           }
         ]
       },
-      "sourceMap": "{\"version\":3,\"sources\":[\"clean.quill\"],\"sourcesContent\":[\"-- The clean half of the parity fixtures: one service, one pure binding, one main. It\\n-- compiles with no diagnostics and emits a module. See wasm-parity.test.ts.\\n\\nservice out : { printLine: string -\\u003e unit }\\n\\ngreet = (name) -\\u003e \\\"Hello, \\\" ++ name\\n\\nmain = do {\\n  out.printLine(greet(\\\"Ada\\\"))\\n}\\n\"],\"names\":[],\"mappings\":\";;;AAKA,+BAA+B;;AAE/B,oBACsB;SAApB,SAAA\"}"
+      "sourceMap": "{\"version\":3,\"sources\":[\"clean.quill\"],\"sourcesContent\":[\"-- The clean half of the parity fixtures: one service, one pure binding, one main, and a\\n-- namespace import of a standard-library module. It compiles with no diagnostics and\\n-- emits a module. See wasm-parity.test.ts.\\n\\nimport \\\"quill/concurrency\\\" as Concurrency\\n\\nservice out : { printLine: string -\\u003e unit }\\n\\ngreet = (name) -\\u003e \\\"Hello, \\\" ++ name\\n\\nmain = do {\\n  printed \\u003c- Concurrency.forEach([\\\"Ada\\\"], name -\\u003e out.printLine(greet(name)), { concurrency: Concurrency.Sequential }),\\n  ok(())\\n}\\n\"],\"names\":[],\"mappings\":\";;;;AAQA,+BAA+B;;AAE/B,oBAEK;;SAAH\"}"
+    },
+    {
+      "bindings": [
+        {
+          "effect": {
+            "a": "Array\u003cb\u003e",
+            "arity": 3,
+            "e": {
+              "tags": [],
+              "tail": "quill/concurrency/annotation/6/e"
+            },
+            "r": {
+              "capabilities": [],
+              "tail": "quill/concurrency/annotation/6/r"
+            }
+          },
+          "name": "forEach",
+          "public": true,
+          "span": {
+            "end": {
+              "col": 64,
+              "line": 18,
+              "offset": 804
+            },
+            "start": {
+              "col": 1,
+              "line": 17,
+              "offset": 708
+            }
+          },
+          "type": "(Array\u003ca\u003e, a -\u003e Effect\u003cr, e, b\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003cb\u003e\u003e"
+        },
+        {
+          "effect": {
+            "a": "a",
+            "arity": 2,
+            "e": {
+              "tags": [],
+              "tail": "quill/concurrency/annotation/8/e"
+            },
+            "r": {
+              "capabilities": [],
+              "tail": "quill/concurrency/annotation/8/r"
+            }
+          },
+          "name": "race",
+          "public": true,
+          "span": {
+            "end": {
+              "col": 53,
+              "line": 22,
+              "offset": 989
+            },
+            "start": {
+              "col": 1,
+              "line": 22,
+              "offset": 937
+            }
+          },
+          "type": "(Effect\u003cr, e, a\u003e, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+        },
+        {
+          "effect": {
+            "a": "a",
+            "arity": 2,
+            "e": {
+              "tags": [],
+              "tail": "quill/concurrency/annotation/10/e"
+            },
+            "r": {
+              "capabilities": [],
+              "tail": "quill/concurrency/annotation/10/r"
+            }
+          },
+          "name": "withConcurrency",
+          "public": true,
+          "span": {
+            "end": {
+              "col": 76,
+              "line": 26,
+              "offset": 1212
+            },
+            "start": {
+              "col": 1,
+              "line": 26,
+              "offset": 1137
+            }
+          },
+          "type": "(Concurrency, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+        },
+        {
+          "effect": {
+            "a": "a",
+            "arity": 2,
+            "e": {
+              "tags": [],
+              "tail": "quill/concurrency/annotation/12/e"
+            },
+            "r": {
+              "capabilities": [],
+              "tail": "quill/concurrency/annotation/12/r"
+            }
+          },
+          "name": "all",
+          "public": true,
+          "span": {
+            "end": {
+              "col": 63,
+              "line": 31,
+              "offset": 1494
+            },
+            "start": {
+              "col": 1,
+              "line": 30,
+              "offset": 1404
+            }
+          },
+          "type": "(input, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, a\u003e"
+        },
+        {
+          "effect": {
+            "a": "Array\u003ca\u003e",
+            "arity": 2,
+            "e": {
+              "tags": [],
+              "tail": "quill/concurrency/annotation/14/e"
+            },
+            "r": {
+              "capabilities": [],
+              "tail": "quill/concurrency/annotation/14/r"
+            }
+          },
+          "name": "allArray",
+          "public": true,
+          "span": {
+            "end": {
+              "col": 48,
+              "line": 36,
+              "offset": 1727
+            },
+            "start": {
+              "col": 1,
+              "line": 35,
+              "offset": 1647
+            }
+          },
+          "type": "(Array\u003cEffect\u003cr, e, a\u003e\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003ca\u003e\u003e"
+        }
+      ],
+      "checked": {
+        "children": [
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "items"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "f"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "options"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "name",
+                        "role": "function",
+                        "span": {
+                          "end": {
+                            "col": 10,
+                            "line": 18,
+                            "offset": 750
+                          },
+                          "start": {
+                            "col": 3,
+                            "line": 18,
+                            "offset": 743
+                          }
+                        },
+                        "text": "ForEach",
+                        "type": "(Concurrency, Array\u003ca\u003e, (a, int) -\u003e Effect\u003cr, e, b\u003e) -\u003e Effect\u003cr, e, Array\u003cb\u003e\u003e"
+                      },
+                      {
+                        "children": [
+                          {
+                            "kind": "name",
+                            "role": "value",
+                            "span": {
+                              "end": {
+                                "col": 18,
+                                "line": 18,
+                                "offset": 758
+                              },
+                              "start": {
+                                "col": 11,
+                                "line": 18,
+                                "offset": 751
+                              }
+                            },
+                            "text": "options",
+                            "type": "{ concurrency: Concurrency }"
+                          }
+                        ],
+                        "kind": "select",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 30,
+                            "line": 18,
+                            "offset": 770
+                          },
+                          "start": {
+                            "col": 11,
+                            "line": 18,
+                            "offset": 751
+                          }
+                        },
+                        "text": "concurrency",
+                        "type": "Concurrency"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 37,
+                            "line": 18,
+                            "offset": 777
+                          },
+                          "start": {
+                            "col": 32,
+                            "line": 18,
+                            "offset": 772
+                          }
+                        },
+                        "text": "items",
+                        "type": "Array\u003ca\u003e"
+                      },
+                      {
+                        "children": [
+                          {
+                            "kind": "parameter",
+                            "span": {
+                              "end": {
+                                "col": 0,
+                                "line": 0,
+                                "offset": 0
+                              },
+                              "start": {
+                                "col": 0,
+                                "line": 0,
+                                "offset": 0
+                              }
+                            },
+                            "text": "item"
+                          },
+                          {
+                            "kind": "parameter",
+                            "span": {
+                              "end": {
+                                "col": 0,
+                                "line": 0,
+                                "offset": 0
+                              },
+                              "start": {
+                                "col": 0,
+                                "line": 0,
+                                "offset": 0
+                              }
+                            },
+                            "text": "index"
+                          },
+                          {
+                            "children": [
+                              {
+                                "kind": "name",
+                                "role": "function",
+                                "span": {
+                                  "end": {
+                                    "col": 57,
+                                    "line": 18,
+                                    "offset": 797
+                                  },
+                                  "start": {
+                                    "col": 56,
+                                    "line": 18,
+                                    "offset": 796
+                                  }
+                                },
+                                "text": "f",
+                                "type": "a -\u003e Effect\u003cr, e, b\u003e"
+                              },
+                              {
+                                "kind": "name",
+                                "role": "argument",
+                                "span": {
+                                  "end": {
+                                    "col": 62,
+                                    "line": 18,
+                                    "offset": 802
+                                  },
+                                  "start": {
+                                    "col": 58,
+                                    "line": 18,
+                                    "offset": 798
+                                  }
+                                },
+                                "text": "item",
+                                "type": "a"
+                              }
+                            ],
+                            "effect": {
+                              "a": "b",
+                              "arity": 0,
+                              "e": {
+                                "tags": [],
+                                "tail": "quill/concurrency/annotation/6/e"
+                              },
+                              "r": {
+                                "capabilities": [],
+                                "tail": "quill/concurrency/annotation/6/r"
+                              }
+                            },
+                            "kind": "call",
+                            "role": "body",
+                            "span": {
+                              "end": {
+                                "col": 63,
+                                "line": 18,
+                                "offset": 803
+                              },
+                              "start": {
+                                "col": 56,
+                                "line": 18,
+                                "offset": 796
+                              }
+                            },
+                            "type": "Effect\u003cr, e, b\u003e"
+                          }
+                        ],
+                        "kind": "lambda",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 63,
+                            "line": 18,
+                            "offset": 803
+                          },
+                          "start": {
+                            "col": 39,
+                            "line": 18,
+                            "offset": 779
+                          }
+                        },
+                        "type": "(a, int) -\u003e Effect\u003cr, e, b\u003e"
+                      }
+                    ],
+                    "effect": {
+                      "a": "Array\u003cb\u003e",
+                      "arity": 0,
+                      "e": {
+                        "tags": [],
+                        "tail": "quill/concurrency/annotation/6/e"
+                      },
+                      "r": {
+                        "capabilities": [],
+                        "tail": "quill/concurrency/annotation/6/r"
+                      }
+                    },
+                    "kind": "call",
+                    "role": "body",
+                    "span": {
+                      "end": {
+                        "col": 64,
+                        "line": 18,
+                        "offset": 804
+                      },
+                      "start": {
+                        "col": 3,
+                        "line": 18,
+                        "offset": 743
+                      }
+                    },
+                    "type": "Effect\u003cr, e, Array\u003cb\u003e\u003e"
+                  }
+                ],
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "end": {
+                    "col": 64,
+                    "line": 18,
+                    "offset": 804
+                  },
+                  "start": {
+                    "col": 11,
+                    "line": 17,
+                    "offset": 718
+                  }
+                },
+                "type": "(Array\u003ca\u003e, a -\u003e Effect\u003cr, e, b\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003cb\u003e\u003e"
+              }
+            ],
+            "kind": "binding",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 64,
+                "line": 18,
+                "offset": 804
+              },
+              "start": {
+                "col": 1,
+                "line": 17,
+                "offset": 708
+              }
+            },
+            "text": "forEach",
+            "type": "(Array\u003ca\u003e, a -\u003e Effect\u003cr, e, b\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003cb\u003e\u003e"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "left"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "right"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "name",
+                        "role": "function",
+                        "span": {
+                          "end": {
+                            "col": 29,
+                            "line": 22,
+                            "offset": 965
+                          },
+                          "start": {
+                            "col": 25,
+                            "line": 22,
+                            "offset": 961
+                          }
+                        },
+                        "text": "Race",
+                        "type": "(Concurrency, Effect\u003cr, e, a\u003e, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 39,
+                            "line": 22,
+                            "offset": 975
+                          },
+                          "start": {
+                            "col": 30,
+                            "line": 22,
+                            "offset": 966
+                          }
+                        },
+                        "text": "Unbounded",
+                        "type": "Concurrency"
+                      },
+                      {
+                        "effect": {
+                          "a": "a",
+                          "arity": 0,
+                          "e": {
+                            "tags": [],
+                            "tail": "quill/concurrency/annotation/8/e"
+                          },
+                          "r": {
+                            "capabilities": [],
+                            "tail": "quill/concurrency/annotation/8/r"
+                          }
+                        },
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 45,
+                            "line": 22,
+                            "offset": 981
+                          },
+                          "start": {
+                            "col": 41,
+                            "line": 22,
+                            "offset": 977
+                          }
+                        },
+                        "text": "left",
+                        "type": "Effect\u003cr, e, a\u003e"
+                      },
+                      {
+                        "effect": {
+                          "a": "a",
+                          "arity": 0,
+                          "e": {
+                            "tags": [],
+                            "tail": "quill/concurrency/annotation/8/e"
+                          },
+                          "r": {
+                            "capabilities": [],
+                            "tail": "quill/concurrency/annotation/8/r"
+                          }
+                        },
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 52,
+                            "line": 22,
+                            "offset": 988
+                          },
+                          "start": {
+                            "col": 47,
+                            "line": 22,
+                            "offset": 983
+                          }
+                        },
+                        "text": "right",
+                        "type": "Effect\u003cr, e, a\u003e"
+                      }
+                    ],
+                    "effect": {
+                      "a": "a",
+                      "arity": 0,
+                      "e": {
+                        "tags": [],
+                        "tail": "quill/concurrency/annotation/8/e"
+                      },
+                      "r": {
+                        "capabilities": [],
+                        "tail": "quill/concurrency/annotation/8/r"
+                      }
+                    },
+                    "kind": "call",
+                    "role": "body",
+                    "span": {
+                      "end": {
+                        "col": 53,
+                        "line": 22,
+                        "offset": 989
+                      },
+                      "start": {
+                        "col": 25,
+                        "line": 22,
+                        "offset": 961
+                      }
+                    },
+                    "type": "Effect\u003cr, e, a\u003e"
+                  }
+                ],
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "end": {
+                    "col": 53,
+                    "line": 22,
+                    "offset": 989
+                  },
+                  "start": {
+                    "col": 8,
+                    "line": 22,
+                    "offset": 944
+                  }
+                },
+                "type": "(Effect\u003cr, e, a\u003e, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+              }
+            ],
+            "kind": "binding",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 53,
+                "line": 22,
+                "offset": 989
+              },
+              "start": {
+                "col": 1,
+                "line": 22,
+                "offset": 937
+              }
+            },
+            "text": "race",
+            "type": "(Effect\u003cr, e, a\u003e, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "concurrency"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "self"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "name",
+                        "role": "function",
+                        "span": {
+                          "end": {
+                            "col": 57,
+                            "line": 26,
+                            "offset": 1193
+                          },
+                          "start": {
+                            "col": 42,
+                            "line": 26,
+                            "offset": 1178
+                          }
+                        },
+                        "text": "WithConcurrency",
+                        "type": "(Concurrency, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 69,
+                            "line": 26,
+                            "offset": 1205
+                          },
+                          "start": {
+                            "col": 58,
+                            "line": 26,
+                            "offset": 1194
+                          }
+                        },
+                        "text": "concurrency",
+                        "type": "Concurrency"
+                      },
+                      {
+                        "effect": {
+                          "a": "a",
+                          "arity": 0,
+                          "e": {
+                            "tags": [],
+                            "tail": "quill/concurrency/annotation/10/e"
+                          },
+                          "r": {
+                            "capabilities": [],
+                            "tail": "quill/concurrency/annotation/10/r"
+                          }
+                        },
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 75,
+                            "line": 26,
+                            "offset": 1211
+                          },
+                          "start": {
+                            "col": 71,
+                            "line": 26,
+                            "offset": 1207
+                          }
+                        },
+                        "text": "self",
+                        "type": "Effect\u003cr, e, a\u003e"
+                      }
+                    ],
+                    "effect": {
+                      "a": "a",
+                      "arity": 0,
+                      "e": {
+                        "tags": [],
+                        "tail": "quill/concurrency/annotation/10/e"
+                      },
+                      "r": {
+                        "capabilities": [],
+                        "tail": "quill/concurrency/annotation/10/r"
+                      }
+                    },
+                    "kind": "call",
+                    "role": "body",
+                    "span": {
+                      "end": {
+                        "col": 76,
+                        "line": 26,
+                        "offset": 1212
+                      },
+                      "start": {
+                        "col": 42,
+                        "line": 26,
+                        "offset": 1178
+                      }
+                    },
+                    "type": "Effect\u003cr, e, a\u003e"
+                  }
+                ],
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "end": {
+                    "col": 76,
+                    "line": 26,
+                    "offset": 1212
+                  },
+                  "start": {
+                    "col": 19,
+                    "line": 26,
+                    "offset": 1155
+                  }
+                },
+                "type": "(Concurrency, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+              }
+            ],
+            "kind": "binding",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 76,
+                "line": 26,
+                "offset": 1212
+              },
+              "start": {
+                "col": 1,
+                "line": 26,
+                "offset": 1137
+              }
+            },
+            "text": "withConcurrency",
+            "type": "(Concurrency, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "effects"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "options"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "name",
+                        "role": "function",
+                        "span": {
+                          "end": {
+                            "col": 18,
+                            "line": 31,
+                            "offset": 1449
+                          },
+                          "start": {
+                            "col": 3,
+                            "line": 31,
+                            "offset": 1434
+                          }
+                        },
+                        "text": "withConcurrency",
+                        "type": "(Concurrency, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+                      },
+                      {
+                        "children": [
+                          {
+                            "kind": "name",
+                            "role": "value",
+                            "span": {
+                              "end": {
+                                "col": 26,
+                                "line": 31,
+                                "offset": 1457
+                              },
+                              "start": {
+                                "col": 19,
+                                "line": 31,
+                                "offset": 1450
+                              }
+                            },
+                            "text": "options",
+                            "type": "{ concurrency: Concurrency }"
+                          }
+                        ],
+                        "kind": "select",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 38,
+                            "line": 31,
+                            "offset": 1469
+                          },
+                          "start": {
+                            "col": 19,
+                            "line": 31,
+                            "offset": 1450
+                          }
+                        },
+                        "text": "concurrency",
+                        "type": "Concurrency"
+                      },
+                      {
+                        "children": [
+                          {
+                            "kind": "protocol-read",
+                            "role": "function",
+                            "span": {
+                              "end": {
+                                "col": 53,
+                                "line": 31,
+                                "offset": 1484
+                              },
+                              "start": {
+                                "col": 40,
+                                "line": 31,
+                                "offset": 1471
+                              }
+                            },
+                            "text": "Gather.gather",
+                            "type": "input -\u003e Effect\u003cr, e, a\u003e"
+                          },
+                          {
+                            "kind": "name",
+                            "role": "argument",
+                            "span": {
+                              "end": {
+                                "col": 61,
+                                "line": 31,
+                                "offset": 1492
+                              },
+                              "start": {
+                                "col": 54,
+                                "line": 31,
+                                "offset": 1485
+                              }
+                            },
+                            "text": "effects",
+                            "type": "input"
+                          }
+                        ],
+                        "effect": {
+                          "a": "a",
+                          "arity": 0,
+                          "e": {
+                            "tags": [],
+                            "tail": "quill/concurrency/annotation/12/e"
+                          },
+                          "r": {
+                            "capabilities": [],
+                            "tail": "quill/concurrency/annotation/12/r"
+                          }
+                        },
+                        "kind": "call",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 62,
+                            "line": 31,
+                            "offset": 1493
+                          },
+                          "start": {
+                            "col": 40,
+                            "line": 31,
+                            "offset": 1471
+                          }
+                        },
+                        "type": "Effect\u003cr, e, a\u003e"
+                      }
+                    ],
+                    "effect": {
+                      "a": "a",
+                      "arity": 0,
+                      "e": {
+                        "tags": [],
+                        "tail": "quill/concurrency/annotation/12/e"
+                      },
+                      "r": {
+                        "capabilities": [],
+                        "tail": "quill/concurrency/annotation/12/r"
+                      }
+                    },
+                    "kind": "call",
+                    "role": "body",
+                    "span": {
+                      "end": {
+                        "col": 63,
+                        "line": 31,
+                        "offset": 1494
+                      },
+                      "start": {
+                        "col": 3,
+                        "line": 31,
+                        "offset": 1434
+                      }
+                    },
+                    "type": "Effect\u003cr, e, a\u003e"
+                  }
+                ],
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "end": {
+                    "col": 63,
+                    "line": 31,
+                    "offset": 1494
+                  },
+                  "start": {
+                    "col": 7,
+                    "line": 30,
+                    "offset": 1410
+                  }
+                },
+                "type": "(input, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, a\u003e"
+              }
+            ],
+            "kind": "binding",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 63,
+                "line": 31,
+                "offset": 1494
+              },
+              "start": {
+                "col": 1,
+                "line": 30,
+                "offset": 1404
+              }
+            },
+            "text": "all",
+            "type": "(input, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, a\u003e"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "effects"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      },
+                      "start": {
+                        "col": 0,
+                        "line": 0,
+                        "offset": 0
+                      }
+                    },
+                    "text": "options"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "name",
+                        "role": "function",
+                        "span": {
+                          "end": {
+                            "col": 10,
+                            "line": 36,
+                            "offset": 1689
+                          },
+                          "start": {
+                            "col": 3,
+                            "line": 36,
+                            "offset": 1682
+                          }
+                        },
+                        "text": "forEach",
+                        "type": "(Array\u003cEffect\u003cr, e, a\u003e\u003e, Effect\u003cr, e, a\u003e -\u003e Effect\u003cr, e, a\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003ca\u003e\u003e"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 18,
+                            "line": 36,
+                            "offset": 1697
+                          },
+                          "start": {
+                            "col": 11,
+                            "line": 36,
+                            "offset": 1690
+                          }
+                        },
+                        "text": "effects",
+                        "type": "Array\u003cEffect\u003cr, e, a\u003e\u003e"
+                      },
+                      {
+                        "children": [
+                          {
+                            "kind": "parameter",
+                            "span": {
+                              "end": {
+                                "col": 0,
+                                "line": 0,
+                                "offset": 0
+                              },
+                              "start": {
+                                "col": 0,
+                                "line": 0,
+                                "offset": 0
+                              }
+                            },
+                            "text": "effect"
+                          },
+                          {
+                            "effect": {
+                              "a": "a",
+                              "arity": 0,
+                              "e": {
+                                "tags": [],
+                                "tail": "quill/concurrency/annotation/14/e"
+                              },
+                              "r": {
+                                "capabilities": [],
+                                "tail": "quill/concurrency/annotation/14/r"
+                              }
+                            },
+                            "kind": "name",
+                            "role": "body",
+                            "span": {
+                              "end": {
+                                "col": 38,
+                                "line": 36,
+                                "offset": 1717
+                              },
+                              "start": {
+                                "col": 32,
+                                "line": 36,
+                                "offset": 1711
+                              }
+                            },
+                            "text": "effect",
+                            "type": "Effect\u003cr, e, a\u003e"
+                          }
+                        ],
+                        "kind": "lambda",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 38,
+                            "line": 36,
+                            "offset": 1717
+                          },
+                          "start": {
+                            "col": 20,
+                            "line": 36,
+                            "offset": 1699
+                          }
+                        },
+                        "type": "Effect\u003cr, e, a\u003e -\u003e Effect\u003cr, e, a\u003e"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 47,
+                            "line": 36,
+                            "offset": 1726
+                          },
+                          "start": {
+                            "col": 40,
+                            "line": 36,
+                            "offset": 1719
+                          }
+                        },
+                        "text": "options",
+                        "type": "{ concurrency: Concurrency }"
+                      }
+                    ],
+                    "effect": {
+                      "a": "Array\u003ca\u003e",
+                      "arity": 0,
+                      "e": {
+                        "tags": [],
+                        "tail": "quill/concurrency/annotation/14/e"
+                      },
+                      "r": {
+                        "capabilities": [],
+                        "tail": "quill/concurrency/annotation/14/r"
+                      }
+                    },
+                    "kind": "call",
+                    "role": "body",
+                    "span": {
+                      "end": {
+                        "col": 48,
+                        "line": 36,
+                        "offset": 1727
+                      },
+                      "start": {
+                        "col": 3,
+                        "line": 36,
+                        "offset": 1682
+                      }
+                    },
+                    "type": "Effect\u003cr, e, Array\u003ca\u003e\u003e"
+                  }
+                ],
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "end": {
+                    "col": 48,
+                    "line": 36,
+                    "offset": 1727
+                  },
+                  "start": {
+                    "col": 12,
+                    "line": 35,
+                    "offset": 1658
+                  }
+                },
+                "type": "(Array\u003cEffect\u003cr, e, a\u003e\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003ca\u003e\u003e"
+              }
+            ],
+            "kind": "binding",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 48,
+                "line": 36,
+                "offset": 1727
+              },
+              "start": {
+                "col": 1,
+                "line": 35,
+                "offset": 1647
+              }
+            },
+            "text": "allArray",
+            "type": "(Array\u003cEffect\u003cr, e, a\u003e\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003ca\u003e\u003e"
+          }
+        ],
+        "kind": "program",
+        "span": {
+          "end": {
+            "col": 48,
+            "line": 36,
+            "offset": 1727
+          },
+          "start": {
+            "col": 1,
+            "line": 17,
+            "offset": 708
+          }
+        },
+        "text": "quill/concurrency"
+      },
+      "emitted": "import { ForEach, Race, WithConcurrency } from \"/quill-runtime/index.js\";\n\nexport const forEach = (items, f, options) =\u003e ForEach(options.concurrency, items, (item, index) =\u003e f(item));\n\nexport const race = (left, right) =\u003e Race({ _tag: \"Unbounded\" }, left, right);\n\nexport const withConcurrency = (concurrency, self) =\u003e WithConcurrency(concurrency, self);\n\nexport const all = ($dictarg0, effects, options) =\u003e withConcurrency(options.concurrency, $dictarg0.gather(effects));\n\nexport const allArray = (effects, options) =\u003e forEach(effects, (effect) =\u003e effect, options);\n",
+      "module": "quill/concurrency.js",
+      "name": "quill/concurrency",
+      "parse": {
+        "children": [
+          {
+            "children": [
+              {
+                "kind": "constructor",
+                "span": {
+                  "end": {
+                    "col": 15,
+                    "line": 4,
+                    "offset": 198
+                  },
+                  "start": {
+                    "col": 5,
+                    "line": 4,
+                    "offset": 188
+                  }
+                },
+                "text": "Sequential"
+              },
+              {
+                "children": [
+                  {
+                    "kind": "field",
+                    "span": {
+                      "end": {
+                        "col": 25,
+                        "line": 5,
+                        "offset": 223
+                      },
+                      "start": {
+                        "col": 15,
+                        "line": 5,
+                        "offset": 213
+                      }
+                    },
+                    "text": "limit",
+                    "type": "int"
+                  }
+                ],
+                "kind": "constructor",
+                "span": {
+                  "end": {
+                    "col": 27,
+                    "line": 5,
+                    "offset": 225
+                  },
+                  "start": {
+                    "col": 5,
+                    "line": 5,
+                    "offset": 203
+                  }
+                },
+                "text": "Bounded"
+              },
+              {
+                "kind": "constructor",
+                "span": {
+                  "end": {
+                    "col": 14,
+                    "line": 6,
+                    "offset": 239
+                  },
+                  "start": {
+                    "col": 5,
+                    "line": 6,
+                    "offset": 230
+                  }
+                },
+                "text": "Unbounded"
+              },
+              {
+                "kind": "constructor",
+                "span": {
+                  "end": {
+                    "col": 12,
+                    "line": 7,
+                    "offset": 251
+                  },
+                  "start": {
+                    "col": 5,
+                    "line": 7,
+                    "offset": 244
+                  }
+                },
+                "text": "Inherit"
+              }
+            ],
+            "kind": "type",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 12,
+                "line": 7,
+                "offset": 251
+              },
+              "start": {
+                "col": 1,
+                "line": 3,
+                "offset": 161
+              }
+            },
+            "text": "Concurrency"
+          },
+          {
+            "kind": "unknown",
+            "span": {
+              "end": {
+                "col": 0,
+                "line": 0,
+                "offset": 0
+              },
+              "start": {
+                "col": 0,
+                "line": 0,
+                "offset": 0
+              }
+            }
+          },
+          {
+            "kind": "signature",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 105,
+                "line": 16,
+                "offset": 707
+              },
+              "start": {
+                "col": 1,
+                "line": 16,
+                "offset": 603
+              }
+            },
+            "text": "forEach",
+            "type": "(Array\u003ca\u003e, a -\u003e Effect\u003cr, e, b\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003cb\u003e\u003e"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 17,
+                        "line": 17,
+                        "offset": 724
+                      },
+                      "start": {
+                        "col": 12,
+                        "line": 17,
+                        "offset": 719
+                      }
+                    },
+                    "text": "items"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 20,
+                        "line": 17,
+                        "offset": 727
+                      },
+                      "start": {
+                        "col": 19,
+                        "line": 17,
+                        "offset": 726
+                      }
+                    },
+                    "text": "f"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 29,
+                        "line": 17,
+                        "offset": 736
+                      },
+                      "start": {
+                        "col": 22,
+                        "line": 17,
+                        "offset": 729
+                      }
+                    },
+                    "text": "options"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "name",
+                        "role": "function",
+                        "span": {
+                          "end": {
+                            "col": 10,
+                            "line": 18,
+                            "offset": 750
+                          },
+                          "start": {
+                            "col": 3,
+                            "line": 18,
+                            "offset": 743
+                          }
+                        },
+                        "text": "ForEach",
+                        "type": "a4"
+                      },
+                      {
+                        "children": [
+                          {
+                            "kind": "name",
+                            "role": "value",
+                            "span": {
+                              "end": {
+                                "col": 18,
+                                "line": 18,
+                                "offset": 758
+                              },
+                              "start": {
+                                "col": 11,
+                                "line": 18,
+                                "offset": 751
+                              }
+                            },
+                            "text": "options",
+                            "type": "a5"
+                          }
+                        ],
+                        "kind": "select",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 30,
+                            "line": 18,
+                            "offset": 770
+                          },
+                          "start": {
+                            "col": 11,
+                            "line": 18,
+                            "offset": 751
+                          }
+                        },
+                        "text": "concurrency",
+                        "type": "a6"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 37,
+                            "line": 18,
+                            "offset": 777
+                          },
+                          "start": {
+                            "col": 32,
+                            "line": 18,
+                            "offset": 772
+                          }
+                        },
+                        "text": "items",
+                        "type": "a7"
+                      },
+                      {
+                        "children": [
+                          {
+                            "kind": "parameter",
+                            "span": {
+                              "end": {
+                                "col": 44,
+                                "line": 18,
+                                "offset": 784
+                              },
+                              "start": {
+                                "col": 40,
+                                "line": 18,
+                                "offset": 780
+                              }
+                            },
+                            "text": "item"
+                          },
+                          {
+                            "kind": "parameter",
+                            "span": {
+                              "end": {
+                                "col": 51,
+                                "line": 18,
+                                "offset": 791
+                              },
+                              "start": {
+                                "col": 46,
+                                "line": 18,
+                                "offset": 786
+                              }
+                            },
+                            "text": "index"
+                          },
+                          {
+                            "children": [
+                              {
+                                "kind": "name",
+                                "role": "function",
+                                "span": {
+                                  "end": {
+                                    "col": 57,
+                                    "line": 18,
+                                    "offset": 797
+                                  },
+                                  "start": {
+                                    "col": 56,
+                                    "line": 18,
+                                    "offset": 796
+                                  }
+                                },
+                                "text": "f",
+                                "type": "a10"
+                              },
+                              {
+                                "kind": "name",
+                                "role": "argument",
+                                "span": {
+                                  "end": {
+                                    "col": 62,
+                                    "line": 18,
+                                    "offset": 802
+                                  },
+                                  "start": {
+                                    "col": 58,
+                                    "line": 18,
+                                    "offset": 798
+                                  }
+                                },
+                                "text": "item",
+                                "type": "a11"
+                              }
+                            ],
+                            "kind": "call",
+                            "role": "body",
+                            "span": {
+                              "end": {
+                                "col": 63,
+                                "line": 18,
+                                "offset": 803
+                              },
+                              "start": {
+                                "col": 56,
+                                "line": 18,
+                                "offset": 796
+                              }
+                            },
+                            "type": "a12"
+                          }
+                        ],
+                        "kind": "lambda",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 63,
+                            "line": 18,
+                            "offset": 803
+                          },
+                          "start": {
+                            "col": 39,
+                            "line": 18,
+                            "offset": 779
+                          }
+                        },
+                        "type": "(a8, a9) -\u003e a12"
+                      }
+                    ],
+                    "kind": "call",
+                    "role": "body",
+                    "span": {
+                      "end": {
+                        "col": 64,
+                        "line": 18,
+                        "offset": 804
+                      },
+                      "start": {
+                        "col": 3,
+                        "line": 18,
+                        "offset": 743
+                      }
+                    },
+                    "type": "a14"
+                  }
+                ],
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "end": {
+                    "col": 64,
+                    "line": 18,
+                    "offset": 804
+                  },
+                  "start": {
+                    "col": 11,
+                    "line": 17,
+                    "offset": 718
+                  }
+                },
+                "type": "(a1, a2, a3) -\u003e a14"
+              }
+            ],
+            "kind": "value",
+            "span": {
+              "end": {
+                "col": 64,
+                "line": 18,
+                "offset": 804
+              },
+              "start": {
+                "col": 1,
+                "line": 17,
+                "offset": 708
+              }
+            },
+            "text": "forEach",
+            "type": "\u003cunknown\u003e"
+          },
+          {
+            "kind": "signature",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 65,
+                "line": 21,
+                "offset": 936
+              },
+              "start": {
+                "col": 1,
+                "line": 21,
+                "offset": 872
+              }
+            },
+            "text": "race",
+            "type": "(Effect\u003cr, e, a\u003e, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 13,
+                        "line": 22,
+                        "offset": 949
+                      },
+                      "start": {
+                        "col": 9,
+                        "line": 22,
+                        "offset": 945
+                      }
+                    },
+                    "text": "left"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 20,
+                        "line": 22,
+                        "offset": 956
+                      },
+                      "start": {
+                        "col": 15,
+                        "line": 22,
+                        "offset": 951
+                      }
+                    },
+                    "text": "right"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "name",
+                        "role": "function",
+                        "span": {
+                          "end": {
+                            "col": 29,
+                            "line": 22,
+                            "offset": 965
+                          },
+                          "start": {
+                            "col": 25,
+                            "line": 22,
+                            "offset": 961
+                          }
+                        },
+                        "text": "Race",
+                        "type": "a18"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 39,
+                            "line": 22,
+                            "offset": 975
+                          },
+                          "start": {
+                            "col": 30,
+                            "line": 22,
+                            "offset": 966
+                          }
+                        },
+                        "text": "Unbounded",
+                        "type": "a19"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 45,
+                            "line": 22,
+                            "offset": 981
+                          },
+                          "start": {
+                            "col": 41,
+                            "line": 22,
+                            "offset": 977
+                          }
+                        },
+                        "text": "left",
+                        "type": "a20"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 52,
+                            "line": 22,
+                            "offset": 988
+                          },
+                          "start": {
+                            "col": 47,
+                            "line": 22,
+                            "offset": 983
+                          }
+                        },
+                        "text": "right",
+                        "type": "a21"
+                      }
+                    ],
+                    "kind": "call",
+                    "role": "body",
+                    "span": {
+                      "end": {
+                        "col": 53,
+                        "line": 22,
+                        "offset": 989
+                      },
+                      "start": {
+                        "col": 25,
+                        "line": 22,
+                        "offset": 961
+                      }
+                    },
+                    "type": "a22"
+                  }
+                ],
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "end": {
+                    "col": 53,
+                    "line": 22,
+                    "offset": 989
+                  },
+                  "start": {
+                    "col": 8,
+                    "line": 22,
+                    "offset": 944
+                  }
+                },
+                "type": "(a16, a17) -\u003e a22"
+              }
+            ],
+            "kind": "value",
+            "span": {
+              "end": {
+                "col": 53,
+                "line": 22,
+                "offset": 989
+              },
+              "start": {
+                "col": 1,
+                "line": 22,
+                "offset": 937
+              }
+            },
+            "text": "race",
+            "type": "\u003cunknown\u003e"
+          },
+          {
+            "kind": "signature",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 72,
+                "line": 25,
+                "offset": 1136
+              },
+              "start": {
+                "col": 1,
+                "line": 25,
+                "offset": 1065
+              }
+            },
+            "text": "withConcurrency",
+            "type": "(Concurrency, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 31,
+                        "line": 26,
+                        "offset": 1167
+                      },
+                      "start": {
+                        "col": 20,
+                        "line": 26,
+                        "offset": 1156
+                      }
+                    },
+                    "text": "concurrency"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 37,
+                        "line": 26,
+                        "offset": 1173
+                      },
+                      "start": {
+                        "col": 33,
+                        "line": 26,
+                        "offset": 1169
+                      }
+                    },
+                    "text": "self"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "name",
+                        "role": "function",
+                        "span": {
+                          "end": {
+                            "col": 57,
+                            "line": 26,
+                            "offset": 1193
+                          },
+                          "start": {
+                            "col": 42,
+                            "line": 26,
+                            "offset": 1178
+                          }
+                        },
+                        "text": "WithConcurrency",
+                        "type": "a26"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 69,
+                            "line": 26,
+                            "offset": 1205
+                          },
+                          "start": {
+                            "col": 58,
+                            "line": 26,
+                            "offset": 1194
+                          }
+                        },
+                        "text": "concurrency",
+                        "type": "a27"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 75,
+                            "line": 26,
+                            "offset": 1211
+                          },
+                          "start": {
+                            "col": 71,
+                            "line": 26,
+                            "offset": 1207
+                          }
+                        },
+                        "text": "self",
+                        "type": "a28"
+                      }
+                    ],
+                    "kind": "call",
+                    "role": "body",
+                    "span": {
+                      "end": {
+                        "col": 76,
+                        "line": 26,
+                        "offset": 1212
+                      },
+                      "start": {
+                        "col": 42,
+                        "line": 26,
+                        "offset": 1178
+                      }
+                    },
+                    "type": "a29"
+                  }
+                ],
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "end": {
+                    "col": 76,
+                    "line": 26,
+                    "offset": 1212
+                  },
+                  "start": {
+                    "col": 19,
+                    "line": 26,
+                    "offset": 1155
+                  }
+                },
+                "type": "(a24, a25) -\u003e a29"
+              }
+            ],
+            "kind": "value",
+            "span": {
+              "end": {
+                "col": 76,
+                "line": 26,
+                "offset": 1212
+              },
+              "start": {
+                "col": 1,
+                "line": 26,
+                "offset": 1137
+              }
+            },
+            "text": "withConcurrency",
+            "type": "\u003cunknown\u003e"
+          },
+          {
+            "kind": "signature",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 103,
+                "line": 29,
+                "offset": 1403
+              },
+              "start": {
+                "col": 1,
+                "line": 29,
+                "offset": 1301
+              }
+            },
+            "text": "all",
+            "type": "(input, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, a\u003e"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 15,
+                        "line": 30,
+                        "offset": 1418
+                      },
+                      "start": {
+                        "col": 8,
+                        "line": 30,
+                        "offset": 1411
+                      }
+                    },
+                    "text": "effects"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 24,
+                        "line": 30,
+                        "offset": 1427
+                      },
+                      "start": {
+                        "col": 17,
+                        "line": 30,
+                        "offset": 1420
+                      }
+                    },
+                    "text": "options"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "name",
+                        "role": "function",
+                        "span": {
+                          "end": {
+                            "col": 18,
+                            "line": 31,
+                            "offset": 1449
+                          },
+                          "start": {
+                            "col": 3,
+                            "line": 31,
+                            "offset": 1434
+                          }
+                        },
+                        "text": "withConcurrency",
+                        "type": "a33"
+                      },
+                      {
+                        "children": [
+                          {
+                            "kind": "name",
+                            "role": "value",
+                            "span": {
+                              "end": {
+                                "col": 26,
+                                "line": 31,
+                                "offset": 1457
+                              },
+                              "start": {
+                                "col": 19,
+                                "line": 31,
+                                "offset": 1450
+                              }
+                            },
+                            "text": "options",
+                            "type": "a34"
+                          }
+                        ],
+                        "kind": "select",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 38,
+                            "line": 31,
+                            "offset": 1469
+                          },
+                          "start": {
+                            "col": 19,
+                            "line": 31,
+                            "offset": 1450
+                          }
+                        },
+                        "text": "concurrency",
+                        "type": "a35"
+                      },
+                      {
+                        "children": [
+                          {
+                            "children": [
+                              {
+                                "kind": "name",
+                                "role": "value",
+                                "span": {
+                                  "end": {
+                                    "col": 46,
+                                    "line": 31,
+                                    "offset": 1477
+                                  },
+                                  "start": {
+                                    "col": 40,
+                                    "line": 31,
+                                    "offset": 1471
+                                  }
+                                },
+                                "text": "Gather",
+                                "type": "a36"
+                              }
+                            ],
+                            "kind": "select",
+                            "role": "function",
+                            "span": {
+                              "end": {
+                                "col": 53,
+                                "line": 31,
+                                "offset": 1484
+                              },
+                              "start": {
+                                "col": 40,
+                                "line": 31,
+                                "offset": 1471
+                              }
+                            },
+                            "text": "gather",
+                            "type": "a37"
+                          },
+                          {
+                            "kind": "name",
+                            "role": "argument",
+                            "span": {
+                              "end": {
+                                "col": 61,
+                                "line": 31,
+                                "offset": 1492
+                              },
+                              "start": {
+                                "col": 54,
+                                "line": 31,
+                                "offset": 1485
+                              }
+                            },
+                            "text": "effects",
+                            "type": "a38"
+                          }
+                        ],
+                        "kind": "call",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 62,
+                            "line": 31,
+                            "offset": 1493
+                          },
+                          "start": {
+                            "col": 40,
+                            "line": 31,
+                            "offset": 1471
+                          }
+                        },
+                        "type": "a39"
+                      }
+                    ],
+                    "kind": "call",
+                    "role": "body",
+                    "span": {
+                      "end": {
+                        "col": 63,
+                        "line": 31,
+                        "offset": 1494
+                      },
+                      "start": {
+                        "col": 3,
+                        "line": 31,
+                        "offset": 1434
+                      }
+                    },
+                    "type": "a40"
+                  }
+                ],
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "end": {
+                    "col": 63,
+                    "line": 31,
+                    "offset": 1494
+                  },
+                  "start": {
+                    "col": 7,
+                    "line": 30,
+                    "offset": 1410
+                  }
+                },
+                "type": "(a31, a32) -\u003e a40"
+              }
+            ],
+            "kind": "value",
+            "span": {
+              "end": {
+                "col": 63,
+                "line": 31,
+                "offset": 1494
+              },
+              "start": {
+                "col": 1,
+                "line": 30,
+                "offset": 1404
+              }
+            },
+            "text": "all",
+            "type": "\u003cunknown\u003e"
+          },
+          {
+            "kind": "signature",
+            "public": true,
+            "span": {
+              "end": {
+                "col": 96,
+                "line": 34,
+                "offset": 1646
+              },
+              "start": {
+                "col": 1,
+                "line": 34,
+                "offset": 1551
+              }
+            },
+            "text": "allArray",
+            "type": "(Array\u003cEffect\u003cr, e, a\u003e\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003ca\u003e\u003e"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 20,
+                        "line": 35,
+                        "offset": 1666
+                      },
+                      "start": {
+                        "col": 13,
+                        "line": 35,
+                        "offset": 1659
+                      }
+                    },
+                    "text": "effects"
+                  },
+                  {
+                    "kind": "parameter",
+                    "span": {
+                      "end": {
+                        "col": 29,
+                        "line": 35,
+                        "offset": 1675
+                      },
+                      "start": {
+                        "col": 22,
+                        "line": 35,
+                        "offset": 1668
+                      }
+                    },
+                    "text": "options"
+                  },
+                  {
+                    "children": [
+                      {
+                        "kind": "name",
+                        "role": "function",
+                        "span": {
+                          "end": {
+                            "col": 10,
+                            "line": 36,
+                            "offset": 1689
+                          },
+                          "start": {
+                            "col": 3,
+                            "line": 36,
+                            "offset": 1682
+                          }
+                        },
+                        "text": "forEach",
+                        "type": "a44"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 18,
+                            "line": 36,
+                            "offset": 1697
+                          },
+                          "start": {
+                            "col": 11,
+                            "line": 36,
+                            "offset": 1690
+                          }
+                        },
+                        "text": "effects",
+                        "type": "a45"
+                      },
+                      {
+                        "children": [
+                          {
+                            "kind": "parameter",
+                            "span": {
+                              "end": {
+                                "col": 27,
+                                "line": 36,
+                                "offset": 1706
+                              },
+                              "start": {
+                                "col": 21,
+                                "line": 36,
+                                "offset": 1700
+                              }
+                            },
+                            "text": "effect"
+                          },
+                          {
+                            "kind": "name",
+                            "role": "body",
+                            "span": {
+                              "end": {
+                                "col": 38,
+                                "line": 36,
+                                "offset": 1717
+                              },
+                              "start": {
+                                "col": 32,
+                                "line": 36,
+                                "offset": 1711
+                              }
+                            },
+                            "text": "effect",
+                            "type": "a47"
+                          }
+                        ],
+                        "kind": "lambda",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 38,
+                            "line": 36,
+                            "offset": 1717
+                          },
+                          "start": {
+                            "col": 20,
+                            "line": 36,
+                            "offset": 1699
+                          }
+                        },
+                        "type": "a46 -\u003e a47"
+                      },
+                      {
+                        "kind": "name",
+                        "role": "argument",
+                        "span": {
+                          "end": {
+                            "col": 47,
+                            "line": 36,
+                            "offset": 1726
+                          },
+                          "start": {
+                            "col": 40,
+                            "line": 36,
+                            "offset": 1719
+                          }
+                        },
+                        "text": "options",
+                        "type": "a49"
+                      }
+                    ],
+                    "kind": "call",
+                    "role": "body",
+                    "span": {
+                      "end": {
+                        "col": 48,
+                        "line": 36,
+                        "offset": 1727
+                      },
+                      "start": {
+                        "col": 3,
+                        "line": 36,
+                        "offset": 1682
+                      }
+                    },
+                    "type": "a50"
+                  }
+                ],
+                "kind": "lambda",
+                "role": "body",
+                "span": {
+                  "end": {
+                    "col": 48,
+                    "line": 36,
+                    "offset": 1727
+                  },
+                  "start": {
+                    "col": 12,
+                    "line": 35,
+                    "offset": 1658
+                  }
+                },
+                "type": "(a42, a43) -\u003e a50"
+              }
+            ],
+            "kind": "value",
+            "span": {
+              "end": {
+                "col": 48,
+                "line": 36,
+                "offset": 1727
+              },
+              "start": {
+                "col": 1,
+                "line": 35,
+                "offset": 1647
+              }
+            },
+            "text": "allArray",
+            "type": "\u003cunknown\u003e"
+          }
+        ],
+        "kind": "file",
+        "span": {
+          "end": {
+            "col": 48,
+            "line": 36,
+            "offset": 1727
+          },
+          "start": {
+            "col": 1,
+            "line": 3,
+            "offset": 161
+          }
+        },
+        "text": "quill/concurrency"
+      },
+      "publicRow": {
+        "capabilities": []
+      },
+      "requirements": {
+        "capabilities": []
+      },
+      "sourceMap": "{\"version\":3,\"sources\":[\"quill/concurrency\"],\"sourcesContent\":[\"-- Concurrent combinators over the native scheduler. Concurrency values are the\\n-- ordinary Quill constructors; the runtime reads that same _tag representation.\\npub type Concurrency =\\n  | Sequential\\n  | Bounded { limit: int }\\n  | Unbounded\\n  | Inherit\\n\\nimport runtime {\\n  ForEach : (Concurrency, Array\\u003ca\\u003e, ((a, int) -\\u003e Effect\\u003cr, e, b\\u003e)) -\\u003e Effect\\u003cr, e, Array\\u003cb\\u003e\\u003e,\\n  Race : (Concurrency, Effect\\u003cr, e, a\\u003e, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e,\\n  WithConcurrency : (Concurrency, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e\\n}\\n\\n-- Options stay explicit: omitted fields are unfinished work (design.md#field-defaults).\\npub forEach : (Array\\u003ca\\u003e, (a -\\u003e Effect\\u003cr, e, b\\u003e), { concurrency: Concurrency }) -\\u003e Effect\\u003cr, e, Array\\u003cb\\u003e\\u003e\\nforEach = (items, f, options) -\\u003e\\n  ForEach(options.concurrency, items, (item, index) -\\u003e f(item))\\n\\n-- Race always races both sides under Unbounded (design.md#race).\\npub race : (Effect\\u003cr, e, a\\u003e, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e\\nrace = (left, right) -\\u003e Race(Unbounded, left, right)\\n\\n-- Fiber-scoped concurrency for Inherit (design.md#concurrency-argument).\\npub withConcurrency : (Concurrency, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e\\nwithConcurrency = (concurrency, self) -\\u003e WithConcurrency(concurrency, self)\\n\\n-- Heterogeneous record all through core Gather evidence (design.md#all-over-records).\\npub all : (Gather\\u003cinput, Effect\\u003cr, e, a\\u003e\\u003e) =\\u003e (input, { concurrency: Concurrency }) -\\u003e Effect\\u003cr, e, a\\u003e\\nall = (effects, options) -\\u003e\\n  withConcurrency(options.concurrency, Gather.gather(effects))\\n\\n-- Homogeneous array helper; distinct from record all.\\npub allArray : (Array\\u003cEffect\\u003cr, e, a\\u003e\\u003e, { concurrency: Concurrency }) -\\u003e Effect\\u003cr, e, Array\\u003ca\\u003e\\u003e\\nallArray = (effects, options) -\\u003e\\n  forEach(effects, (effect) -\\u003e effect, options)\\n\"],\"names\":[],\"mappings\":\";;AAgBA,8CACsC;;AAItC,qCAA8C;;AAI9C,sDAAsE;;AAItE,oDACqD;;AAIrD,8CACuC\"}"
     }
   ]
 }

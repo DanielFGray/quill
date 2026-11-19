@@ -16,7 +16,8 @@
 
 import "quill/prelude"
 
-import "quill/time" { IsoDate, Zone, utc, utcDay, plusDays, inZone, toIsoDay, toIsoInstant }
+import "quill/time" { IsoDate, Zone }
+import "quill/time" as Time
 
 -- A UTC instant as the clock writes it, `2026-10-11T17:40:04.522Z`.
 pub alias Instant = string
@@ -144,16 +145,16 @@ let rec rebuild = (entries, at, with) -> match at {
 -- parameter: effect-smos reads the host zone inside isoDate, so its tests
 -- give a different "today" on a machine east of UTC+6.
 isoDate : (ms: int, zone: Zone) -> IsoDate
-pub isoDate = (ms, zone) -> toIsoDay(inZone(ms, zone))
+pub isoDate = (ms, zone) -> Time.toIsoDay(Time.inZone(ms, zone))
 
 -- An instant as a history stamp: ISO-8601, UTC, milliseconds included.
 instant : (ms: int) -> Instant
-pub instant = ms -> toIsoInstant(ms)
+pub instant = ms -> Time.toIsoInstant(ms)
 
 -- The day `by` days after `day`; a negative `by` counts backwards. The
 -- arithmetic runs on UTC days so a zone that skips midnight cannot shift it.
 addDays : (day: IsoDate, by: int) -> IsoDate
-pub addDays = (day, by) -> toIsoDay(plusDays(utcDay(day), by))
+pub addDays = (day, by) -> Time.toIsoDay(Time.plusDays(Time.utcDay(day), by))
 
 -- ---------------------------------------------------------------------------
 -- Tests, ported from effect-smos test/entry.test.ts.
@@ -219,7 +220,7 @@ test "check finds a path again only while it still reaches an entry" = {
 -- every zone. Here the zone is an argument, so the test names it.
 -- 2026-10-05T13:45:00Z and 2026-01-01T00:00:00Z.
 test "isoDate names the calendar day an instant falls on in a zone" =
-  expect(isoDate(1791207900000, utc) == "2026-10-05" and isoDate(1767225600000, utc) == "2026-01-01")
+  expect(isoDate(1791207900000, Time.utc) == "2026-10-05" and isoDate(1767225600000, Time.utc) == "2026-01-01")
 
 test "addDays rolls over months, years and leap days" =
   expect(addDays("2026-10-11", 0) == "2026-10-11" and addDays("2026-10-11", 7) == "2026-10-18"

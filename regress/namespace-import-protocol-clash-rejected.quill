@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: namespace-import-protocol-clash-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: namespace Sized has the name of a protocol in this file
+-- feature: modules
+-- role: must-reject
+-- note: A protocol has members (Sized.size), so a namespace named like one would give Sized.size two readings, and it is refused at the import (design.md#namespace-imports).
+import "namespace-import-other-lib.quill" as Sized
+protocol Sized<a> { size: a -> int }
+main = ok(1)

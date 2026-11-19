@@ -676,6 +676,19 @@ box = Box { number: count }
 evidence = lemma(count)
 main = ok(id(read(origin) + read(Value { number: box.number }) + read(Empty)))
 `, "10"},
+		// design.md#namespace-imports: a namespace erases to the imported bindings, a
+		// constructor built here is matched by its declared tag, and a local or a
+		// parameter that shares a member's name is a different binding.
+		{"namespace", `import "lib.quill" as Lib
+import "lib.quill" { Red }
+read : Lib.Event -> int
+read = event -> match event { Lib.Empty -> 0, Lib.Value { number: n } -> n }
+count = 100
+shade : Lib.Color -> int
+shade = c -> match c { Lib.Red -> 1, Lib.Green -> 2 }
+apply = id -> Lib.id(id)
+main = ok(read(Lib.origin) + read(Lib.Value { number: Lib.count }) + count + shade(Red) + apply(1000))
+`, "1111"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()

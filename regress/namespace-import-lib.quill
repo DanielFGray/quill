@@ -1,0 +1,26 @@
+-- quill-regress
+-- id: namespace-import-lib
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: Support module for the namespace-import-* cases: a type with nullary and payload constructors, a value, a function, a refined type over a pure predicate, an error, a protocol with its generic operation, a private helper, and a service with a default layer.
+pub type Shape = Dot | Circle { r: int }
+pub one = 1
+pub area : Shape -> int
+area = s -> match s {
+  Dot -> 0,
+  Circle { r } -> r * r * 3
+}
+pub isSmall : int -> bool
+isSmall = n -> n < 10
+pub type Small = int where n -> isSmall(n)
+pub error TooBig { size: int }
+pub protocol Sized<a> {
+  size : a -> int
+}
+pub size : Sized<a> => a -> int
+size = Sized.size
+hidden = 7
+pub service meter : { read: unit -> int } default fixedMeter
+pub fixedMeter : Effect<{}, never, { meter: { read: unit -> int } }>
+fixedMeter = ok({ meter: { read: ignored -> 5 } })

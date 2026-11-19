@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: namespace-import-unknown-qualifier-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: Geo is not a namespace this file imports
+-- feature: modules
+-- role: must-reject
+-- note: An upper-case name after a dot always qualifies, so Geo.Dot without an import as Geo names nothing, and the report says Geo is no namespace here (design.md#namespace-imports).
+main = ok(Geo.Dot)

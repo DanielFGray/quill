@@ -18,7 +18,7 @@
 import "quill/prelude"
 
 import "./entry.quill" { Entry, blank, withState, locate }
-import "quill/time" { utc }
+import "quill/time" as Time
 import "./commands.quill" { remove }
 import "./app.quill" { Model, Message, Step, Pressed, SaveFailed, Command, Save, Exit, ListScreen, start, update, view }
 import "quill/fold/terminal" { Key, lines }
@@ -51,7 +51,7 @@ selected = model -> Array.find(screen(model), line -> String.startsWith(line, ">
 saved = commands -> Array.findLast(commands, c -> match c { Save -> true, _ -> false })
   |> Option.map(c -> match c { Save { tree } -> tree, _ -> [] })
 
-begin = entries -> start(entries, t1, utc, 14)
+begin = entries -> start(entries, t1, Time.utc, 14)
 
 test "the first frame names the screen and shows the tree" = {
   let shown = screen(begin([todo, loose]));

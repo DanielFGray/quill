@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: namespace-import-as-type-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: is the namespace of
+-- feature: modules
+-- role: must-reject
+-- note: A namespace is not a type either, so a signature that names it alone is refused like a value use (design.md#namespace-imports).
+import "namespace-import-lib.quill" as Geo
+size : Geo -> int
+size = g -> 1
+main = ok(1)
