@@ -841,7 +841,8 @@ func (c *Checker) typeImplementationFacts(implementation *syntax.ImplementDecl, 
 		diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.activePredicates
 		c.demands = nil
 		body := c.expandPredicateAliasExpr(fact.Body)
-		checked := c.inferPredicate(body, fact.Params, local, fact.Span)
+		var checked Expr
+		c.withOwnFieldConstraints(func() { checked = c.inferPredicate(body, fact.Params, local, fact.Span) })
 		typed := c.typedRequires(body, checked)
 		c.diagnostics, c.demands, c.activePredicates = c.diagnostics[:diagnostics], demands, constraints
 		fact.Body = typed

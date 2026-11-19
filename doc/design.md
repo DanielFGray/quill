@@ -1045,7 +1045,7 @@ The catalog uses this rule for its image `type` field without a conversion.
   same fields is not a V4.
 - <a id="field-access"></a>**Field access on an inferred parameter.** A dot on a value
   whose type the checker does not yet know gives the value the constraint "has field x
-  of type t". The constraint is an open record, `{ x: t | r }`. A record value meets it
+  of type t" ([below](#deferred-field-constraint)). A record value meets it
   by unification. A single-constructor ADT meets it through its one constructor's
   fields, because its values are the untagged object those fields make: the emitter
   writes no tag for one constructor, so `.x` reads the same property. An annotated
@@ -1058,6 +1058,32 @@ The catalog uses this rule for its image `type` field without a conversion.
   ([OverloadedRecordDot](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/overloaded_record_dot.html)),
   which GHC solves for every record type with field x. This language keeps S8 for
   multi-constructor types, which GHC accepts when the field is in every constructor.
+- <a id="deferred-field-constraint"></a>**A field read on an unknown type waits for the
+  type.** A dot on a value whose type is still an unsolved variable records the
+  constraint "t has field x of type a" and gives the read a fresh type `a`. The checker
+  solves the constraint as soon as `t` is known, by the shape `t` has: a named record or
+  a single-constructor ADT gives the field's declared type, a structural record gives the
+  row's field, any other type is the refusal "field access requires a record or
+  single-constructor ADT", and a field the record lacks is the refusal "no such field".
+  A named record stays nominal: it is never widened to a structural row to meet the
+  constraint, so `column("id", p -> p.id)` checks against `Column<Post, int>` because
+  `p` becomes `Post` before the read is solved, and a field `Post` lacks is refused at
+  the read. The default: a constraint still unsolved when the enclosing declaration's
+  inference ends becomes the open record `{ x: a | r }`, the row the read built before
+  the constraint existed, so `getId = p -> p.id` keeps its type `{ id: t | r } -> t`
+  and takes any two structural records with an `id`. A local `let` does not generalize,
+  so a let-bound lambda's constraint waits for the use that fixes its parameter. A
+  constraint solved late unifies the field's type with the type the read was already
+  used at, so a read used at a base type before its record is known does not widen a
+  refined field to that base; the declared type of the field must match. Prior art:
+  GHC's `HasField` solves `HasField "x" r a` once `r` is a concrete datatype with field
+  x in scope, and keeps the constraint in the function's type until then
+  ([HasField](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/hasfield.html)).
+  This language defaults an unsolved read to an open record where GHC keeps the
+  constraint, because a Quill function type carries rows and no field constraints.
+  OCaml ties each field label to the record type that declares it, and "if the type of
+  the record or variant is known, OCaml can pick unambiguously the corresponding field"
+  ([record and variant disambiguation](https://ocaml.org/manual/5.2/coreexamples.html#ss:record-and-variant-disambiguation)).
 - <a id="type-and-constructor-share-a-name"></a>**Namespace.** The type and its
   constructor share the name, and `import { V4 }` brings both. The grammar's rule
   against duplicate declarations allows that pair and no other.

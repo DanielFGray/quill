@@ -612,6 +612,9 @@ type Checker struct {
 	foreignMembers          map[string]ForeignBinding
 	foreignTrusted          int
 	activePredicates        []types.Predicate
+	// fieldConstraints are the field reads waiting on an unsolved base type (field_constraint.go).
+	fieldConstraints []fieldConstraint
+	solvingFields    bool
 	// lambdaParameters holds the binding id of each parameter of a lambda, so a demand in
 	// its body can be traced to the parameters it names (inferred_precondition.go).
 	lambdaParameters map[*syntax.Lambda][]int
@@ -812,7 +815,11 @@ type unifySite struct {
 func (c *Checker) unifyAt(site unifySite, a, b types.Type) error {
 	c.u.Site = site
 	defer func() { c.u.Site = nil }()
-	return c.u.Unify(a, b)
+	err := c.u.Unify(a, b)
+	if err == nil {
+		c.solveFieldConstraints()
+	}
+	return err
 }
 
 // settlePreconditions reports the function types that unified with preconditions which
@@ -3306,6 +3313,7 @@ func (c *Checker) checkTest(d *syntax.TestDecl) Test {
 	e := c.infer(d.Body, nil, t)
 	c.currentBindingName = ""
 	c.flow(d.Span, d.Name, t, e.Info().Type, d.Body)
+	c.defaultFieldConstraints()
 	c.closeEffects(d.Span, d.Name, t)
 	c.solveQualifiers()
 	if unresolved := c.resolvePredicates(c.activePredicates, d.Span); len(unresolved) > 0 {
@@ -3375,6 +3383,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		if !c.flow(m.Span, "main", c.env["main"], e.Info().Type, m.Body) {
 			c.retainWrittenAliases("main")
 		}
+		c.defaultFieldConstraints()
 		c.closeEffects(m.Span, "main", c.env["main"])
 		c.solveQualifiers()
 		t := c.u.Resolve(c.env["main"])
@@ -3430,6 +3439,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 			}
 			c.retainWrittenAliases(name)
 		}
+		c.defaultFieldConstraints()
 	}
 	declared := c.signaturePredicates[name]
 	if len(declared) == 0 {
@@ -5587,61 +5597,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			}
 		}
 		v := c.infer(n.Value, local, nil)
-		var out types.Type = c.freshType()
-		resolved := c.u.Head(v.Info().Type)
-
-		// A refinement (named or inline) over a record: field access reads the base
-		// record's fields (design.md#refined-types-are-nominal). The result keeps a
-		// refinement only when the field's own type is one.
-		if c.isRefinement(resolved) {
-			resolved = c.refinementBase(resolved)
-		}
-
-		if record, ok := resolved.(types.RecordType); ok {
-			resolved = c.u.Resolve(record.Row())
-		}
-		if app, ok := resolved.(types.Apply); ok {
-			if constructors := c.constructorsOf(constructorID(app.Con)); len(constructors) == 1 {
-				if c.refuseOpaque(n.Span, constructors[0]) {
-					return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
-				}
-				ct, fields := c.instantiateConstructor(constructors[0])
-				result := ct
-				if f, ok := result.(types.Func); ok {
-					result = f.Result()
-				}
-				if ft := fields[n.Field]; ft != nil {
-					c.unify(n.Span, n.Field, resolved, result)
-					return &Select{ExprInfo: info(c.u.Resolve(ft)), Value: v, Field: n.Field}
-				}
-			}
-			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT field", nil, c.u.Resolve(resolved))
-			return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
-		}
-		if row, ok := resolved.(types.RowExtend); ok {
-			for {
-				if row.Label == n.Field {
-					return &Select{ExprInfo: info(c.instantiateServiceMember(row.Value())), Value: v, Field: n.Field}
-				}
-				tail, ok := c.u.Resolve(row.Tail()).(types.RowExtend)
-				if !ok {
-					break
-				}
-				row = tail
-			}
-			if _, open := c.u.Head(row.Tail()).(types.RowVar); !open {
-				c.report(n.Span, n.Field, "S8: record has no such field", nil, c.u.Resolve(resolved))
-				return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
-			}
-		} else if _, variable := resolved.(types.Var); !variable {
-			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT", nil, c.u.Resolve(resolved))
-			return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
-		}
-		row := types.Record(types.Member(n.Field, out, c.freshRow()))
-		if !c.unify(n.Span, n.Field, v.Info().Type, row) {
-			c.report(n.Span, n.Field, "S8: field access requires a record or single-constructor ADT", nil, resolved)
-		}
-		return &Select{ExprInfo: info(out), Value: v, Field: n.Field}
+		return &Select{ExprInfo: info(c.readField(n.Span, n.Field, v.Info().Type)), Value: v, Field: n.Field}
 	case *syntax.Unary:
 		v := c.infer(n.Operand, local, nil)
 		if n.Operator == syntax.Not {

@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: field-constraint-let-bound-lambda-accepted
+-- outcome: ACCEPTED
+-- feature: records
+-- role: must-compile
+-- note: design.md#deferred-field-constraint. A let-bound lambda is not generalized, so its field read waits until the lambda is used where a named record is expected.
+import "quill/prelude"
+type Post = { id: int, body: string }
+type Store = { select: Post -> int }
+store : Store
+store = {
+  let visible = p -> p.id;
+  Store { select: visible }
+}
+main = ok(())

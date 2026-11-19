@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: field-constraint-named-record-missing-field-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: this type has no field missing
+-- feature: records
+-- role: must-reject
+-- note: design.md#deferred-field-constraint. Control: once the deferred read meets the named record Post, a field Post lacks is refused at the read.
+import "quill/prelude"
+type Post = { id: int, body: string }
+type Column<row, a> = Column { name: string, read: row -> a }
+column : (name: string, read: row -> a) -> Column<row, a>
+column = (name, read) -> Column { name, read }
+ids : Column<Post, int>
+ids = column("missing", p -> p.missing)
+main = ok(())

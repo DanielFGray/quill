@@ -123,7 +123,7 @@ func (c *Checker) typedTest(pred types.PredicateExpr, names []string, nameTypes 
 	diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.activePredicates
 	c.demands = nil
 	c.u.Rigidly(signature, func() {
-		tree = c.inferPredicate(pred, names, local, syntax.Span{})
+		c.withOwnFieldConstraints(func() { tree = c.inferPredicate(pred, names, local, syntax.Span{}) })
 		// The uses in the predicate meet the constraints the signature already holds, which
 		// fix the types that a use alone leaves open (a functional dependency's result).
 		c.improveToFixpoint(append(slices.Clone(signature.Predicates), c.activePredicates...))

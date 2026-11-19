@@ -670,6 +670,7 @@ func (c *Checker) checkImplementationMethodBodies(implementation *syntax.Impleme
 		expected := scheme.Type
 		body := c.infer(method.Body, nil, expected)
 		c.flow(method.Span, method.Name, expected, body.Info().Type, method.Body)
+		c.defaultFieldConstraints()
 		c.solveQualifiers()
 		unresolved := c.resolvePredicates(c.activePredicates, method.Span)
 		for _, predicate := range unresolved {

@@ -71,7 +71,8 @@ func (c *Checker) typeSignaturePredicate(signature types.Qualified, span syntax.
 	c.u.Rigidly(signature, func() {
 		pred := c.expandPredicateAliasExpr(precondition.Predicate)
 		c.demands = nil
-		checked := c.inferPredicate(pred, precondition.Params, local, span)
+		var checked Expr
+		c.withOwnFieldConstraints(func() { checked = c.inferPredicate(pred, precondition.Params, local, span) })
 		typed = c.typedRequires(precondition.Predicate, checked)
 	})
 	c.diagnostics, c.demands, c.activePredicates = c.diagnostics[:diagnostics], demands, constraints

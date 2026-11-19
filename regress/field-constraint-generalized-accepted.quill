@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: field-constraint-generalized-accepted
+-- outcome: ACCEPTED
+-- feature: records
+-- role: must-compile
+-- note: design.md#deferred-field-constraint. A field read still unsolved when its binding generalizes defaults to an open record, so getId keeps the row-polymorphic type { id: t | r } -> t and takes two different structural records.
+import "quill/prelude"
+getId = p -> p.id
+a = getId({ id: 1, name: "a" })
+b = getId({ id: "x", extra: true })
+main = ok(())

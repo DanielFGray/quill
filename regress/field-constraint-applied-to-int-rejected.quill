@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: field-constraint-applied-to-int-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: but 5 has type int
+-- feature: records
+-- role: must-reject
+-- note: design.md#deferred-field-constraint. Control: an unsolved field read defaults to the open record { id: t | r }, so applying the generalized function to an int is a type mismatch.
+import "quill/prelude"
+getId = p -> p.id
+n = getId(5)
+main = ok(())

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: field-constraint-column-lambda-accepted
+-- outcome: ACCEPTED
+-- feature: records
+-- role: must-compile
+-- note: design.md#deferred-field-constraint. A field read on a lambda parameter whose type a later unification fixes as a named record waits for that type, so `p -> p.id` meets Column<Post, int>.
+import "quill/prelude"
+type Post = { id: int, body: string }
+type Column<row, a> = Column { name: string, read: row -> a }
+column : (name: string, read: row -> a) -> Column<row, a>
+column = (name, read) -> Column { name, read }
+ids : Column<Post, int>
+ids = column("id", p -> p.id)
+main = ok(())
