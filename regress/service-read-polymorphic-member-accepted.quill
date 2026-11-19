@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: service-read-polymorphic-member-accepted
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: design.md#services item "reading a service as a value". A member selected from the read value is instantiated at each use, so one `box.wrap` read is called at int and at string.
+service box : { wrap: a -> Array<a> }
+service user : { both: unit -> string }
+
+userLayer : Effect<{ box }, never, { user }>
+userLayer = do {
+  b <- box,
+  ok({ user: { both: () -> Int.toString(Array.length(b.wrap(1))) ++ Int.toString(Array.length(b.wrap("x"))) } })
+}
+
+main = ok(())

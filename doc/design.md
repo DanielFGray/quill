@@ -2301,6 +2301,25 @@ coherent surface, and adding a function does not add a capability.
    **Unsourced.** A hidden alias would keep the name out of scope but needs a second
    naming scheme in emission; the first library with two services that share a default
    name shows whether that is worth it.
+8. <a id="service-read-as-value"></a>**A service label used as an expression reads the
+   whole surface once.** `db <- sql` has type `Effect<{ sql: S }, never, S>`, where `S` is
+   the declared surface, and reads the service from the fiber's context when the Effect
+   runs. In a layer body that is build time, so the layer's methods close over `db` and
+   the service the layer provides names no dependency: `serverLayer : Effect<{ config },
+   never, { server }>` builds `server` from `cfg <- config`, and every caller of
+   `server.describe` needs only `server`. The emitted code is `Service("<label>")`, the
+   op a member read uses. A member selected from the read value is instantiated at each
+   use, as `sql.m(...)` is, and a call of it is a plain call of the member's function
+   type: its Effect result, if declared, is the member's own, and the call adds nothing
+   to R because the read already did. A label that no service declares stays an unbound
+   name. **Limit:** a signature cannot name the read value's type, so a helper that takes
+   `db` as a parameter has no written type for it; the type is inferred. No written form
+   for a service's surface type has been chosen (the `{ sql }` shorthand names a label
+   in R, not a value type). **Limit:** a member of a host-supplied service answers with
+   the host's raw value, because only the `label.member(...)` form lifts a Promise or a
+   plain answer into an Effect; a member read from the value is not lifted. **Unsourced.**
+   Effect's `yield* Sql` and ZIO's `ZIO.service` are the same shape; no Quill program
+   other than the regress cases reads a service this way yet.
 
 <a id="clock-capability"></a>
 

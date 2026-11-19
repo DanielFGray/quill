@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: service-read-undeclared-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: unbound name nothere
+-- feature: service-declarations
+-- role: must-reject
+-- note: Only a declared service label reads as a value; any other name stays unbound.
+main = do {
+  x <- nothere,
+  ok(x)
+}

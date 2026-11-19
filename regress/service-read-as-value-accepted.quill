@@ -1,0 +1,27 @@
+-- quill-regress
+-- id: service-read-as-value-accepted
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: design.md#services item "reading a service as a value". A layer binds a dependency with `cfg <- config` and its methods close over it, so `server` names no `config` and `server.describe` needs only `server`. The test runs it: `quill test -runtime runtime/js/index.js regress/service-read-as-value-accepted.quill` prints the text "port 80".
+service config : { port: unit -> int }
+service server : { describe: unit -> string }
+
+serverLayer : Effect<{ config }, never, { server }>
+serverLayer = do {
+  cfg <- config,
+  ok({ server: { describe: () -> "port " ++ Int.toString(cfg.port(())) } })
+}
+
+describeIt : Effect<{ server }, never, string>
+describeIt = server.describe(())
+
+main = do {
+  text <- provide { configs: ok({ config: { port: () -> 80 } }), servers: serverLayer } in server.describe(()),
+  ok(text)
+}
+
+test "a layer's method closes over the service it read" = do {
+  text <- provide { configs: ok({ config: { port: () -> 80 } }), servers: serverLayer } in describeIt,
+  expect(text == "port 80")
+}

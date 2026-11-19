@@ -63,6 +63,9 @@ type Name struct {
 	Representation types.Representation // set when Text names a constructor
 	Declaration    DeclarationID
 	Intrinsic      Intrinsic
+	// ServiceRead is the service label when this name reads the whole service
+	// surface as an Effect (design.md#services, reading a service as a value).
+	ServiceRead string
 }
 
 // DeclarationID identifies the module that introduced one global name.
@@ -4080,6 +4083,19 @@ func (c *Checker) serviceMethodType(label string, surface, member types.Type) ty
 	return c.u.OpenPositiveEffects(types.EffectOf(types.Record(types.Member(label, surface, types.RowEmpty{})), types.RowEmpty{}, method))
 }
 
+// instantiateServiceMember gives a member selected from a value of a service's
+// surface its own fresh variables, as a selection of `label.member` does. The
+// surface holds each member variable as a skolem named for the service, so a
+// member with none is a field of an ordinary record and stays as it is.
+func (c *Checker) instantiateServiceMember(member types.Type) types.Type {
+	for name := range c.u.Skolems(member) {
+		if strings.HasPrefix(name, "service/") {
+			return c.u.Instantiate(member)
+		}
+	}
+	return member
+}
+
 func serviceSurfaceType(methods []types.Entry) types.Type {
 	var row types.Type = types.RowEmpty{}
 	for i := len(methods) - 1; i >= 0; i-- {
@@ -5169,6 +5185,11 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		if name, ok := c.inferFactName(n, info); ok {
 			return name
 		}
+		if service, declared := c.services[n.Text]; declared {
+			surface := c.declaredSurface(n.Text, service)
+			read := types.EffectOf(types.Record(types.Member(n.Text, surface, types.RowEmpty{})), types.RowEmpty{}, surface)
+			return &Name{ExprInfo: info(c.u.OpenPositiveEffects(read)), Text: n.Text, ServiceRead: n.Text}
+		}
 		c.report(n.Span, n.Text, c.unboundMessage(n.Text, "unbound name "+n.Text, c.valueNamesInScope(local)), nil, nil)
 		return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 	case *syntax.Lambda:
@@ -5587,7 +5608,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		if row, ok := resolved.(types.RowExtend); ok {
 			for {
 				if row.Label == n.Field {
-					return &Select{ExprInfo: info(row.Value()), Value: v, Field: n.Field}
+					return &Select{ExprInfo: info(c.instantiateServiceMember(row.Value())), Value: v, Field: n.Field}
 				}
 				tail, ok := c.u.Resolve(row.Tail()).(types.RowExtend)
 				if !ok {
