@@ -82,7 +82,7 @@ pub withState = (e, to, at) -> { ...e, history: [...e.history, { at, state: to }
 -- by object identity (indexOf), which needs the view to hold the very object
 -- the tree holds. A value has no identity here, and a path says the same thing
 -- without one.
-pub type Path = Array<int>
+pub alias Path = Array<int>
 
 -- `at` reaches an entry of `tree`. Only this module states it: locate and
 -- check give a path with the fact, and replace and removeAt require it. So a
@@ -214,12 +214,11 @@ test "state names are free, and only the done set is terminal" = {
     and not isActionable(stated("a", "DONE"), doneStates))
 }
 
-test "terminal is a convention the caller owns, matched without regard to case" = {
+test "terminal is a convention the caller owns, matched without regard to case" =
   expect(isDone(stated("a", "done"), doneStates)
     and isDone(stated("a", "Cancelled"), doneStates)
     and isDone(stated("a", "BLOCKED"), ["BLOCKED"])
     and not isDone(stated("a", "DONE"), ["BLOCKED"]))
-}
 
 test "locate walks parents before children, and each path reaches its entry" = {
   let tree = [
@@ -238,22 +237,19 @@ test "check finds a path again only while it still reaches an entry" = {
     and check(removeAt(tree, [0]), [0, 0]) == None)
 }
 
-test "a calendar date is a real day, not just three numbers" = {
+test "a calendar date is a real day, not just three numbers" =
   expect(isCalendarDay("2028-02-29") and not isCalendarDay("2027-02-29")
     and not isCalendarDay("2026-02-30") and not isCalendarDay("2026-13-01")
     and not isCalendarDay("11/1") and not isCalendarDay("2026-1-1"))
-}
 
 -- effect-smos builds its instants from a local Date so the test holds in
 -- every zone. Here the zone is an argument, so the test names it.
-test "isoDate names the calendar day an instant falls on in a zone" = {
-  -- 2026-10-05T13:45:00Z and 2026-01-01T00:00:00Z.
+-- 2026-10-05T13:45:00Z and 2026-01-01T00:00:00Z.
+test "isoDate names the calendar day an instant falls on in a zone" =
   expect(isoDate(1791207900000, Zone.utc) == "2026-10-05" and isoDate(1767225600000, Zone.utc) == "2026-01-01")
-}
 
-test "addDays rolls over months, years and leap days" = {
+test "addDays rolls over months, years and leap days" =
   expect(addDays("2026-10-11", 0) == "2026-10-11" and addDays("2026-10-11", 7) == "2026-10-18"
     and addDays("2026-10-31", 1) == "2026-11-01" and addDays("2026-12-31", 1) == "2027-01-01"
     and addDays("2028-02-28", 1) == "2028-02-29" and addDays("2026-03-01", -1) == "2026-02-28"
     and addDays("2026-01-01", -1) == "2025-12-31")
-}
