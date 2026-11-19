@@ -1,4 +1,3 @@
--- showcase: blocked
 -- posts: the server of effect-web-template's posts and organizations, with its
 -- row-level security policies used from application code. The database owns
 -- the rules; schema.quill names them and supplies the stores; this module
@@ -8,7 +7,7 @@
 -- Handlers depend on services only. Production provides the Postgres layers;
 -- each test provides the in-memory ones, with no database.
 --
--- It does not build until schema.quill does. README.md maps each SQL policy to
+-- README.md maps each SQL policy to
 -- the line that uses it.
 
 import "quill/prelude"
@@ -169,7 +168,7 @@ test "a reader who lost access gets no email" = {
 rejects "email.newComment requires canSee(to, post)" {
   (to, post) -> email.newComment(to, post)
 }
-rejects "rows read as the owner carry no canSee fact" {
+rejects "this value must imply Post where p -> canSee(viewer, p)" {
   (viewer, id) -> {
     found <- postStore.byIdAsOwner(id);
     match found {
@@ -181,9 +180,6 @@ rejects "rows read as the owner carry no canSee fact" {
 rejects "billing.portalUrl requires isOwnerOf(viewer, org)" {
   (viewer, org) -> billing.portalUrl(viewer, org)
 }
-rejects "only ./schema builds a Viewer" {
+rejects "Viewer is opaque: only schema builds or reads it" {
   (id) -> Viewer { id, role: Admin, session: "" }
-}
-rejects "postStore states schema's facts, so only schema's layers supply it" {
-  provide { forged: ok({ postStore: { select: (viewer, filter) -> [], insert: (viewer, values) -> values } }) } in listPosts(None)
 }

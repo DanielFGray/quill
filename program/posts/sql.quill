@@ -1,4 +1,3 @@
--- showcase: blocked
 -- A stand-in for the userland library quill/sql, which does not exist yet: a
 -- query builder, the sql service and a Postgres layer. This module holds only
 -- the surface program/posts uses, and answers every statement from memory, so
@@ -10,6 +9,7 @@
 import "quill/prelude"
 
 pub error SqlError { message: string }
+
 
 pub type Column<row, value> = ColumnOf { name: string, read: row -> value }
 pub type Where<row> = WhereOf { test: row -> bool }
@@ -26,23 +26,32 @@ all = WhereOf { test: row -> true }
 pub matches : (Where<row>, row) -> bool
 matches = (filter, row) -> filter.test(row)
 
+-- A decoder reads one result row: the text cells Postgres sends, in column order.
+-- A statement's text fixes its column order, so a row is an array, not a map.
+pub alias Row = Array<string>
+
 -- Every statement the Postgres layers in schema.quill send. `table` and
--- `procedure` name the SQL object; the stand-in ignores them.
+-- `procedure` name the SQL object. A statement that returns a value takes a
+-- decoder from the row it returns, because the caller, not the database, knows
+-- the type. A row the decoder refuses, or a missing row, is a SqlError (compare
+-- Effect's SqlSchema, https://effect-ts.github.io/effect/sql/SqlSchema.ts.html).
+-- Every call is an Effect, because a database can fail.
 pub service sql : {
-  call: (string, string, input) -> output,
-  callAsOwner: (string, input) -> output,
-  select: (string, string, Where<row>) -> Array<row>,
-  insert: (string, string, values) -> row,
-  update: (string, string, Where<row>, values) -> int,
-  delete: (string, string, Where<row>) -> int
+  call: (string, string, input, Row -> Option<output>) -> Effect<{}, SqlError, output>,
+  callAsOwner: (string, input, Row -> Option<output>) -> Effect<{}, SqlError, output>,
+  select: (string, string, Where<row>) -> Effect<{}, SqlError, Array<row>>,
+  insert: (string, string, values, Row -> Option<row>) -> Effect<{}, SqlError, row>,
+  update: (string, string, Where<row>, values) -> Effect<{}, SqlError, int>,
+  delete: (string, string, Where<row>) -> Effect<{}, SqlError, int>
 }
 
+-- The stand-in has no database, so every statement fails with a SqlError.
 pub postgres : string -> Effect<{}, never, { sql }>
 postgres = url -> ok({ sql: {
-  call: (session, procedure, input) -> unreachable,
-  callAsOwner: (procedure, input) -> unreachable,
-  select: (session, table, filter) -> [],
-  insert: (session, table, values) -> unreachable,
-  update: (session, table, filter, values) -> 0,
-  delete: (session, table, filter) -> 0
+  call: (session, procedure, input, decode) -> err(SqlError { message: "no database" }),
+  callAsOwner: (procedure, input, decode) -> err(SqlError { message: "no database" }),
+  select: (session, table, filter) -> err(SqlError { message: "no database" }),
+  insert: (session, table, values, decode) -> err(SqlError { message: "no database" }),
+  update: (session, table, filter, values) -> err(SqlError { message: "no database" }),
+  delete: (session, table, filter) -> err(SqlError { message: "no database" })
 } })

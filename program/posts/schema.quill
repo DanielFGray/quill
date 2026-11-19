@@ -1,12 +1,10 @@
--- showcase: blocked
 -- The module a schema generator would emit for effect-web-template's
 -- app_public schema (pg-sourcerer task "Emit a Quill schema module from
 -- introspection"). Written by hand until the generator exists. Each item names
 -- the SQL object it comes from. The database owns every rule; this module names
 -- them, so application code can demand them.
 --
--- It does not build until these pieces land (quill task "Module-owned facts,
--- opaque types, and assume on foreign declarations"):
+-- It uses these pieces of the language:
 --   opaque type     only this module builds a Viewer
 --   fact            a predicate this module owns; with a body other modules can
 --                   reason with it, without one it is opaque
@@ -22,7 +20,7 @@
 
 import "quill/prelude"
 
-import "./sql.quill" { Where, SqlError, Column, column, matches, sql }
+import "./sql.quill" { Where, SqlError, Row, Column, column, matches, sql }
 
 -- Ids. One constructor each, so a PostId is never passed where a UserId is
 -- wanted. Tests build them, so they are not opaque.
@@ -81,20 +79,115 @@ pub service session : { viewer: unit -> Viewer }
 -- policies apply. The two owner reads bypass them and carry no fact, as the
 -- template's PgRootDB does.
 pub service postStore : {
-  select: (viewer: Viewer, filter: Where<Post>) -> Array<Post where p -> canSee(viewer, p)>,
-  insert: (viewer: Viewer, values: PostInsert) -> Post where p -> canEdit(viewer, p),
-  update: (viewer: Viewer, filter: Where<Post>, values: PostUpdate) -> int,
-  delete: (viewer: Viewer, filter: Where<Post>) -> int,
-  byIdAsOwner: (id: PostId) -> Option<Post>,
-  commentersAsOwner: (post: PostId) -> Array<User>
+  select: (viewer: Viewer, filter: Where<Post>) -> Effect<{}, SqlError, Array<Post where p -> canSee(viewer, p)>>,
+  insert: (viewer: Viewer, values: PostInsert) -> Effect<{}, SqlError, Post where p -> canEdit(viewer, p)>,
+  update: (viewer: Viewer, filter: Where<Post>, values: PostUpdate) -> Effect<{}, SqlError, int>,
+  delete: (viewer: Viewer, filter: Where<Post>) -> Effect<{}, SqlError, int>,
+  byIdAsOwner: (id: PostId) -> Effect<{}, SqlError, Option<Post>>,
+  commentersAsOwner: (post: PostId) -> Effect<{}, SqlError, Array<User>>
 }
 
 -- organizations. invite runs app_public.invite_to_organization, which holds the
 -- checks (owner, not a member, verified) and raises on each.
 pub service orgStore : {
-  isOwner: (viewer: Viewer, org: OrgId) -> bool where b -> b => isOwnerOf(viewer, org),
-  invite: (viewer: Viewer, org: OrgId, username: string) -> unit
+  isOwner: (viewer: Viewer, org: OrgId) -> Effect<{}, SqlError, bool where b -> b => isOwnerOf(viewer, org)>,
+  invite: (viewer: Viewer, org: OrgId, username: string) -> Effect<{}, SqlError, unit>
 }
+
+-- ---------------------------------------------------------------------------
+-- Row decoders. Postgres sends text cells; each decoder reads one statement's
+-- row and answers None for a row of the wrong shape, which the sql service
+-- reports as a SqlError. A null author is an empty cell.
+
+decodeRole : string -> Option<Role>
+decodeRole = cell ->
+  if cell == "user" then Some { value: Member }
+  else if cell == "admin" then Some { value: Admin }
+  else None
+
+decodePrivacy : string -> Option<Privacy>
+decodePrivacy = cell ->
+  if cell == "private" then Some { value: Private }
+  else if cell == "secret" then Some { value: Secret }
+  else if cell == "public" then Some { value: Public }
+  else None
+
+decodeBool : string -> Option<bool>
+decodeBool = cell ->
+  if cell == "t" then Some { value: true }
+  else if cell == "f" then Some { value: false }
+  else None
+
+-- users: id, username, role, is_verified
+decodeUser : Row -> Option<User>
+decodeUser = row -> match row {
+  [id, username, role, verified] -> match decodeRole(role) {
+    Some { value: r } -> match decodeBool(verified) {
+      Some { value: v } -> Some { value: User { id: UserIdOf { value: id }, username: username, role: r, isVerified: v } },
+      None -> None
+    },
+    None -> None
+  },
+  _ -> None
+}
+
+-- posts: id, user_id, body, privacy
+decodePost : Row -> Option<Post>
+decodePost = row -> match row {
+  [id, author, body, privacy] ->
+    if Int.isNumeral(id) and String.length(body) >= 1 and String.length(body) <= 1500
+    then match decodePrivacy(privacy) {
+      Some { value: p } -> Some { value: Post {
+        id: PostIdOf { value: Int.fromNumeral(id) },
+        author: if author == "" then None else Some { value: UserIdOf { value: author } },
+        body: body,
+        privacy: p
+      } },
+      None -> None
+    }
+    else None,
+  _ -> None
+}
+
+-- app_public.current_user() returns an empty row when no user is signed in.
+decodeViewer : Row -> Option<Option<User>>
+decodeViewer = row -> match row {
+  [] -> Some { value: None },
+  _ -> match decodeUser(row) {
+    Some { value: user } -> Some { value: Some { value: user } },
+    None -> None
+  }
+}
+
+-- app_public.posts_by_id: an empty row means no such post.
+decodeMaybePost : Row -> Option<Option<Post>>
+decodeMaybePost = row -> match row {
+  [] -> Some { value: None },
+  _ -> match decodePost(row) {
+    Some { value: post } -> Some { value: Some { value: post } },
+    None -> None
+  }
+}
+
+-- app_private.post_commenters: one row, one cell per commenter, each cell
+-- "id|username|role|is_verified".
+decodeUsers : Row -> Option<Array<User>>
+decodeUsers = row -> Array.fold(row, Some { value: [] }, (found, cell) -> match found {
+  None -> None,
+  Some { value: users } -> match decodeUser(String.split(cell, "|")) {
+    Some { value: user } -> Some { value: [...users, user] },
+    None -> None
+  }
+})
+
+decodeFlag : Row -> Option<bool>
+decodeFlag = row -> match row {
+  [cell] -> decodeBool(cell),
+  _ -> None
+}
+
+decodeNothing : Row -> Option<unit>
+decodeNothing = row -> Some { value: () }
 
 -- ---------------------------------------------------------------------------
 -- Layers for Postgres. Each method runs one statement through the sql service.
@@ -104,7 +197,7 @@ pub service orgStore : {
 -- built.
 pub signedIn : (sessionId: string) -> Effect<{ sql }, (SqlError | Unauthenticated), { session }>
 pub signedIn = sessionId -> {
-  found <- sql.call(sessionId, "app_public.current_user", {});
+  found <- sql.call(sessionId, "app_public.current_user", {}, decodeViewer);
   match found {
     Some { value: user } ->
       ok({ session: { viewer: () -> Viewer { id: user.id, role: user.role, session: sessionId } } }),
@@ -118,16 +211,16 @@ pub postgresStores = {
   ok({
     postStore: {
       select: (viewer, filter) -> db.select(viewer.session, "app_public.posts", filter),
-      insert: (viewer, values) -> db.insert(viewer.session, "app_public.posts", values),
+      insert: (viewer, values) -> db.insert(viewer.session, "app_public.posts", values, decodePost),
       update: (viewer, filter, values) -> db.update(viewer.session, "app_public.posts", filter, values),
       delete: (viewer, filter) -> db.delete(viewer.session, "app_public.posts", filter),
-      byIdAsOwner: id -> db.callAsOwner("app_public.posts_by_id", id),
-      commentersAsOwner: post -> db.callAsOwner("app_private.post_commenters", post)
+      byIdAsOwner: id -> db.callAsOwner("app_public.posts_by_id", id, decodeMaybePost),
+      commentersAsOwner: post -> db.callAsOwner("app_private.post_commenters", post, decodeUsers)
     },
     orgStore: {
-      isOwner: (viewer, org) -> db.call(viewer.session, "app_public.organizations_current_user_is_owner", org),
+      isOwner: (viewer, org) -> db.call(viewer.session, "app_public.organizations_current_user_is_owner", org, decodeFlag),
       invite: (viewer, org, username) ->
-        db.call(viewer.session, "app_public.invite_to_organization", { org, username })
+        db.call(viewer.session, "app_public.invite_to_organization", { org, username }, decodeNothing)
     }
   })
 }
@@ -153,33 +246,33 @@ pub memoryStores = fixture -> {
     Array.filter(Ref.get(rows), p -> matches(filter, p) and canSee(viewer, p));
   ok({
     postStore: {
-      select: visible,
+      select: (viewer, filter) -> ok(visible(viewer, filter)),
       insert: (viewer, values) -> {
         let post = Post { id: PostIdOf { value: Ref.get(nextId) }, author: Some { value: viewer.id }, body: values.body, privacy: values.privacy };
         Ref.set(nextId, Ref.get(nextId) + 1);
         Ref.set(rows, [...Ref.get(rows), post]);
-        post
+        ok(post)
       },
       update: (viewer, filter, values) -> {
         let hits = Array.filter(Ref.get(rows), p -> matches(filter, p) and canEdit(viewer, p));
         Ref.set(rows, Array.map(Ref.get(rows), p ->
           if matches(filter, p) and canEdit(viewer, p) then { ...p, ...values } else p));
-        Array.length(hits)
+        ok(Array.length(hits))
       },
       delete: (viewer, filter) -> {
         let keep = Array.filter(Ref.get(rows), p ->
           not (matches(filter, p) and (canEdit(viewer, p) or viewer.role == Admin)));
         let removed = Array.length(Ref.get(rows)) - Array.length(keep);
         Ref.set(rows, keep);
-        removed
+        ok(removed)
       },
-      byIdAsOwner: id -> Array.find(Ref.get(rows), p -> p.id == id),
-      commentersAsOwner: post -> fixture.users
+      byIdAsOwner: id -> ok(Array.find(Ref.get(rows), p -> p.id == id)),
+      commentersAsOwner: post -> ok(fixture.users)
     },
     orgStore: {
-      isOwner: (viewer, org) -> Array.any(fixture.memberships, m ->
-        m.org == org and m.user == viewer.id and m.isOwner),
-      invite: (viewer, org, username) -> ()
+      isOwner: (viewer, org) -> ok(Array.any(fixture.memberships, m ->
+        m.org == org and m.user == viewer.id and m.isOwner)),
+      invite: (viewer, org, username) -> ok(())
     }
   })
 }

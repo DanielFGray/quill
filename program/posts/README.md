@@ -4,7 +4,7 @@ The server of [effect-web-template](../../../effect-web-template)'s posts and
 organizations, written in Quill, with the template's row-level security (RLS)
 policies used from application code. It is the target for the checker's edge
 (design.md#checker-knows-effects). It is written against the language Quill
-should be, and it does not build yet.
+should be, and it checks and its tests pass.
 
 ## The split
 

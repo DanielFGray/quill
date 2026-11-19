@@ -96,46 +96,50 @@ checker has not read these files past them.
 
 ## Found checking the whole program
 
-`quill check program/posts/posts.quill` parses every file; the check still fails on the open items below.
-`sql.quill` is a local, in-memory stand-in for the missing library `quill/sql`: the
-query builder (`column`, `eq`, `all`, `matches`) and the `sql` service.
+`quill check program/posts/posts.quill` reports no error, and its tests pass. `sql.quill`
+is a local, in-memory stand-in for the missing library `quill/sql`: the query builder
+(`column`, `eq`, `all`, `matches`) and the `sql` service. It has no database, so
+`postgres` fails every statement with `SqlError { message: "no database" }`.
 
-Fixed in the checker, so the program now checks past them:
+Fixed in the checker or the language:
 
 - **P8 — a service with polymorphic members** (`sql.call`): each member's type
   variables are its own, instantiated per call (design.md#services).
+- **P9 — a layer member that reads another service**: `postgresStores` reads `sql`
+  once with `db <- sql`, and its members close over `db`
+  (design.md#service-read-as-value).
 - **P10 — a layer member lambda gets no expected type**: a block's last expression
-  now gets the block's expected type.
-- **P11 — a fact with a body cannot run as a boolean**: `canSee(viewer, p)` now
-  expands to its body as a value.
+  gets the block's expected type.
+- **P11 — a fact with a body cannot run as a boolean**: `canSee(viewer, p)` expands
+  to its body as a value.
 - **P12 — a record-braced `type` is nominal**: this is the language's rule. The
   program builds `Post`, `User`, `PostUpdate` and `Fixture` with their constructors.
-- A service member's result fact now implies what its body implies, so
-  `createPost` passes a `canEdit` post where `canSee` is needed.
-- **P9 — a layer member that reads another service**: `postgresStores` reads `sql`
-  once with `db <- sql`, and its members close over `db`.
-- **P15 — a match whose arms read a service strips the surface's refinements**:
-  `notifyCommenters` checks.
+- **P14 — a field reader on a named record**: `p -> p.id` where a `Column<Post, _>` is
+  expected reads `Post`'s field (design.md#deferred-field-constraint).
+- **P15 — a match whose arms read a service strips the surface's refinements**.
+- **P16 — a string literal for `Body`**: an imported refinement keeps its predicate,
+  and `String.length` of a literal is folded (design.md#string-length-fold).
+- **P17 — `sql`'s generic members could not be total**: `call`, `callAsOwner` and
+  `insert` take a decoder `Row -> Option<output>`, and every `sql` member returns
+  `Effect<{}, SqlError, T>`. A row the decoder refuses is a `SqlError`. The store
+  surfaces return Effects too, with their facts on the success payload.
+- **P18 — a `let` of a record literal loses the literal's field facts**.
+- **P19 — `assume` states nothing when the body is a block**.
+- A service member's result fact implies what its body implies, so `createPost`
+  passes a `canEdit` post where `canSee` is needed.
+- **P13 — lambda parameters take no annotation** is not needed: the deferred field
+  constraint gives each lambda here its type. The grammar leaves annotations out on
+  purpose (grammar.md, section 2).
 
-Still open, each with its own task:
+Still open:
 
-- **P13 — lambda parameters take no annotation**: `(p: Post) -> …` does not parse.
-  The grammar leaves it out on purpose (grammar.md, section 2), so this is a question.
-- **P14 — a field reader on a named record** (schema.quill:71 and :153, posts.quill
-  `recording`): `p -> p.id` infers an open record, which does not unify with `Post`.
-  A question: an early expected type, or a deferred field constraint.
-- **P16 — a string literal for `Body`** (posts.quill:126, 127, 155): the imported
-  refinement prints with an empty predicate, and the literal is not decided at compile
-  time.
-- **P17 — `sql.quill`'s `call`, `callAsOwner` and `insert` are `unreachable`**: their
-  types return any type the caller picks, which no total stand-in can do. A real
-  version needs a row decoder.
-- **P18 — a `let` of a record literal loses the literal's field facts**
-  (schema.quill:158): `insert` builds the post with `author: Some { value: viewer.id }`
-  but `canEdit` is not known of it. Returning the literal directly is accepted.
-- **P19 — `assume` states nothing when the body is a block** (schema.quill:120, 121,
-  128, 158, 177): both store layers are `assume` declarations whose body starts with
-  `let` or `<-`, and the checker demands each surface fact instead of stating it.
+- **P20 — an inline layer in `provide` is unified with the declared surfaces**, not
+  checked against them. A forged `orgStore` written inline is refused for its shape
+  (`never` against `SqlError`, `bool` against the refined `bool`), so no test here
+  shows that a forger cannot state `isOwnerOf`. The same layer with a declared type is
+  refused for the right reason ("isOwnerOf has no body: only schema introduces it").
+  It is also why `recording` needs a signature. When it is fixed, add
+  `rejects "isOwnerOf has no body"` with the inline forged layer.
 
 Changes the program already made to fit the language as it is: the id types use
 constructors `UserIdOf`, `PostIdOf` and `OrgIdOf` (a type and a constructor cannot
