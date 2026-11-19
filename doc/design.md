@@ -2235,6 +2235,18 @@ coherent surface, and adding a function does not add a capability.
 1. A service declaration states a label and its [record
    surface](#capability-record-surface). Code reads a host service and a Quill service
    in the same way, and a read puts the label in R.
+   A service declaration has no type parameters, so a type variable written in a member,
+   in a parameter, in an Effect's R or in its E, belongs to that member alone: the member
+   is polymorphic, as a top-level function is. A call instantiates only the member it
+   selects, so one program may call `box.wrap` at `int` and at `string`, and a member
+   whose result is `Effect<r, ...>` puts its own requirement beside the label in the
+   caller's R ([js-error](#js-error)). The R entry for the label is the declared surface,
+   with each variable held rigid, the same type for every read, so two reads of one label
+   agree. A signature names it with the label alone, `{ box }`. A surface written out in
+   a signature is a different type when the declared one has variables, and the checker
+   refuses it and says to write `{ box }`: a member's variables have no written binder.
+   A layer that provides the service must supply members at least as general as declared,
+   so a `wrap` of `int -> Array<int>` does not provide `a -> Array<a>`.
 2. <a id="host-contract"></a>A service is supplied by the first of these that exists: a
    provide around the code, the declaration's default, or the host. What `main` still
    needs is the _host contract_, which the embedding program passes when it runs

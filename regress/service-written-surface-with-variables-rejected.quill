@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: service-written-surface-with-variables-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: write { box }
+-- feature: service-declarations
+-- role: must-reject
+-- note: A member's type variables have no written binder, so a surface written out in a signature is not the declared one; the diagnostic says to write the label alone.
+service box : { wrap: a -> Array<a> }
+one : Effect<{ box: { wrap: int -> Array<int> } }, never, int>
+one = do { xs <- box.wrap(1), ok(Array.length(xs)) }
+main = ok(())

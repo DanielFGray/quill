@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: service-member-less-general-layer-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: stands for any type the caller chooses
+-- feature: service-declarations
+-- role: must-reject
+-- note: A layer must supply members at least as general as declared: a wrap that returns Array<int> for any input does not provide a -> Array<a>.
+service box : { wrap: a -> Array<a> }
+twice : Effect<{ box }, never, int>
+twice = do {
+  xs <- box.wrap(1),
+  ok(Array.length(xs))
+}
+main = provide { boxes: ok({ box: { wrap: x -> [1] } }) } in twice

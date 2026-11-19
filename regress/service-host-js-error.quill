@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: service-declarations
 -- role: must-compile
--- note: design.md#js-error: a host service follows design.md#js-error. A member whose declared E holds JsError turns a throw or rejection into a typed failure, handled here as ordinary Quill code; the handler arm returns a Handle because Handle has no run-time test, so a join of Handle with string is not a union (design.md#value-unions). Effect-returning methods keep declared requirements as a row beside the service label — empty, concrete, bare R, and open tails — through direct and first-class selection, so acquireRelease unifies without dropping requirements.
+-- note: design.md#js-error: a host service follows design.md#js-error. A member whose declared E holds JsError turns a throw or rejection into a typed failure, handled here as ordinary Quill code; the handler arm returns a Handle because Handle has no run-time test, so a join of Handle with string is not a union (design.md#value-unions). Effect-returning methods put their own requirements as a row beside the service label — empty, concrete, bare R, and open tails — through direct and first-class selection, so acquireRelease unifies without dropping requirements. Signatures name the label with the { label } shorthand and list the requirement beside it; a written-out surface would specialise the declared one.
 type Handle = MkHandle { path: string }
 service logger : { writeLog: string -> unit }
 service file : {
@@ -16,12 +16,12 @@ service store : {
   openTail: string -> Effect<{ | t }, (JsError), Handle>
 }
 openFile = file.open
-logged : string -> Effect<{ file: { open: string -> Effect<{}, (JsError), Handle>, close: Handle -> Effect<{}, never, unit>, openLogged: string -> Effect<{ logger: { writeLog: string -> unit } }, (JsError), Handle> }, logger: { writeLog: string -> unit } }, (JsError), Handle>
+logged : string -> Effect<{ file, logger }, (JsError), Handle>
 logged = path -> file.openLogged(path)
 openVarFn = store.openVar
-fromVar : string -> Effect<{ store: { openVar: string -> Effect<{ logger: { writeLog: string -> unit } }, (JsError), Handle>, openTail: string -> Effect<{ logger: { writeLog: string -> unit } }, (JsError), Handle> }, logger: { writeLog: string -> unit } }, (JsError), Handle>
+fromVar : string -> Effect<{ store, logger }, (JsError), Handle>
 fromVar = path -> openVarFn(path)
-fromTail : string -> Effect<{ store: { openVar: string -> Effect<{ logger: { writeLog: string -> unit } }, (JsError), Handle>, openTail: string -> Effect<{ logger: { writeLog: string -> unit } }, (JsError), Handle> }, logger: { writeLog: string -> unit } }, (JsError), Handle>
+fromTail : string -> Effect<{ store, logger }, (JsError), Handle>
 fromTail = path -> store.openTail(path)
 main = match acquireRelease(openFile("missing"), (resource, exit) -> file.close(resource)) {
   JsError { name: failure, message: why } -> ok(MkHandle { path: failure ++ ": " ++ why })

@@ -5,10 +5,12 @@
 -- diagnostic: logger
 -- feature: service-declarations
 -- role: must-reject
--- note: A bare requirement variable on an Effect-returning service method is constrained to a real record row beside the service label. Pinning that variable to {logger: ...} inside the surface while omitting logger from the closed outer R is refused; first-class selection uses the same owner so the link survives generalisation.
+-- note: A first-class selection puts the member's own requirement row beside the service label. A helper that pins that row to { logger } at its use, called from a caller whose closed R omits logger, is refused, naming logger. The signatures name the label with the { label } shorthand.
 service logger : { writeLog: string -> unit }
 service file : { open: string -> Effect<r, never, int> }
 openFile = file.open
-closed : string -> Effect<{ file: { open: string -> Effect<{ logger: { writeLog: string -> unit } }, never, int> } }, never, int>
-closed = path -> openFile(path)
+withLogger : string -> Effect<{ file, logger }, never, int>
+withLogger = path -> openFile(path)
+closed : string -> Effect<{ file }, never, int>
+closed = path -> withLogger(path)
 main = closed("x")

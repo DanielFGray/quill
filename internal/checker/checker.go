@@ -591,7 +591,10 @@ type Checker struct {
 	joinOrigins         map[string]map[string]syntax.Span // where each case of a join came from, by the join's open tail variable and case label
 	// pendingUnions is the value unions of this file not yet bound, by the name of
 	// their placeholder, so a union that names an alias of another builds it first.
-	pendingUnions           map[string]syntax.Union
+	pendingUnions map[string]syntax.Union
+	// unionHoles names the placeholder of every union this file writes. A hole is
+	// bound to the author's union, so a service surface leaves it alone.
+	unionHoles              map[string]bool
 	diagnostics             []Diagnostic
 	services                map[string]serviceInfo
 	adtNames                map[DeclarationID]bool
@@ -2757,7 +2760,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	// An alias makes its parameters rigid inside the value unions it writes, so the
 	// unions are known before aliases are collected and bound after.
 	c.pendingUnions = map[string]syntax.Union{}
+	c.unionHoles = map[string]bool{}
 	for _, u := range file.Unions {
+		if name, ok := variableOf(u.Result); ok {
+			c.unionHoles[name] = true
+		}
 		if v, value := u.Result.(types.Var); value {
 			c.pendingUnions[v.Name] = u
 		}
@@ -3118,6 +3125,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.unify(u.Span, "S13", u.Result, c.makeUnion(names, cases, tail))
 	}
+	// A service surface is read by other modules, so it carries its bound unions.
+	for label, service := range c.services {
+		service.typ = c.u.Resolve(service.typ)
+		c.services[label] = service
+	}
 	program := &Program{ModulePath: c.file, Foreign: c.resolvedForeign(), foreignTrusted: c.foreignTrusted, Refinements: map[string]Refinement{}, BodilessFacts: map[FactKey]bool{}, dataShape: c.dataShape}
 	for key, fact := range c.allFacts {
 		if fact.body == nil {
@@ -3385,6 +3397,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 			sentence := fmt.Sprintf("%s is declared %s, but %s has type %s", name,
 				c.u.PrintDeclared(t), expr, c.u.PrintDeclared(e.Info().Type))
 			c.rewriteMismatch(diagnosticStart, bodySpan, sentence)
+			if label := c.writtenServiceSurface(t); label != "" && diagnosticStart < len(c.diagnostics) && strings.Contains(c.diagnostics[diagnosticStart].Message, "stands for any type") {
+				c.diagnostics[diagnosticStart].Message += "\nwrite { " + label + " } for the declared surface of the service " + label + ": a surface written out in a signature cannot name the type variables of its members"
+			}
 			c.retainWrittenAliases(name)
 		}
 	}
@@ -3604,8 +3619,9 @@ func (c *Checker) defineLayerGraph(specs []layerSpec, kind string) layerGraph {
 		definition.provides = providedEntries
 		for _, provided := range providedEntries {
 			if service, declared := c.services[provided.Label]; declared {
-				methods, _ := serviceSurface(service.typ)
-				c.unify(spec.span, provided.Label, provided.Type, serviceSurfaceType(methods))
+				// The layer's members must be at least as general as declared: the
+				// declared variables are held rigid, so a narrower member cannot bind them.
+				c.unify(spec.span, provided.Label, provided.Type, c.declaredSurface(provided.Label, service))
 			} else {
 				c.report(spec.span, provided.Label, "S18: undeclared service "+provided.Label, provided.Type, nil)
 			}
@@ -4010,14 +4026,30 @@ func serviceSurface(declared types.Type) ([]types.Entry, bool) {
 	}
 }
 
+// declaredSurface is the service's surface as every read of its label sees it.
+// A service declaration has no type parameters, so a type variable written in
+// a member, in a parameter, an Effect's R or its E, belongs to that member
+// alone: the surface holds each one as a skolem (rigid variable) named for the
+// service, and a use of the member instantiates it (design.md#services).
+func (c *Checker) declaredSurface(label string, service serviceInfo) types.Type {
+	var rigid func(types.Type) types.Type
+	rigid = func(t types.Type) types.Type {
+		if name, ok := variableOf(t); ok && !c.unionHoles[name] {
+			return c.rigidVariable(label, t)
+		}
+		return c.rebuild(t, rigid)
+	}
+	return rigid(service.typ)
+}
+
 // serviceMethodType is the type of a first-class service method selection.
-// Instantiating method and surface together keeps shared schema variables
-// aligned; effectRows then turns a requirement Var into a real record row so
-// declared R (empty, concrete, open tail, or bare variable) survives beside
-// the service label without a kind mismatch (design.md#js-error).
-func (c *Checker) serviceMethodType(label string, method, surface types.Type) types.Type {
-	parameters := c.u.Instantiate(types.Function([]types.Type{method, surface}, types.Unit)).(types.Func).Parameters()
-	method, surface = parameters[0], parameters[1]
+// Only the member is instantiated, so its own requirement row lands beside the
+// label in the caller's R while the label's entry is the declared surface.
+// effectRows turns a requirement Var into a real record row so declared R
+// (empty, concrete, open tail, or bare variable) survives beside the service
+// label without a kind mismatch (design.md#js-error).
+func (c *Checker) serviceMethodType(label string, surface, member types.Type) types.Type {
+	method := c.u.Instantiate(member)
 	if function, ok := method.(types.Func); ok {
 		resultType := function.Result()
 		var errorRow types.Type = types.RowEmpty{}
@@ -4031,9 +4063,9 @@ func (c *Checker) serviceMethodType(label string, method, surface types.Type) ty
 		if precondition := function.Precondition(); precondition != nil {
 			result = result.WithPrecondition(precondition.Params, precondition.Predicate)
 		}
-		return result
+		return c.u.OpenPositiveEffects(result)
 	}
-	return types.EffectOf(types.Record(types.Member(label, surface, types.RowEmpty{})), types.RowEmpty{}, method)
+	return c.u.OpenPositiveEffects(types.EffectOf(types.Record(types.Member(label, surface, types.RowEmpty{})), types.RowEmpty{}, method))
 }
 
 func serviceSurfaceType(methods []types.Entry) types.Type {
@@ -5491,10 +5523,11 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			_, shadowed := local[qualifier.Text]
 			if !shadowed {
 				if service, found := c.services[qualifier.Text]; found {
-					methods, _ := serviceSurface(service.typ)
+					surface := c.declaredSurface(qualifier.Text, service)
+					methods, _ := serviceSurface(surface)
 					for _, method := range methods {
 						if method.Label == n.Field {
-							return &Select{ExprInfo: info(c.u.Instantiate(c.serviceMethodType(qualifier.Text, method.Type, serviceSurfaceType(methods)))), Field: n.Field, ServiceLabel: qualifier.Text}
+							return &Select{ExprInfo: info(c.serviceMethodType(qualifier.Text, surface, method.Type)), Field: n.Field, ServiceLabel: qualifier.Text}
 						}
 					}
 					c.report(n.Span, n.Field, "service: unknown method "+qualifier.Text+"."+n.Field, nil, nil)
@@ -7067,4 +7100,72 @@ func withBranchFact(prior []branchFact, expression syntax.Expr, value bool) []br
 		}
 	}
 	return facts
+}
+
+// rigidVariable is the skolem a declared variable of service label stands for.
+func (c *Checker) rigidVariable(label string, v types.Type) types.Type {
+	switch v := v.(type) {
+	case types.Var:
+		return c.u.Skolem("service/"+label+"/"+v.Name, false, nil)
+	case types.RowVar:
+		return c.u.Skolem("service/"+label+"/"+v.Name, true, v.Lacks)
+	}
+	return v
+}
+
+func variableOf(t types.Type) (string, bool) {
+	switch v := t.(type) {
+	case types.Var:
+		return v.Name, true
+	case types.RowVar:
+		return v.Name, true
+	}
+	return "", false
+}
+
+// writtenServiceSurface names a service of a type variable-bearing surface that
+// the Effect requirement row in t writes out, rather than as the label alone.
+// Such a surface is not the declared one, because a member's variables have no
+// written binder (design.md#services).
+func (c *Checker) writtenServiceSurface(t types.Type) string {
+	found := ""
+	var walk func(types.Type)
+	walk = func(t types.Type) {
+		if r, _, _, ok := types.EffectParts(c.u.Resolve(t)); ok && found == "" {
+			if record, ok := r.(types.RecordType); ok {
+				var entries []types.Entry
+				for row := c.u.Resolve(record.Row()); ; {
+					extend, ok := row.(types.RowExtend)
+					if !ok {
+						break
+					}
+					entries = append(entries, types.Entry{Label: extend.Label, Type: extend.Value()})
+					row = c.u.Resolve(extend.Tail())
+				}
+				for _, entry := range entries {
+					service, declared := c.services[entry.Label]
+					if declared && hasVariables(service.typ) && !types.Equal(c.u.Resolve(entry.Type), c.u.Resolve(c.declaredSurface(entry.Label, service))) {
+						found = entry.Label
+					}
+				}
+			}
+		}
+		for _, child := range typeChildren(t) {
+			walk(child)
+		}
+	}
+	walk(t)
+	return found
+}
+
+func hasVariables(t types.Type) bool {
+	if _, ok := variableOf(t); ok {
+		return true
+	}
+	for _, child := range typeChildren(t) {
+		if hasVariables(child) {
+			return true
+		}
+	}
+	return false
 }
