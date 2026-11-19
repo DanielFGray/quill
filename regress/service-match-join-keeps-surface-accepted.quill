@@ -1,0 +1,22 @@
+-- quill-regress
+-- id: service-match-join-keeps-surface-accepted
+-- outcome: ACCEPTED
+-- feature: service-declarations
+-- role: must-compile
+-- note: Two arms of an Effect match that meet one service surface with a refined member keep the declared surface: the join does not widen it to its base.
+import "quill/prelude"
+type Item = { owner: Option<int>, open: bool }
+fact see(who, item) = item.open
+service store : {
+  make: (who: int) -> Item where i -> see(who, i),
+  byId: (id: int) -> Option<Item>,
+  count: (id: int) -> int
+}
+two = id -> {
+  found <- store.byId(id);
+  match found {
+    None -> ok(0),
+    Some { value: item } -> store.count(id)
+  }
+}
+main = ok(())

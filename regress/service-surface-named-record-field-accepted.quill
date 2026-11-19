@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: service-surface-named-record-field-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: A refinement in a service surface reads a named record's field through the name to the record it declares.
+import "quill/prelude"
+type Item = { owner: Option<int>, open: bool }
+service store : {
+  make: (who: int) -> Item where i -> i.open
+}
+main = ok(())

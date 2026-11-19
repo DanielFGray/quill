@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: service-surface-named-record-missing-field-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: record has no such field: missing
+-- feature: refinement-types
+-- role: must-reject
+-- note: A refinement in a service surface that reads a field the named record lacks is refused with the field named.
+import "quill/prelude"
+type Item = { owner: Option<int>, open: bool }
+service store : {
+  make: (who: int) -> Item where i -> i.missing
+}
+main = ok(())

@@ -27,6 +27,17 @@ func (c *Checker) recordFieldNames(t types.Type) map[string]bool {
 		return nil
 	case types.RowExtend:
 		return c.rowFieldNames(rt)
+	case types.Apply:
+		// A named record type has the fields of its one constructor.
+		entries := c.fieldsOf(rt)
+		if len(entries) == 0 {
+			return nil
+		}
+		fields := make(map[string]bool, len(entries))
+		for _, entry := range entries {
+			fields[entry.Label] = true
+		}
+		return fields
 	}
 	return nil
 }

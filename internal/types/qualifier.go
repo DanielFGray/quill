@@ -394,6 +394,12 @@ func isQVar(q Qualifier) bool {
 // left out, and its sources are whatever later flows into it.
 func (u *Unifier) Join(a, b Type) (result Type, edges bool, err error) {
 	j := joiner{u: u}
+	// A requirement row names each service by the one surface it declares, so two
+	// Effects meet at their requirements exactly: no refinement of a surface is
+	// widened by the join (design.md#union-joins).
+	if err := u.unifyRequirements(a, b); err != nil {
+		return nil, false, err
+	}
 	plain := !u.HoldsSlot(a) && !u.HoldsSlot(b)
 	if err := u.unifyShapes(a, b, &j.bound); err != nil {
 		return nil, false, err
@@ -410,6 +416,17 @@ func (u *Unifier) Join(a, b Type) (result Type, edges bool, err error) {
 		return resolved, false, nil
 	}
 	return result, true, nil
+}
+
+// unifyRequirements unifies the requirement rows of two Effects with their slots kept.
+// It does nothing unless a and b are both Effects.
+func (u *Unifier) unifyRequirements(a, b Type) error {
+	ra, _, _, okA := EffectParts(u.Head(a))
+	rb, _, _, okB := EffectParts(u.Head(b))
+	if !okA || !okB {
+		return nil
+	}
+	return u.Unify(ra, rb)
 }
 
 // Subtype makes actual a subtype of expected (sections 3.1 and 3.2): their shapes unify
@@ -493,6 +510,10 @@ func (j *joiner) node(a, b Type) Type {
 		if y, ok := b.(Apply); ok && len(x.Args) == len(y.Args) {
 			args := make([]Type, len(x.Args))
 			for i := range args {
+				if i == 0 && sameCon(x.Con, Effect) {
+					args[i] = u.Resolve(x.Args[i])
+					continue
+				}
 				args[i] = j.join(x.Args[i], y.Args[i])
 			}
 			shape = Apply{Con: x.Con, Args: args}
