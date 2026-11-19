@@ -12,7 +12,7 @@
       "cpu": 100,
       "memoryMB": 64,
       "networkMode": "bridge",
-      "routes": [{ "host": "quill.example.test" }],
+      "routes": [{ "host": "quill.danielfgray.com" }],
       "environment": [],
       "connections": [],
       "secrets": []
