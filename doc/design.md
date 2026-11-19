@@ -1824,17 +1824,16 @@ one.
      it reports which: the declared type is checked against the body once, and a result
      refinement the body does not carry is taken as stated and listed. An `assume` with
      nothing to state is refused as unnecessary. A refinement a call inside the body
-     demands of its argument is not taken, so it still needs a proof. A refinement is taken only where the body returns the value (the body, a returned lambda's body, the argument of a returned `ok`), so a call argument never meets it. Today the body of a
-     layer proves no member fact, because the checker cannot call a fact as a value to prove
-     it by filtering (the record argument of `ok(...)` does meet the expected type, and its member lambdas get their parameter types from it);
-     so the in-memory layer lists `select` and `insert` as well as `isOwner`.
+     demands of its argument is not taken, so it still needs a proof. A refinement is taken only where the body returns the value (the body, a returned lambda's body, the argument of a returned `ok`), so a call argument never meets it. A layer body proves a member fact where the checker can: the in-memory `insert` builds
+     its post with `author: Some { value: viewer.id }`, which proves `canEdit`. Its `select`
+     filters by `canSee`, but `Array.filter` does not refine its result
+     ([#array-predicates](#array-predicates)), so `select` stays an obligation.
    - **The obligation list.** The compiler lists every unproved result obligation with its
      location, one per obligation and not per keyword: an `assume postgresStores` counts
      once for each method of the layer whose result states a fact. A clean `quill check`
      prints the list, one line per obligation with its location (`-json` prints one object, `{"diagnostics": [...], "obligations": [...]}`). `program/posts` is designed for four
      (`SIGNATURES.md` there): three in the Postgres layer (`select`, `insert`, `isOwner`)
-     and `isOwner` in the memory layer. A layer of this shape lists all three members today, so
-     `program/posts` would list six, for the reason above.
+     and `isOwner` in the memory layer. It lists five: the in-memory `select` as well, for the reason above.
    - **Checked run.** `quill build -checked` tests each assumed result whose predicate is
      pure ([checked run](#checked-run)). A bodiless fact cannot be tested at run time. That
      is a stated limit: for it the list is the whole audit. The test reads the declared type of the `assume`d binding or foreign member and wraps its value (a function's result, a record field, an array element, an Effect's value). A fact with a body, written in a declared type, is not tested yet: the checker hands emit no expanded, typed predicate for it, so a checked build refuses the module and names the fact. Two more shapes are refused in a checked build, each by name: the expression form `assume(value, P)` when P holds a conjunct a run could test (the checker drops the call, so emit cannot wrap it), and an `assume`d binding emitted as a shared loop (a linear array worker), where the wrapper has no place to stand. A release build emits both unchanged.
