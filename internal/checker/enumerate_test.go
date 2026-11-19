@@ -600,6 +600,31 @@ func enumerateCorpus(t *testing.T) ([]*syntax.File, []*syntax.File, error) {
 	for _, diagnostic := range diagnostics {
 		bad[filepath.Clean(diagnostic.File)] = true
 	}
+	// A file that imports a rejected module cannot be checked without it, so the
+	// accepted corpus is closed under imports.
+	byPath := make(map[string]*syntax.File, len(files))
+	for _, file := range files {
+		byPath[normalizePath(file.Name)] = file
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, file := range files {
+			if bad[filepath.Clean(file.Name)] {
+				continue
+			}
+			for _, declaration := range file.Declarations {
+				imp, ok := declaration.(*syntax.ImportDecl)
+				if !ok {
+					continue
+				}
+				if dependency := byPath[normalizePath(modulepath.Resolve(normalizePath(file.Name), imp.Path))]; dependency != nil && bad[filepath.Clean(dependency.Name)] {
+					bad[filepath.Clean(file.Name)] = true
+					changed = true
+					break
+				}
+			}
+		}
+	}
 	accepted := make([]*syntax.File, 0, len(files))
 	for _, file := range files {
 		if !bad[filepath.Clean(file.Name)] {
