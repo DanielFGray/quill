@@ -1,0 +1,110 @@
+-- Tests for stdlib/process.quill against real processes under node, through the
+-- host default. Run them with: quill test stdlib/process_host_test.quill
+-- They assert outcomes, not timings, because the machine that runs them may be busy.
+import "quill/prelude"
+import "quill/process" { process, hostProcess, Command, Inherit, Only, Exited, Signaled, SpawnFailed, run }
+import "quill/clock" { clock, hostClock }
+
+-- sh runs a shell script with an environment that holds only PATH.
+sh : string -> Command
+sh = script -> {
+  program: "/bin/sh",
+  args: ["-c", script],
+  env: Only { vars: [{ name: "PATH", value: "/usr/bin:/bin" }] },
+  cwd: "/",
+  stdin: ""
+}
+
+limits : { timeLimit: int, outputCap: int }
+limits = { timeLimit: 30000, outputCap: 8192 }
+
+test "a real process: both outputs, the exit code, and no time-out" = provide { hostProcess, hostClock } in do {
+  outcome <- run(sh("printf out; printf err >&2; exit 3"), limits),
+  expect(outcome.stdout.text == "out" and outcome.stderr.text == "err"),
+  expect(outcome.status == Exited { code: 3 } and not outcome.timedOut)
+}
+
+test "the child sees only the environment the command names" = provide { hostProcess, hostClock } in do {
+  outcome <- run({ program: "/usr/bin/env", args: [], env: Only { vars: [{ name: "QUILL_ONLY", value: "1" }] }, cwd: "/", stdin: "" }, limits),
+  expect(outcome.stdout.text == "QUILL_ONLY=1\n")
+}
+
+test "Inherit passes the host's environment" = provide { hostProcess, hostClock } in do {
+  outcome <- run({ program: "/bin/sh", args: ["-c", "test -n \"$PATH\" && printf set"], env: Inherit, cwd: "/", stdin: "" }, limits),
+  expect(outcome.stdout.text == "set")
+}
+
+test "stdin reaches the child, and cwd is where it runs" = provide { hostProcess, hostClock } in do {
+  base <- ok(sh("cat; pwd")),
+  outcome <- run({ ...base, cwd: "/tmp", stdin: "hello\n" }, limits),
+  expect(outcome.stdout.text == "hello\n/tmp\n")
+}
+
+test "a child that exits without reading its input does not end the host" = provide { hostProcess, hostClock } in do {
+  base <- ok(sh("exit 0")),
+  outcome <- run({ ...base, stdin: String.repeat("x", 1048576) }, limits),
+  expect(outcome.status == Exited { code: 0 })
+}
+
+test "the cap keeps the first bytes of a real output and counts the rest" = provide { hostProcess, hostClock } in do {
+  outcome <- run(sh("head -c 100000 /dev/zero | tr '\\000' a"), { timeLimit: 30000, outputCap: 10 }),
+  expect(outcome.stdout.text == "aaaaaaaaaa" and outcome.stdout.dropped == 99990)
+}
+
+test "a child that a signal ends reports the signal" = provide { hostProcess, hostClock } in do {
+  outcome <- run(sh("kill -TERM $$"), limits),
+  expect(outcome.status == Signaled { signal: "SIGTERM" } and not outcome.timedOut)
+}
+
+-- The grandchild holds stdout open, so the run ends only when the group dies. It
+-- prints its pid first, and the test then asks /proc whether that process is gone
+-- (a zombie counts as gone: it runs nothing and only waits to be reaped).
+test "the time limit kills the whole group, a grandchild too, and keeps what was written" = provide { hostProcess, hostClock } in do {
+  outcome <- run(sh("sleep 600 & echo $!; wait"), { timeLimit: 500, outputCap: 8192 }),
+  expect(outcome.timedOut and outcome.status == Signaled { signal: "SIGKILL" }),
+  pid <- ok(String.trim(outcome.stdout.text)),
+  expect(Int.isNumeral(pid)),
+  gone <- untilGone(pid, 100),
+  expect(gone == true)
+}
+
+-- A child that floods its output fills the pipe buffers and never reaches its end,
+-- so only the release closes those pipes. The shell's parent is the host, so
+-- /proc/$PPID/fd lists the host's descriptors.
+test "a run that reaches its time limit lets go of its pipes" = provide { hostProcess, hostClock } in do {
+  before <- descriptors(()),
+  flood <- run(sh("yes"), { timeLimit: 300, outputCap: 16 }),
+  after <- descriptors(()),
+  expect(flood.timedOut and flood.stdout.text == "y\ny\ny\ny\ny\ny\ny\ny\n"),
+  expect(before == after)
+}
+
+test "a program that cannot run fails with SpawnFailed" = provide { hostProcess, hostClock } in do {
+  why <- match do {
+    base <- ok(sh("")),
+    outcome <- run({ ...base, program: "/nonexistent/quill-no-such-program" }, limits),
+    ok("ran")
+  } {
+    SpawnFailed { program: program, message: message } -> ok(program)
+  },
+  expect(why == "/nonexistent/quill-no-such-program")
+}
+
+-- descriptors counts the open file descriptors of the host.
+descriptors : unit -> Effect<{ process, clock }, (SpawnFailed), string>
+descriptors = u -> do {
+  probe <- run(sh("ls /proc/$PPID/fd | wc -l"), limits),
+  ok(String.trim(probe.stdout.text))
+}
+
+-- untilGone polls every 50 ms, up to tries times, until the process is gone.
+untilGone : (string, int) -> Effect<{ process, clock }, (SpawnFailed), bool>
+let rec untilGone = (pid, tries) -> do {
+  probe <- run(sh("test ! -e /proc/" ++ pid ++ " || grep -q '^[0-9]* ([^)]*) Z' /proc/" ++ pid ++ "/stat"), limits),
+  if probe.status == Exited { code: 0 } then ok(true)
+  else if tries <= 0 then ok(false)
+  else do {
+    clock.sleep(50),
+    untilGone(pid, tries - 1)
+  }
+}

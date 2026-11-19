@@ -126,6 +126,7 @@ export const Input = Schema.Struct({
   files: Schema.Array(SourceFile),
   runtime: Schema.String,
   checkInt: Schema.optionalKey(Schema.Boolean),
+  host: Schema.optionalKey(Schema.Literals(["browser"])),
 });
 export type Input = typeof Input.Type;
 

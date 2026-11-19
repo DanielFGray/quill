@@ -1,0 +1,84 @@
+-- Tests for stdlib/process.quill over the scripted process and the test clock.
+-- Run them with: quill test stdlib/process_test.quill
+-- stdlib/process_host_test.quill runs real processes.
+import "quill/prelude"
+import "quill/process" { process, Command, Only, Script, Exited, Signaled, SpawnFailed, testProcessLayer, wait, stdout, collect, run }
+import "quill/clock" { clock }
+import "quill/test_clock" { testClockLayer, testClock }
+import "quill/concurrency" { all, Unbounded }
+import "quill/resource" { scoped }
+
+command : Command
+command = { program: "tool", args: ["--flag"], env: Only { vars: [{ name: "A", value: "1" }] }, cwd: "/", stdin: "input" }
+
+limits : { timeLimit: int, outputCap: int }
+limits = { timeLimit: 1000, outputCap: 1000 }
+
+-- exits answers every command with a script that writes out and errs and exits with code.
+exits : (Array<string>, Array<string>, int) -> Command -> Effect<{}, (SpawnFailed), Script>
+exits = (out, errs, code) -> c -> ok({ stdout: out, stderr: errs, status: Some { value: Exited { code: code } } })
+
+test "run collects both outputs and the exit code" = provide { scripted: testProcessLayer(exits(["one ", "two"], ["warn"], 3)), testClockLayer } in do {
+  outcome <- run(command, limits),
+  expect(outcome.stdout.text == "one two" and outcome.stdout.dropped == 0),
+  expect(outcome.stderr.text == "warn"),
+  expect(outcome.status == Exited { code: 3 } and not outcome.timedOut)
+}
+
+test "the script reads the command it answers" = provide { scripted: testProcessLayer(c -> ok({
+  stdout: [c.program, " ", String.join(c.args, ","), " ", c.stdin, " ", c.cwd],
+  stderr: [],
+  status: Some { value: Exited { code: 0 } }
+})), testClockLayer } in do {
+  outcome <- run(command, limits),
+  expect(outcome.stdout.text == "tool --flag input /")
+}
+
+test "the cap keeps the first bytes, across chunks, and counts the rest" = provide { scripted: testProcessLayer(exits(["ab", "cdé", "fg"], ["0123456789"], 0)), testClockLayer } in do {
+  outcome <- run(command, { timeLimit: 1000, outputCap: 4 }),
+  -- "é" is two bytes in UTF-8, so the eight bytes of stdout keep four and drop four.
+  expect(outcome.stdout.text == "abcd" and outcome.stdout.dropped == 4),
+  expect(outcome.stderr.text == "0123" and outcome.stderr.dropped == 6)
+}
+
+test "collect over one stream keeps a cap of zero as nothing" = provide { scripted: testProcessLayer(exits(["abc"], [], 0)) } in scoped(do {
+  p <- process.spawn(command),
+  output <- collect(stdout(p), 0),
+  expect(output.text == "" and output.dropped == 3)
+})
+
+test "a run that reaches its time limit is killed, and keeps what it wrote" = provide { scripted: testProcessLayer(c -> ok({ stdout: ["partial"], stderr: [], status: None })), testClockLayer } in do {
+  done <- ok(Ref.new(false)),
+  both <- all({
+    outcome: do {
+      outcome <- run(command, limits),
+      ok(Ref.set(done, true)),
+      ok(outcome)
+    },
+    early: do {
+      testClock.adjust(999),
+      early <- ok(Ref.get(done)),
+      testClock.adjust(1),
+      ok(early)
+    }
+  }, { concurrency: Unbounded }),
+  expect(not both.early),
+  expect(both.outcome.timedOut and both.outcome.status == Signaled { signal: "SIGKILL" }),
+  expect(both.outcome.stdout.text == "partial")
+}
+
+test "a process is killed when the scope that spawned it closes" = provide { scripted: testProcessLayer(c -> ok({ stdout: [], stderr: [], status: None })) } in do {
+  p <- scoped(process.spawn(command)),
+  status <- wait(p),
+  expect(status == Signaled { signal: "SIGKILL" })
+}
+
+test "a spawn that fails ends the run with SpawnFailed" = provide { scripted: testProcessLayer(c -> err(SpawnFailed { program: c.program, message: "ENOENT" })), testClockLayer } in do {
+  why <- match do {
+    outcome <- run(command, limits),
+    ok("ran")
+  } {
+    SpawnFailed { program: program, message: message } -> ok(program ++ ": " ++ message)
+  },
+  expect(why == "tool: ENOENT")
+}

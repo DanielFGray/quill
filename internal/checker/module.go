@@ -20,6 +20,9 @@ type Config struct {
 	// means the embedded core. A non-empty source is parsed under the
 	// core's file name, so its spans name the core file.
 	CoreSource string
+	// Host is the host the build runs in. A browser build refuses a module that
+	// needs a server host (S29).
+	Host Host
 }
 
 // Check checks a parsed file and returns a separate tree containing inferred types.
@@ -153,6 +156,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 		}
 	}
 
+	diagnostics = append(diagnostics, hostDiagnostics(cfg.Host, byPath, order)...)
 	globalImplementations, globalProtocols, registryDiagnostics := collectImplementations(settings, byPath, order)
 	diagnostics = append(diagnostics, registryDiagnostics...)
 	if cache != nil {

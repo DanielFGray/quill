@@ -441,7 +441,9 @@ second target a spelling rather than a migration: Gleam's
 declaration per target on the same declaration. `js` is the only host today, and
 the member forms below are JavaScript-shaped, so a second host would define its
 own. The parser reads any host name and the checker requires `js`, because which
-hosts exist is a fact about the world and not about the shape of a declaration.
+hosts exist is a fact about the world and not about the shape of a declaration. This
+is the foreign host, the language a declaration talks to; whether the program runs in
+a browser or on a server is the build host (S29).
 
 **A member is a promise, and the compiler cannot check it.** Nothing here knows
 what `date-fns` returns, so each member's type is the author's claim about a value
@@ -1533,7 +1535,8 @@ S21  A foreign declaration's host is `js`. A host the compiler does not know is
      refused, whatever its members say: the compiler has to know which world a
      declaration is talking about before it can read anything the declaration
      promises. The parser reads any host name, because which hosts exist is a
-     fact about the world and not about the shape of a declaration.
+     fact about the world and not about the shape of a declaration. This host is
+     the foreign language; where the program runs is the build host, S29.
 S23  An Option in a foreign member's signature is allowed only as the member's own
      RESULT, or as the value of a Promise result. Those are the two positions the
      boundary converts, because those are the two where a host answer is the value
@@ -1567,6 +1570,13 @@ S27  A value-match arm is unreachable when all its alternatives are covered by
      earlier unguarded arms. An alternative already covered by an earlier
      alternative in the same or-pattern is unreachable. Guards do not establish
      coverage for later arms.
+S29  A browser build refuses a module that needs a server host (node or bun). A
+     module needs one when it declares a foreign import of a `node:` module, or
+     when it imports a module that needs one. The diagnostic stands at that
+     import, in each module the author wrote, and names the imported module and
+     the host. An embedded `quill/<name>` module is not reported itself; the
+     import of it is. A server build, the default, accepts every module
+     (design.md#server-host).
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the

@@ -1,0 +1,330 @@
+-- Running a program is a capability (design.md#process-capability). spawn starts a
+-- program with only the environment the command names, in its own process group, and
+-- answers a Process: two pulls for its output, a wait for its status, and a kill
+-- that ends the whole group. The process belongs to the current scope: when the scope
+-- closes, the group is killed and the host lets go of its pipes. run is the whole
+-- job: it spawns a command, keeps the first bytes of each output, and kills the group
+-- at a time limit read from the clock.
+--
+-- The host default needs a server host, node or bun: this module imports
+-- node:child_process, so a browser build that imports it is refused
+-- (design.md#server-host). testProcessLayer scripts a process instead.
+import "quill/prelude"
+import "quill/stream" { Stream, Step, Chunk, End, fromPull, runForEach }
+import "quill/clock" { clock }
+import "quill/concurrency" { all, race, Unbounded }
+import "quill/resource" { scoped, makeDeferred, awaitDeferred, succeedDeferred }
+
+-- A Bytes is a host byte buffer (a node Buffer). The output of a process is bytes,
+-- because a byte cap must count before any decoding.
+import foreign js global {
+  type Bytes,
+  bytesOf : (string, string) -> Bytes as "Buffer.from",
+  joinBytes : Array<Bytes> -> Bytes as "Buffer.concat",
+  method decodeBytes : (Bytes, string) -> string as "toString",
+  method bytesUpTo : (Bytes, int, int) -> Bytes as "subarray",
+  property byteCount : Bytes -> int as "length",
+  type HostEnv,
+  envFrom : Array<Array<string>> -> HostEnv as "Object.fromEntries",
+  copyEnv : (HostEnv, HostEnv) -> HostEnv as "Object.assign",
+  hostEnv : unit -> HostEnv as "process.env.valueOf",
+  signalGroup : (int, string) -> bool as "process.kill"
+}
+
+import foreign js "node:child_process" {
+  type Child,
+  type Pipe,
+  type Sink,
+  type Pull,
+  spawn : (string, Array<string>, { cwd: string, env: HostEnv, detached: bool, stdio: Array<string> }) -> Child,
+  property stdoutOf : Child -> Pipe as "stdout",
+  property stderrOf : Child -> Pipe as "stderr",
+  property stdinOf : Child -> Sink as "stdin",
+  property pidOf : Child -> Option<int> as "pid",
+  property exitCodeOf : Child -> Option<int> as "exitCode",
+  property signalCodeOf : Child -> Option<string> as "signalCode",
+  method pullOf : Pipe -> Pull as "iterator",
+  method destroyPipe : Pipe -> Pipe as "destroy",
+  method nextChunk : Pull -> Promise<{ done: bool, value: Bytes }> as "next",
+  method endWith : (Sink, string) -> unit as "end",
+  method onSinkEvent : (Sink, string, Unknown -> unit) -> Sink as "on"
+}
+
+import foreign js "node:events" {
+  nextEvent : (Child, string) -> Promise<Unknown> as "once"
+}
+
+pub alias Var = { name: string, value: string }
+
+-- Only names the whole environment of the child. Inherit passes the host's.
+pub type Env = Inherit | Only { vars: Array<Var> }
+
+-- program is found on the PATH of the environment the command names.
+pub alias Command = { program: string, args: Array<string>, env: Env, cwd: string, stdin: string }
+
+pub type Status = Exited { code: int } | Signaled { signal: string }
+
+pub error SpawnFailed { program: string, message: string }
+
+-- A pull answers the next chunk of one output, and End once the pipe has closed.
+-- kill sends SIGKILL to the process group; it does nothing once the group is gone.
+-- A Process belongs to the scope that spawned it: when that scope closes, the group is
+-- killed and the host lets go of the pipes, so no pull may run after it.
+pub alias Process = {
+  stdout: Effect<{}, never, Step<Bytes>>,
+  stderr: Effect<{}, never, Step<Bytes>>,
+  wait: Effect<{}, never, Status>,
+  kill: Effect<{}, never, unit>
+}
+
+pub alias ProcessSurface = {
+  spawn: Command -> Effect<{}, (SpawnFailed), Process>
+}
+
+pub service process : ProcessSurface default hostProcess
+
+pub hostProcess : Effect<{}, never, { process: ProcessSurface }>
+hostProcess = ok({ process: { spawn: spawnChild } })
+
+-- What a scripted process writes and how it ends. A status of None runs until it is
+-- killed, and the kill ends it as Signaled { signal: "SIGKILL" }.
+pub alias Script = { stdout: Array<string>, stderr: Array<string>, status: Option<Status> }
+
+-- testProcessLayer answers each spawn with the script that script gives for the
+-- command, so a test can read the command and fail a spawn. Like the host's, a
+-- scripted process is killed when the scope that spawned it closes.
+pub testProcessLayer : (Command -> Effect<{}, (SpawnFailed), Script>) -> Effect<{}, never, { process: ProcessSurface }>
+testProcessLayer = script -> ok({ process: { spawn: command -> acquireRelease(scripted(command, script), (p, exit) -> kill(p)) } })
+
+-- The accessors below bind a field to a name before they use it: a use of a name
+-- opens the closed rows of its Effects, and a field read does not, so the field
+-- itself would fix R to {} and E to never for the caller.
+pub wait : Process -> Effect<r, e, Status>
+wait = p -> {
+  let status = p.wait;
+  status
+}
+
+pub kill : Process -> Effect<r, e, unit>
+kill = p -> {
+  let killed = p.kill;
+  killed
+}
+
+pub stdout : Process -> Stream<r, e, Bytes>
+stdout = p -> {
+  let pull = p.stdout;
+  fromPull(pull)
+}
+
+pub stderr : Process -> Stream<r, e, Bytes>
+stderr = p -> {
+  let pull = p.stderr;
+  fromPull(pull)
+}
+
+-- An Output keeps the first bytes of a stream, decoded as UTF-8, and counts the
+-- bytes it did not keep. A cut that falls inside a character decodes that character
+-- as U+FFFD.
+pub alias Output = { text: string, dropped: int }
+
+-- collect keeps the first cap bytes of stream and counts the rest.
+pub collect : (Stream<r, e, Bytes>, int) -> Effect<r, e, Output>
+collect = (stream, cap) -> do {
+  kept <- ok(Ref.new(noBytes)),
+  runForEach(stream, chunk -> ok(Ref.set(kept, keep(Ref.get(kept), cap, chunk)))),
+  ok(outputOf(Ref.get(kept)))
+}
+
+pub alias Limits = { timeLimit: int, outputCap: int }
+
+-- timedOut says the run reached its time limit and was killed for it; status is then
+-- what the kill ended it with. Each output is cut at outputCap bytes.
+pub alias Outcome = { status: Status, timedOut: bool, stdout: Output, stderr: Output }
+
+-- run starts command, reads both outputs until they close and the process exits, and
+-- kills the group at timeLimit milliseconds. What the outputs held before a kill is
+-- kept. The group is killed when run ends in any case, so a child that outlives the
+-- program does not outlive the run.
+pub run : (Command, Limits) -> Effect<{ process, clock }, (SpawnFailed), Outcome>
+run = (command, limits) -> scoped(do {
+  p <- process.spawn(command),
+  out <- ok(Ref.new(noBytes)),
+  errs <- ok(Ref.new(noBytes)),
+  finished <- race(
+    do {
+      ended <- all({
+        out: runForEach(stdout(p), chunk -> ok(Ref.set(out, keep(Ref.get(out), limits.outputCap, chunk)))),
+        errs: runForEach(stderr(p), chunk -> ok(Ref.set(errs, keep(Ref.get(errs), limits.outputCap, chunk)))),
+        status: wait(p)
+      }, { concurrency: Unbounded }),
+      ok(Finished { status: ended.status })
+    },
+    do {
+      clock.sleep(limits.timeLimit),
+      ok(Expired)
+    }
+  ),
+  status <- match finished {
+    Finished { status: status } -> ok(status),
+    Expired -> do { kill(p), wait(p) }
+  },
+  ok({
+    status: status,
+    timedOut: finished == Expired,
+    stdout: outputOf(Ref.get(out)),
+    stderr: outputOf(Ref.get(errs))
+  })
+})
+
+type Finish = Finished { status: Status } | Expired
+
+alias Kept = { chunks: Array<Bytes>, size: int, dropped: int }
+
+noBytes : Kept
+noBytes = { chunks: [], size: 0, dropped: 0 }
+
+-- keep adds the part of chunk that still fits under cap, and counts the rest.
+keep : (Kept, int, Bytes) -> Kept
+keep = (k, cap, chunk) -> {
+  let n = byteCount(chunk);
+  let room = Int.max(0, cap - k.size);
+  if n <= room then { chunks: [...k.chunks, chunk], size: k.size + n, dropped: k.dropped }
+  else if room == 0 then { chunks: k.chunks, size: k.size, dropped: k.dropped + n }
+  else { chunks: [...k.chunks, bytesUpTo(chunk, 0, room)], size: cap, dropped: k.dropped + n - room }
+}
+
+outputOf : Kept -> Output
+outputOf = k -> { text: decodeBytes(joinBytes(k.chunks), "utf8"), dropped: k.dropped }
+
+-- scripted runs the script for command and answers a Process that plays it.
+scripted : (Command, Command -> Effect<{}, (SpawnFailed), Script>) -> Effect<{}, (SpawnFailed), Process>
+scripted = (command, script) -> do {
+  s <- script(command),
+  ended <- makeDeferred(()),
+  settled <- match s.status {
+    Some { value: status } -> succeedDeferred(ended, status),
+    None -> ok(false)
+  },
+  out <- ok(Ref.new(Array.map(s.stdout, part -> bytesOf(part, "utf8")))),
+  errs <- ok(Ref.new(Array.map(s.stderr, part -> bytesOf(part, "utf8")))),
+  ok({
+    stdout: scriptedPull(out),
+    stderr: scriptedPull(errs),
+    wait: awaitDeferred(ended),
+    kill: do {
+      succeedDeferred(ended, Signaled { signal: "SIGKILL" }),
+      ok(())
+    }
+  })
+}
+
+-- scriptedPull answers one written chunk per pull. The chunks left live in a Ref
+-- the spawn made: a pull is one Effect run again at each step, so a Ref made in it
+-- would start over at each pull.
+scriptedPull : Ref<Array<Bytes>> -> Effect<{}, never, Step<Bytes>>
+scriptedPull = left -> do {
+  rest <- ok(Ref.get(left)),
+  match rest {
+    [] -> ok(End),
+    [first, ...others] -> do {
+      ok(Ref.set(left, others)),
+      ok(Chunk { items: [first] })
+    }
+  }
+}
+
+-- spawnChild starts the child and registers its release on the current scope.
+spawnChild : Command -> Effect<{}, (SpawnFailed), Process>
+spawnChild = command -> match do {
+  child <- acquireRelease(openChild(command), (child, exit) -> releaseChild(child)),
+  out <- sync(() -> pullOf(stdoutOf(child))),
+  errs <- sync(() -> pullOf(stderrOf(child))),
+  ok({
+    stdout: pipePull(out),
+    stderr: pipePull(errs),
+    wait: waitFor(child),
+    kill: killGroup(child)
+  })
+} {
+  JsError { message: why } -> err(SpawnFailed { program: command.program, message: why })
+}
+
+-- openChild starts the program in a new process group (detached), so a kill of the
+-- group reaches every process it starts. The spawn event or the error event settles
+-- the start: a program that cannot run fails and has no pid. A listener on stdin's
+-- errors keeps a child that exits without reading its input from ending the host
+-- with EPIPE.
+openChild : Command -> Effect<{}, (JsError), Child>
+openChild = command -> do {
+  child <- trySync(() -> spawn(command.program, command.args, {
+    cwd: command.cwd,
+    env: envOf(command.env),
+    detached: true,
+    stdio: ["pipe", "pipe", "pipe"]
+  })),
+  started <- tryPromise(() -> nextEvent(child, "spawn")),
+  fed <- sync(() -> endWith(onSinkEvent(stdinOf(child), "error", ignored -> ()), command.stdin)),
+  ok(child)
+}
+
+-- releaseChild kills the group, then destroys both output pipes. A pipe whose
+-- buffer is full is never read to its end, and a process that left the group can
+-- hold it open, so without the destroy each timed-out run would keep two descriptors.
+-- A pull after the destroy rejects, so the release runs only once nothing reads.
+releaseChild : Child -> Effect<{}, never, unit>
+releaseChild = child -> do {
+  killGroup(child),
+  sync(() -> destroyPipe(stdoutOf(child))),
+  sync(() -> destroyPipe(stderrOf(child))),
+  ok(())
+}
+
+envOf : Env -> HostEnv
+envOf = env -> match env {
+  Inherit -> copyEnv(envFrom([]), hostEnv(())),
+  Only { vars: vars } -> envFrom(Array.map(vars, v -> [v.name, v.value]))
+}
+
+pipePull : Pull -> Effect<{}, never, Step<Bytes>>
+pipePull = pull -> do {
+  step <- promise(() -> nextChunk(pull)),
+  ok(if step.done then End else Chunk { items: [step.value] })
+}
+
+-- waitFor reads the status the child already has before it waits for the exit
+-- event: an exit that came first has already been emitted and would never come
+-- again. The read and the listener run in one turn of the scheduler, so no event
+-- falls between them.
+waitFor : Child -> Effect<{}, never, Status>
+let rec waitFor = child -> do {
+  code <- sync(() -> exitCodeOf(child)),
+  signal <- sync(() -> signalCodeOf(child)),
+  match code {
+    Some { value: c } -> ok(Exited { code: c }),
+    None -> match signal {
+      Some { value: s } -> ok(Signaled { signal: s }),
+      None -> do {
+        exited <- promise(() -> nextEvent(child, "exit")),
+        waitFor(child)
+      }
+    }
+  }
+}
+
+-- killGroup signals the negative pid, which names the group. A pid of 1 or less is
+-- never negated: -1 would signal every process the host may signal, and 0 the host's
+-- own group. The group may be gone already, and process.kill then throws ESRCH.
+killGroup : Child -> Effect<{}, never, unit>
+killGroup = child -> do {
+  pid <- sync(() -> pidOf(child)),
+  match pid {
+    None -> ok(()),
+    Some { value: p } -> if p <= 1 then ok(()) else match do {
+      sent <- trySync(() -> signalGroup(0 - p, "SIGKILL")),
+      ok(())
+    } {
+      JsError { message: why } -> ok(())
+    }
+  }
+}

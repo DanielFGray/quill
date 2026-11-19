@@ -71,6 +71,14 @@ describe("contract", () => {
     expect(result.diagnostics[0]?.phase).toBe("parse");
     expect(result.files[0]?.emitted).toBeUndefined();
   });
+
+  it("refuses a module that needs a server host, naming the module and the host", async () => {
+    const source = 'import "quill/process" { Command }\nmain = ok(())\n';
+    const result = await compile([{ name: "main.quill", source }]);
+    expect(result.diagnostics.map((d) => d.message)).toContain(
+      "S29: quill/process needs a server host (node or bun), and this build is for the browser",
+    );
+  });
 });
 
 describe("indexToByte", () => {

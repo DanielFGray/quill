@@ -242,6 +242,11 @@ The notices file includes their MIT license.
 - **[ZIO 1.0's `ZStream`](https://github.com/zio/zio/blob/v1.0.18/streams/shared/src/main/scala/zio/stream/ZStream.scala)** — a managed resource that yields a pull of chunks, repeated until the pull signals the end.
 - **[Rust's `futures::Stream`](https://docs.rs/futures/0.3.34/futures/stream/trait.Stream.html)** — a consumer-driven `poll_next` with an explicit end, after which the consumer does not poll again.
 
+### Running a program ([process-capability](doc/design.md#process-capability), [server-host](doc/design.md#server-host))
+- **Effect 4.0.2's [`ChildProcess.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/process/ChildProcess.ts) and [`ChildProcessSpawner.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/process/ChildProcessSpawner.ts)** — spawning as a service, an environment that replaces the host's unless asked to extend it, and a detached child by default.
+- **Go's [`os/exec`](https://pkg.go.dev/os/exec@go1.27.4)** and **Rust's [`std::process::Command`](https://doc.rust-lang.org/1.100.0/std/process/struct.Command.html)** — how an explicit environment, the PATH search and the wait for orphaned pipes behave.
+- **[Gleam externals](https://gleam.run/documentation/externals/)** — a function implemented for one target is a compile error on another.
+
 ### Other influences
 
 - **[Conchon and Filliâtre's persistent union-find paper](https://doi.org/10.1145/1292535.1292541)** and **[OCaml 5.4 Map](https://github.com/ocaml/ocaml/blob/5.4/stdlib/map.ml)** inform the [persistent ordered-map design](doc/design.md#ordered-map).

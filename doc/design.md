@@ -2824,9 +2824,10 @@ library modules over a few internals.
 
 ### A stream is a pull of chunks, opened in a scope
 
-**Provisional. UNVALIDATED:** no program uses a stream yet. A process's output, an HTTP
-response body and the server-sent-event decoder are its first users, and they validate
-or change this entry ([a requirement is
+**Provisional.** No program uses a stream yet. [`quill/process`](#process-capability)
+reads a process's output as a stream and tests it against real processes. An HTTP
+response body and the server-sent-event decoder are its next users. A program over
+these validates or changes this entry ([a requirement is
 provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
 
 `stdlib/stream.quill` (`quill/stream`) declares
@@ -2861,9 +2862,11 @@ provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
    of these, and dropping the release registration or the early close fails six and
    two of its tests.
 6. **Back-pressure is the pull.** Nothing is produced until the consumer pulls, and no
-   stage buffers. A source the host pushes (a process's output, a socket) needs a
-   bounded queue between the host callback and the pull; the first such source adds
-   it ([Queue is library code](#runtime-kernel)).
+   stage buffers. A host source that has its own pull needs no queue: a process's output
+   is read through node's `readable.iterator()`, whose buffer stops reading the pipe at
+   its high-water mark ([process](#process-capability) item 5). A source that only
+   pushes (a callback with no pause) needs a bounded queue between the callback and the
+   pull; the first such source adds it ([Queue is library code](#runtime-kernel)).
 7. **Text.** `splitLines` cuts a stream of strings at `"\n"`, `"\r\n"` or a lone
    `"\r"`, as Effect's `splitLines` and the [WHATWG event-stream
    format](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream)
@@ -2905,6 +2908,129 @@ whose stream is a channel of non-empty arrays; ZIO 1.0's
 and Rust's [`futures::Stream`](https://docs.rs/futures/0.3.34/futures/stream/trait.Stream.html)
 (0.3.34), whose `poll_next` is consumer-driven and whose `Ready(None)` ends the stream,
 after which the consumer does not poll again.
+
+<a id="process-capability"></a>
+
+### Running a program is a process capability
+
+**Provisional.** Validated by its tests and by no program yet; `program/evalbot` is the
+first user, and it validates or changes this entry.
+
+`stdlib/process.quill` (`quill/process`) declares a service and its default:
+
+    pub alias Command = { program: string, args: Array<string>, env: Env, cwd: string, stdin: string }
+    pub type Env = Inherit | Only { vars: Array<Var> }
+    pub type Status = Exited { code: int } | Signaled { signal: string }
+    pub alias Process = { stdout: Effect<{}, never, Step<Bytes>>, stderr: …, wait: Effect<{}, never, Status>, kill: Effect<{}, never, unit> }
+    pub service process : { spawn: Command -> Effect<{}, (SpawnFailed), Process> } default hostProcess
+
+1. **The surface is small, and the rest is Quill over it.** The service has one member,
+   `spawn`. A Process is two pulls, a wait and a kill. `collect` and `run` are library
+   code over the service and [`clock`](#clock-capability), so the scripted process and
+   the test clock exercise the same `run` that production runs.
+2. **A process belongs to the scope that spawned it.** `spawn` registers a release on
+   the current scope with `acquireRelease`, so no caller holds a process that nothing
+   ends. The host's release kills the group and then destroys both output pipes; the
+   scripted release kills. The destroy is needed: a child that floods its output
+   until the kill leaves node's buffer full, the stream is never read to its end, and
+   its descriptor stays open. Measured in node 26.13.0 before the destroy was added:
+   two timed-out runs of `yes` left two descriptors open. A process that left the
+   group (`setsid`) and holds the pipe is let go of the same way. A pull after the
+   destroy rejects with `ERR_STREAM_PREMATURE_CLOSE`, which is why the destroy is in
+   the release and not in `kill`: `kill` may come while a caller still reads. Effect
+   4's `ChildProcessSpawner.spawn` also requires a `Scope`, and its finalizer ends
+   the process.
+3. **The environment is explicit.** `Only` is the child's whole environment, and
+   `Inherit` passes the host's. Effect 4 replaces the inherited environment when `env`
+   is given and merges only with `extendEnv`. Go's `Cmd.Env` inherits when it is nil.
+   Rust's `env_clear` drops the inherited environment. A program name without a slash
+   is searched on the PATH that the command names, as node (libuv) and Rust on Unix do.
+   With no PATH, the C library's default path is searched, not the host's PATH. Go's
+   `LookPath` searches the parent's PATH instead. Write an absolute path, or name
+   PATH in `Only`.
+4. **Output is bytes, cut before decoding.** Each pull answers a chunk of `Bytes` (a
+   node Buffer), and `End` once the pipe closes. A cap must count bytes, and a string
+   counts UTF-16 units ([strings](#string-operations)). `collect(stream, cap)` and
+   `run` keep the first `cap` bytes and count the rest as `dropped`. Only then do they
+   decode the kept bytes as UTF-8, so a cut inside a character decodes it as U+FFFD.
+   barkeep also keeps the first 8 KiB, but counts the rest in lines (its
+   `docs/design/eval.md`, "Reply"). A line count of the rest is not built: evalbot,
+   its first user, decides whether it needs one.
+5. **The pull is the host's own pull, with no queue.** A pipe is read through node's
+   `readable.iterator()`. Each `next()` reads from the stream's buffer, which fills
+   to its high-water mark and then stops reading the pipe. So a slow consumer stops
+   the child at a full pipe, and [stream item 6](#stream) needs no Quill queue for this
+   source. Measured: a child writes 10 MB to stdout and then a line to stderr, and the
+   consumer pulls one chunk and waits 1 s. The child stays blocked, with 64 KiB held in
+   node 26.13.0 (one high-water mark) and 176 KiB in bun 1.4.4, and it finishes once
+   the consumer pulls the rest. The method is stable since node v24.0.0 and
+   v22.17.0 ([node
+   docs](https://nodejs.org/docs/latest-v26.x/api/stream.html#readableiteratoroptions)),
+   and bun has it. A pipe read that fails rejects `next()`, which `promise` makes a
+   defect: a failed read of a pipe is a broken host, not a result a caller handles.
+6. **The kill reaches the whole group.** The child is spawned `detached`, so it leads
+   a new process group. `kill` sends SIGKILL to the negative pid, which names that
+   group, so a grandchild dies with it. The kill sends no signal when the pid is 1 or
+   less: −1 names every process the host may signal, and 0 names the host's own
+   group. A group that is already gone makes `process.kill` throw ESRCH, and the kill
+   ignores that. The scope's release kills the group even after a clean exit, so a
+   background child does not outlive the run. Limit: the kernel does not reuse a
+   group's id while a member lives, but once every member is gone, a new process
+   can take the pid and lead a group of its own, and a late release then signals that
+   unrelated group. A pidfd would close the gap, and node 26's `child_process` and
+   `process` docs name none. Go's `os.Process.Kill` and Rust's `Child::kill` signal
+   only the one process. Rust has a group kill only on nightly
+   (`ChildExt::kill_process_group`), and a dropped Rust `Child` keeps running. Effect 4
+   spawns `detached` on Unix by default.
+7. **`run` is the whole job.** It spawns the command and reads both outputs while it
+   waits for the exit, and it races all of that against `clock.sleep(timeLimit)`. When
+   the limit comes first, it kills the group, waits for the status, and answers
+   `timedOut: true` with what the outputs held before the kill. It does not drain the
+   pipes after the kill, because a process that left the group could hold them open
+   forever. `timedOut` keeps the time-limit kill apart from any other SIGKILL, which
+   barkeep's reply needs ("killed at the N s time limit").
+8. **Start and wait settle on events in one scheduler turn.** `spawn` waits for the
+   `spawn` event, and `events.once` rejects on the `error` event, so a program that
+   cannot run fails with `SpawnFailed` and is never given a pid. `wait` reads
+   `exitCode` and `signalCode` before it listens for `exit`, because an exit that has
+   already happened is not emitted again. Nothing can fall between the read and the
+   listener: the [scheduler drains synchronously](#host-drives-scheduler). A listener
+   on stdin's `error` keeps EPIPE from ending the host when a child exits without
+   reading its input.
+9. **The test layer scripts a process.** `testProcessLayer(command -> script)` answers
+   each spawn with a `Script`: chunks for each output, and `Some(status)`, or `None`
+   for a process that runs until it is killed and then ends as `Signaled { signal:
+   "SIGKILL" }`. A script can read the command, and it can fail the spawn.
+10. **Tests.** `stdlib/process_test.quill` covers `run`, the cap, the time limit (under
+   [`testClockLayer`](#clock-capability)) and the scope's kill over the scripted
+   process. `stdlib/process_host_test.quill` runs real processes under node: both
+   outputs, the exit code, the explicit environment, stdin and cwd, a child that
+   ignores a megabyte of stdin, a cap over 100,000 bytes, a death by signal, a spawn
+   failure, a time limit that kills a grandchild, and a timed-out flood that leaves
+   the host with as many descriptors as before. The grandchild test reads `/proc` to
+   prove the grandchild is gone, and fails if the kill signals the pid in place of the
+   group. The descriptor test fails if the release does not destroy the pipes.
+11. **Limits.** A field read does not open the closed rows of its Effects, and a use of
+    a name does ([rows open at each use](#effect-rows-open-at-each-use)). So
+    `fromPull(p.stdout)` fixes R to `{}` against a declared `Stream<r, e, Bytes>`.
+    The pub accessors `stdout`, `stderr`, `wait` and `kill` therefore bind the field
+    to a name first, and a caller uses them, not the fields. A caller of `run` must
+    import `process` and `clock` by name, because a service default resolves only
+    through the importer's own scope. Both gaps are filed as bugs. There is no
+    streaming text decoder, because the FFI has no constructor for `TextDecoder`.
+
+Sources: Effect 4.0.2 (revision f9f7a5a)
+[`ChildProcess.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/process/ChildProcess.ts)
+(`env`, `extendEnv`, `detached`) and
+[`ChildProcessSpawner.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/process/ChildProcessSpawner.ts)
+(the spawner service, and a handle with `stdout`, `stderr`, `exitCode` and `kill`);
+Go 1.27's [`os/exec`](https://pkg.go.dev/os/exec@go1.27.4) (`Cmd.Env`, `LookPath`,
+`WaitDelay`, whose note says that orphaned subprocesses can hold the pipes open);
+Rust 1.100's [`std::process::Command`](https://doc.rust-lang.org/1.100.0/std/process/struct.Command.html)
+(`env_clear`, and the PATH search on Unix) and
+[`Child`](https://doc.rust-lang.org/1.100.0/std/process/struct.Child.html) (`kill`, no
+`Drop`); Go's [`os.Process.Kill`](https://pkg.go.dev/os@go1.27.4#Process.Kill). The spec for evalbot's limits and reply is
+barkeep's `docs/design/eval.md`, a sibling project with no public home yet.
 
 <a id="tests"></a>
 
@@ -4106,9 +4232,47 @@ and cost are measured.
 ### A foreign import names its host
 
 `import foreign js "pkg" { ... }` and `import foreign js global { ... }`. `js` is the
-only host, and a second host is not planned. The member forms are shaped by JavaScript
-and belong to the `js` host. Source: Gleam's `@external(javascript, ...)` and
+only foreign host, and a second is not planned. The member forms are shaped by
+JavaScript and belong to the `js` host. Source: Gleam's `@external(javascript, ...)` and
 `@external(erlang, ...)`.
+
+The foreign host is the language a declaration talks to. Where the program runs, a
+browser or a server, is the build host, a separate fact ([server host](#server-host)).
+
+<a id="server-host"></a>
+
+### A browser build refuses a module that needs a server host
+
+A JavaScript program runs in a browser or on a server (node or bun), and only a server
+has processes, a file system and the host environment. The checker's `Config.Host` is
+the build host. Its zero value is the server, which accepts every module. The playground
+compiles with `host: "browser"`, and a browser build refuses a module that needs a
+server host (grammar S29):
+
+    S29: quill/process needs a server host (node or bun), and this build is for the browser
+
+1. **The need is derived from the code, not listed.** A module needs a server host when
+   it declares `import foreign js "node:…"`, or when it imports a module that needs
+   one. The checker walks the modules once in import order, so each module learns the
+   need from its imports. No list of server-only module names exists to fall out of
+   date: `quill/process` needs a server because it imports `node:child_process`, and a
+   user module that wraps it needs one because it imports `quill/process`.
+2. **The diagnostic stands where the author can act.** It names the imported module and
+   the host, at the import, in each module the author wrote that brings the need in. An
+   embedded `quill/<name>` module is not reported itself, because the author cannot
+   change it.
+3. **Limit.** A `global` foreign import is not read, so a module that reaches the server
+   only through `global` (as `process.kill` does) is not detected. `quill/process` also
+   names `node:` modules, so it is caught.
+
+Tests: `internal/checker/host_test.go` (a server build reports nothing; a browser build
+reports a direct `node:` import, an import of `quill/process`, and an import of a user
+module that needs a server, and nothing for a module that uses only `global` and
+`quill/stream`), and `playground/src/compiler/compiler.test.ts`.
+
+Source: Gleam, where "an external function is only usable when compiling to a target
+the function is implemented for", and a use of one from another target is a compile
+error ([Gleam externals](https://gleam.run/documentation/externals/)).
 
 <a id="target-neutral-host"></a>
 
