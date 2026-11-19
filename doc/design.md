@@ -734,11 +734,11 @@ Node v24.22.1, one million values).
 
 <a id="catch-all-binder"></a>
 
-### The catch-all binder of an Effect match holds the residual row's value
+### The catch-all binder holds what the earlier arms left
 
-**Built.** `regress/effect-match-catchall-*` and `regress/value-match-nested-rest-accepted` hold the cases below.
+**Built.** `regress/effect-match-catchall-*`, `regress/value-match-nested-rest-accepted` and `regress/value-match-catchall-*` hold the cases below.
 
-In `match e { A {..} -> …, rest -> … }` with `e : Effect<r, ρ, a>`, `rest` has type
+**Effect match.** In `match e { A {..} -> …, rest -> … }` with `e : Effect<r, ρ, a>`, `rest` has type
 `Union(ρ − {A})`, with the same tail as ρ. No tail is dropped.
 
 - `ok(rest)`: the success type is that union; one closed case prints as the case.
@@ -754,6 +754,23 @@ In `match e { A {..} -> …, rest -> … }` with `e : Effect<r, ρ, a>`, `rest` 
 
 The emitted binder is the caught failure value with no conversion (`const rest = $err`),
 as now.
+
+**Value match.** The rule is the same. When the scrutinee is a value union
+([#value-unions](#value-unions)), a catch-all name (`rest -> …`) has the scrutinee's
+union less every case an earlier arm covers whole. With one case left, `rest` has that
+case's type. With none left, `rest` keeps the scrutinee's type and the arm is
+unreachable (S27).
+
+An earlier arm covers a case whole when it is unguarded and is either a typed pattern
+(`x : T`) or a constructor pattern whose fields are all names or `_`. A guarded arm, and
+a pattern that tests a field (`Loaded { port: 80 }`) or a literal, covers nothing, because
+values of that case can still reach the catch-all. An or-pattern covers the cases its
+alternatives cover.
+
+A match over a declared ADT (`type T = A | B`) keeps `rest : T`: a constructor of a
+declared type is not a type of its own. Only a value union has cases that are types.
+`program/config-fallback` passes `rest` to a function that takes `(ParseError | Locked)`
+after arms for `Loaded` and `Defaulted`.
 
 <a id="rigid-and-flexible"></a>
 

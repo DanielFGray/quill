@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: value-match-catchall-constructor-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a constructor arm whose fields are all names takes its case whole, so the catch-all binder is that case's type when one is left (design.md#catch-all-binder).
+error A { a: int }
+error B { b: int }
+error C { c: int }
+onlyC : C -> int = v -> v.c
+f : (A | B | C) -> int = v -> match v {
+  A { a } -> a,
+  B { b: _ } -> 0,
+  rest -> onlyC(rest)
+}

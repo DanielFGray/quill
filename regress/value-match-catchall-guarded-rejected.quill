@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: value-match-catchall-guarded-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: rest has type
+-- feature: value-unions
+-- role: must-reject
+-- note: a guarded arm may fall through, so it takes no case out of the catch-all binder (design.md#catch-all-binder).
+error A { a: int }
+error B { b: int }
+onlyB : B -> int = v -> v.b
+f : (A | B) -> int = v -> match v {
+  x : A if x.a > 0 -> x.a,
+  rest -> onlyB(rest)
+}

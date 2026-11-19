@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: value-match-catchall-residual-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: value-unions
+-- role: must-compile
+-- note: a catch-all binder of a value match holds the union less the cases earlier unguarded typed arms took, so a function that knows only the rest accepts it (design.md#catch-all-binder).
+error A { a: int }
+error B { b: int }
+error C { c: int }
+error D { d: int }
+rest2 : (C | D) -> int = v -> match v { x : C -> x.c, y : D -> y.d }
+f : (A | B | C | D) -> int = v -> match v {
+  x : A -> x.a,
+  y : B -> y.b,
+  rest -> rest2(rest)
+}

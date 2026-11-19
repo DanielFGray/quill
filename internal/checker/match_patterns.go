@@ -323,6 +323,59 @@ func (c *Checker) bindEffectMatchPattern(arm syntax.Arm, row types.Type, seen ma
 	return tags, catchesAll, valid
 }
 
+// coverCases adds to covered the labels of the value-union cases an unguarded
+// arm's pattern takes whole: a typed pattern, or a constructor pattern whose
+// fields are all names or `_`. A pattern that tests a field covers none.
+func (c *Checker) coverCases(pattern syntax.Pattern, covered map[string]bool) {
+	switch pattern.Kind {
+	case syntax.OrPattern:
+		for _, alternative := range pattern.Alternatives {
+			c.coverCases(alternative, covered)
+		}
+	case syntax.TypedPattern:
+		if caseType, ok := c.patternCase(pattern); ok {
+			covered[unionLabel(caseType)] = true
+		}
+	case syntax.ConstructorPattern:
+		if pattern.Name == "true" || pattern.Name == "false" {
+			return
+		}
+		for _, field := range pattern.Fields {
+			if !irrefutable(field.Pattern) {
+				return
+			}
+		}
+		if caseType, ok := c.patternCase(pattern); ok {
+			covered[unionLabel(caseType)] = true
+		}
+	}
+}
+
+// residualUnion is what a catch-all binder holds in a value match: the
+// scrutinee's union less the cases earlier arms covered whole, the one case left
+// when only one is, and the scrutinee itself when the scrutinee is not a value
+// union or no case is left (design.md#catch-all-binder).
+func (c *Checker) residualUnion(span syntax.Span, scrutinee types.Type, covered map[string]bool) types.Type {
+	if len(covered) == 0 {
+		return scrutinee
+	}
+	union, ok := c.matchScrutineeType(scrutinee).(types.UnionType)
+	if !ok {
+		return scrutinee
+	}
+	residual := filterRow(c.u.Resolve(union.Row()), covered)
+	if _, empty := residual.(types.RowEmpty); empty {
+		return scrutinee
+	}
+	if only, single := residual.(types.RowCase); single && types.Equal(only.Tail(), types.RowEmpty{}) {
+		return only.Value()
+	}
+	if narrowed, ok := c.union(span, "catch-all", residual); ok {
+		return narrowed
+	}
+	return scrutinee
+}
+
 func literalPatternKey(pattern *syntax.Pattern) string {
 	if pattern == nil || pattern.Kind != syntax.LiteralPattern || pattern.Value == nil {
 		return ""

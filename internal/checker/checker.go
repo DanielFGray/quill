@@ -6269,6 +6269,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	patternsValid := true
 	boolMatch := !isEffect && types.Equal(c.matchScrutineeType(a), types.Bool)
 	var literalsAbove []*syntax.Literal
+	covered := map[string]bool{}
 	for _, arm := range n.Arms {
 		child := copyEnv(local)
 		checked := Arm{Pattern: arm.Pattern}
@@ -6286,8 +6287,15 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 				seen["*"] = true
 			}
 		} else {
-			valid := c.bindMatchPattern(arm.Pattern, a, child, map[string]bool{})
+			scrutinee := a
+			if arm.Pattern.Kind == syntax.VariablePattern {
+				scrutinee = c.residualUnion(arm.Pattern.Span, a, covered)
+			}
+			valid := c.bindMatchPattern(arm.Pattern, scrutinee, child, map[string]bool{})
 			patternsValid = valid && patternsValid
+			if arm.Guard == nil {
+				c.coverCases(arm.Pattern, covered)
+			}
 		}
 		var body Expr
 		priorBranches := c.branchFacts
