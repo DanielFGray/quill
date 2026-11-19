@@ -666,13 +666,13 @@ func (c *Checker) checkImplementationMethodBodies(implementation *syntax.Impleme
 		if !found {
 			continue
 		}
-		c.activePredicates = nil
+		c.state.activePredicates = nil
 		expected := scheme.Type
 		body := c.infer(method.Body, nil, expected)
 		c.flow(method.Span, method.Name, expected, body.Info().Type, method.Body)
 		c.defaultFieldConstraints()
 		c.solveQualifiers()
-		unresolved := c.resolvePredicates(c.activePredicates, method.Span)
+		unresolved := c.resolvePredicates(c.state.activePredicates, method.Span)
 		for _, predicate := range unresolved {
 			if !c.predicateEntailed(scheme.Predicates, predicate) {
 				c.report(method.Span, method.Name, "protocol: missing context "+c.constraintDisplay(predicate), nil, nil)

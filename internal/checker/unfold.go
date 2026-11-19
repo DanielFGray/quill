@@ -52,7 +52,7 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 // runs: a lemma (a function with one parameter list whose result is a Proof), or a binding that
 // is itself a Proof, such as `p : Proof<count(3) == 3>`.
 func (c *Checker) inLemma() bool {
-	declared, ok := c.valueType(c.currentBindingName)
+	declared, ok := c.valueType(c.state.currentBindingName)
 	if !ok {
 		return false
 	}
@@ -109,7 +109,7 @@ func (c *Checker) unfoldableFunction(call *syntax.Call) (unfoldable, string) {
 		return unfoldable{}, "it is generic over a protocol"
 	}
 	declared, typed := c.valueType(name.Text)
-	if !typed || c.open[name.Text] {
+	if !typed || c.state.open[name.Text] {
 		return unfoldable{}, "its type is not final here"
 	}
 	if _, isLemma := c.functionProofPredicate(declared); isLemma {
@@ -445,7 +445,7 @@ func (u *unfoldRun) requiresFails(call *syntax.Call) string {
 	}
 	for _, conjunct := range predicateConjuncts(precondition.Predicate) {
 		demand := predicateToSyntax(conjunct, args)
-		if !u.holds(u.c.constructorTerms(demand)) && decider.DecidePredicateEnv(demand, u.c.bounds, u.c.bindings) != decider.True {
+		if !u.holds(u.c.constructorTerms(demand)) && decider.DecidePredicateEnv(demand, u.c.state.bounds, u.c.bindings) != decider.True {
 			return types.PredicateString(conjunct, nil)
 		}
 	}

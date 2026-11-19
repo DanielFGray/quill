@@ -15,7 +15,7 @@ func (c *Checker) infer(x syntax.Expr, local map[string]localBinding, expected t
 		// Record the inferred type before a requires-clause Effect<…, bool> is
 		// read as bool: purity must still see the Effect (design.md#refinement-decider).
 		c.callTypes[call] = e.Info().Type
-		if c.readingPredicate {
+		if c.state.readingPredicate {
 			if _, _, value, effect := types.EffectParts(c.u.Head(e.Info().Type)); effect && c.u.Head(value) == types.Bool {
 				e.Info().Type = types.Bool
 			}
@@ -71,14 +71,14 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 		}
 		if t, ok := c.valueType(n.Text); ok {
-			if scheme := c.schemeOf(n.Text); scheme != nil && !c.open[n.Text] && !c.isMonomorphic(n.Text) {
+			if scheme := c.schemeOf(n.Text); scheme != nil && !c.state.open[n.Text] && !c.isMonomorphic(n.Text) {
 				instance := c.u.InstantiateQualified(*scheme)
 				instance.Predicates = withoutDistinct(instance.Predicates)
-				c.activePredicates = append(c.activePredicates, instance.Predicates...)
+				c.state.activePredicates = append(c.state.activePredicates, instance.Predicates...)
 				return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
 			}
 			if _, isCon := c.constructorNamed(n.Text); !isCon {
-				if c.isMonomorphic(n.Text) || c.open[n.Text] {
+				if c.isMonomorphic(n.Text) || c.state.open[n.Text] {
 					// No quantifier: the variables are shared, the Effects it produces still open.
 					t = c.u.OpenPositiveEffects(t)
 				} else {
@@ -100,7 +100,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 	case *syntax.Lambda:
 		return c.inferLambda(n, local, expected, nil)
 	case *syntax.Call:
-		if !c.readingPredicate {
+		if !c.state.readingPredicate {
 			if body, isPredicate := c.expandPredicateValue(n, local); isPredicate {
 				return c.inferExpandedPredicate(n, body, local, expected)
 			}
@@ -292,7 +292,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			inferStart := len(c.diagnostics)
 			substituteEarlier(i)
 			expectedArg := parameters[i]
-			c.pendingEntry = entry
+			c.state.pendingEntry = entry
 			if i == 2 && c.isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
 				previous := c.lambdaBounds
 				c.lambdaBounds = callbackBounds
@@ -301,7 +301,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			} else {
 				args[i] = c.infer(arg, local, expectedArg)
 			}
-			c.pendingEntry = noEntry
+			c.state.pendingEntry = noEntry
 			checkArgument(i, arg, args[i], inferStart)
 		}
 		if function.Precondition() != nil {
@@ -309,12 +309,12 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			c.deferDemand(demandSite{Span: n.Span, Callee: c.preconditionCalleeName(n.Function), Arguments: n.Arguments, Parameters: parameters, Constraints: fn.Info().Predicates},
 				c.u.Resolve(function).(types.Func).Precondition(), local)
 		} else if c.recursiveCall(n.Function, local) {
-			c.deferDemand(demandSite{Span: n.Span, Callee: c.currentBindingName, Arguments: n.Arguments, Parameters: parameters, Constraints: fn.Info().Predicates},
-				c.recursiveDemand, local)
+			c.deferDemand(demandSite{Span: n.Span, Callee: c.state.currentBindingName, Arguments: n.Arguments, Parameters: parameters, Constraints: fn.Info().Predicates},
+				c.state.recursiveDemand, local)
 		}
 		// Arguments determine protocol outputs before a caller reads fields or
 		// applies another operator to this result.
-		c.improveKnownInstances(c.activePredicates)
+		c.improveKnownInstances(c.state.activePredicates)
 		for i := range predicates {
 			predicateOf(i)
 		}
@@ -454,7 +454,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					predicates = append(predicates, protocol.constraints[method.Name]...)
 					qualified := c.u.SubstituteQualified(types.Qualified{Type: method.Type, Predicates: predicates}, replacements)
 					instance := c.u.InstantiateQualified(qualified)
-					c.activePredicates = append(c.activePredicates, instance.Predicates...)
+					c.state.activePredicates = append(c.state.activePredicates, instance.Predicates...)
 					return &Select{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Field: method.Name, Protocol: protocol.declaration.Name}
 				}
 				if fact, declared := protocolFactNamed(protocol, n.Field); declared {
@@ -494,7 +494,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		if !types.Equal(out, types.Int) && !types.Equal(out, types.Float) {
 			predicate := types.Predicate{Module: CoreNegDeclarationID.Module, Protocol: CoreNegDeclarationID.Name, Args: []types.Type{out}}
 			predicates = []types.Predicate{predicate}
-			c.activePredicates = append(c.activePredicates, predicate)
+			c.state.activePredicates = append(c.state.activePredicates, predicate)
 		}
 		return &Unary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Operand: v}
 	case *syntax.Binary:
@@ -514,7 +514,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				if failed != nil {
 					c.report(n.Span, "operator", "protocol: no implementation for "+c.operatorConstraintKey(*failed), nil, nil)
 				}
-				c.activePredicates = append(c.activePredicates, reduced...)
+				c.state.activePredicates = append(c.state.activePredicates, reduced...)
 				predicates = []types.Predicate{predicate}
 				out = c.u.Resolve(out)
 				if failed == nil {
@@ -533,7 +533,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			if !isAppendPrimitive(left) {
 				predicate := operatorPredicate(CoreAppendDeclarationID, left)
 				predicates = []types.Predicate{predicate}
-				c.activePredicates = append(c.activePredicates, predicate)
+				c.state.activePredicates = append(c.state.activePredicates, predicate)
 			}
 			out = left
 			return &Binary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Left: l, Right: r}
@@ -557,7 +557,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			if !isOrdPrimitive(ordType) {
 				predicate := types.Predicate{Module: CoreOrdDeclarationID.Module, Protocol: CoreOrdDeclarationID.Name, Args: []types.Type{ordType}}
 				predicates = []types.Predicate{predicate}
-				c.activePredicates = append(c.activePredicates, predicate)
+				c.state.activePredicates = append(c.state.activePredicates, predicate)
 			}
 			return &Binary{ExprInfo: ExprInfo{Span: n.Span, Type: out, Predicates: predicates}, Operator: n.Operator, Left: l, Right: r}
 		case syntax.And, syntax.Or:

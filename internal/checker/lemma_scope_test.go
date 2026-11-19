@@ -10,22 +10,22 @@ import (
 
 func TestLetProofFactsDoNotEscape(t *testing.T) {
 	c := checkerWithProofFunction(false)
-	before := append([]fact(nil), c.knownFacts...)
+	before := append([]fact(nil), c.state.knownFacts...)
 	proofCall := proofCall("lemma")
 	let := &syntax.LetExpr{
 		Bindings: []syntax.LetBinding{{Name: "evidence", Value: proofCall}},
 		Body:     intLiteral("0"),
 	}
 	c.infer(let, map[string]localBinding{}, nil)
-	assertKnownFactsEqual(t, c.knownFacts, before)
+	assertKnownFactsEqual(t, c.state.knownFacts, before)
 }
 
 func TestDoProofFactsDoNotEscape(t *testing.T) {
 	c := checkerWithProofFunction(true)
-	before := append([]fact(nil), c.knownFacts...)
+	before := append([]fact(nil), c.state.knownFacts...)
 	do := &syntax.DoExpr{Steps: []syntax.Step{{Value: proofCall("ensure")}}}
 	c.infer(do, map[string]localBinding{}, nil)
-	assertKnownFactsEqual(t, c.knownFacts, before)
+	assertKnownFactsEqual(t, c.state.knownFacts, before)
 }
 
 func TestLambdaDoesNotInheritDoStepFactTail(t *testing.T) {
@@ -40,7 +40,7 @@ func TestLambdaDoesNotInheritDoStepFactTail(t *testing.T) {
 		t.Fatalf("parse lambda: %v", parseErrors)
 	}
 	lambda := file.Declarations[0].(*syntax.ValueDecl).Body.(*syntax.Lambda)
-	c.factTail = &syntax.Call{
+	c.state.factTail = &syntax.Call{
 		Function: &syntax.Name{Text: "approved"},
 		Arguments: []syntax.Expr{
 			&syntax.Name{Text: "n"},

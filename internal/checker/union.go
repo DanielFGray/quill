@@ -165,13 +165,13 @@ func (c *Checker) joinAsUnion(span syntax.Span, name string, a, b types.Type, at
 		return nil, false
 	}
 	if name, ok := tailName(c.u.Resolve(tail)); ok {
-		origins := c.joinOrigins[name]
+		origins := c.state.joinOrigins[name]
 		if origins == nil {
 			origins = map[string]syntax.Span{}
-			if c.joinOrigins == nil {
-				c.joinOrigins = map[string]map[string]syntax.Span{}
+			if c.state.joinOrigins == nil {
+				c.state.joinOrigins = map[string]map[string]syntax.Span{}
 			}
-			c.joinOrigins[name] = origins
+			c.state.joinOrigins[name] = origins
 		}
 		for _, member := range cases {
 			if member.at != (syntax.Span{}) {
@@ -248,7 +248,7 @@ func tailName(tail types.Type) (string, bool) {
 func (c *Checker) originsOf(tail types.Type) map[string]syntax.Span {
 	name, ok := tailName(c.u.Resolve(tail))
 	for ok {
-		if origins, found := c.joinOrigins[name]; found {
+		if origins, found := c.state.joinOrigins[name]; found {
 			return origins
 		}
 		name, ok = c.u.CopiedFrom(name)
@@ -437,11 +437,11 @@ func (c *Checker) boundUnions(t types.Type) types.Type {
 // leaves the pending set before it is built, so a union that reaches itself
 // through an alias sees an unbound placeholder rather than looping.
 func (c *Checker) bindValueUnion(placeholder string) {
-	u, ok := c.pendingUnions[placeholder]
+	u, ok := c.state.pendingUnions[placeholder]
 	if !ok {
 		return
 	}
-	delete(c.pendingUnions, placeholder)
+	delete(c.state.pendingUnions, placeholder)
 	c.unify(u.Span, "S13", u.Result, c.valueUnion(u))
 }
 

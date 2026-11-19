@@ -26,7 +26,7 @@ type valueSlotCheck struct {
 
 // withValueScope runs expand with names in scope as values, when slots are being checked.
 func (c *Checker) withValueScope(names []string, typs []types.Type, expand func() types.Type) types.Type {
-	if c.slotCheck == nil {
+	if c.state.slotCheck == nil {
 		return expand()
 	}
 	scope := make(map[string]types.Type, len(names))
@@ -35,8 +35,8 @@ func (c *Checker) withValueScope(names []string, typs []types.Type, expand func(
 			scope[name] = typs[i]
 		}
 	}
-	c.slotCheck.scopes = append(c.slotCheck.scopes, scope)
-	defer func() { c.slotCheck.scopes = c.slotCheck.scopes[:len(c.slotCheck.scopes)-1] }()
+	c.state.slotCheck.scopes = append(c.state.slotCheck.scopes, scope)
+	defer func() { c.state.slotCheck.scopes = c.state.slotCheck.scopes[:len(c.state.slotCheck.scopes)-1] }()
 	return expand()
 }
 
@@ -68,11 +68,11 @@ func (c *Checker) valueArguments(alias string, info aliasInfo, args []types.Type
 
 // checkValueSlot reports a value argument that is not in scope or has the wrong type.
 func (c *Checker) checkValueSlot(alias string, param types.Param, name string) {
-	if c.slotCheck == nil {
+	if c.state.slotCheck == nil {
 		return
 	}
-	for i := len(c.slotCheck.scopes) - 1; i >= 0; i-- {
-		have, ok := c.slotCheck.scopes[i][name]
+	for i := len(c.state.slotCheck.scopes) - 1; i >= 0; i-- {
+		have, ok := c.state.slotCheck.scopes[i][name]
 		if !ok {
 			continue
 		}
@@ -86,8 +86,8 @@ func (c *Checker) checkValueSlot(alias string, param types.Param, name string) {
 }
 
 func (c *Checker) slotProblem(message string) {
-	if c.slotCheck != nil {
-		c.slotCheck.problems = append(c.slotCheck.problems, message)
+	if c.state.slotCheck != nil {
+		c.state.slotCheck.problems = append(c.state.slotCheck.problems, message)
 	}
 }
 
@@ -116,14 +116,14 @@ func (c *Checker) substituteValues(target types.Type, alias string, values map[s
 // expandChecked expands the aliases of a declared type and reports the problems its value
 // slots found, at span. scope holds values in scope outside any function parameter list.
 func (c *Checker) expandChecked(t types.Type, span syntax.Span, scope map[string]types.Type) types.Type {
-	previous := c.slotCheck
-	c.slotCheck = &valueSlotCheck{}
+	previous := c.state.slotCheck
+	c.state.slotCheck = &valueSlotCheck{}
 	if scope != nil {
-		c.slotCheck.scopes = append(c.slotCheck.scopes, scope)
+		c.state.slotCheck.scopes = append(c.state.slotCheck.scopes, scope)
 	}
 	expanded := c.expandAliases(t)
-	problems := c.slotCheck.problems
-	c.slotCheck = previous
+	problems := c.state.slotCheck.problems
+	c.state.slotCheck = previous
 	for _, problem := range problems {
 		c.report(span, "type", "S11: "+problem, nil, nil)
 	}

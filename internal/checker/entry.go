@@ -47,9 +47,9 @@ func (c *Checker) entryFormOf(function syntax.Expr, local map[string]localBindin
 // stands outside every thunk: it runs when someone calls it, not when the Effect
 // runs. The returned function restores the enclosing position.
 func (c *Checker) enterThunk() func() {
-	prior := c.entry
-	c.entry, c.pendingEntry = c.pendingEntry, noEntry
-	return func() { c.entry = prior }
+	prior := c.state.entry
+	c.state.entry, c.state.pendingEntry = c.state.pendingEntry, noEntry
+	return func() { c.state.entry = prior }
 }
 
 // requireEntryForm reports F2 and F3 for a name that resolves to a host member. F3:
@@ -75,9 +75,9 @@ func (c *Checker) requireEntryForm(name *syntax.Name) {
 	}
 	result := finalResult(member.Type)
 	switch {
-	case types.Equal(result, types.Unit) && c.entry != syncEntry:
+	case types.Equal(result, types.Unit) && c.state.entry != syncEntry:
 		c.report(name.Span, member.Name, "F3: a host member that returns unit stands only inside the thunk of sync or trySync", nil, nil)
-	case IsPromise(result) && c.entry != promiseEntry:
+	case IsPromise(result) && c.state.entry != promiseEntry:
 		c.report(name.Span, member.Name, "F2: a host member that returns a Promise stands only inside the thunk of promise or tryPromise", nil, nil)
 	}
 }

@@ -102,7 +102,7 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 	for _, arm := range n.Arms {
 		child := copyEnv(local)
 		checked := Arm{Pattern: arm.Pattern}
-		priorKnown := c.knownFacts
+		priorKnown := c.state.knownFacts
 		if isEffect {
 			handled, catchesAll, valid := c.bindEffectMatchPattern(arm, e, seen, child)
 			patternsValid = valid && patternsValid
@@ -127,8 +127,8 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 			}
 		}
 		var body Expr
-		priorBranches := c.branchFacts
-		priorBounds := c.bounds
+		priorBranches := c.state.branchFacts
+		priorBounds := c.state.bounds
 		if !isEffect {
 			c.knowArmScrutinee(n.Value, arm, child, boolMatch, literalsAbove)
 			if arm.Guard == nil {
@@ -141,21 +141,21 @@ func (c *Checker) inferMatch(n *syntax.MatchExpr, local map[string]localBinding,
 			if !c.pureTermCalls(arm.Guard) {
 				c.report(arm.GuardSpan, "match guard", "S5: a match guard must be pure", nil, nil)
 			} else {
-				c.knownFacts = append(c.knownFacts, fact{atom: arm.Guard})
+				c.state.knownFacts = append(c.state.knownFacts, fact{atom: arm.Guard})
 			}
 			checked.Guard = guard
 		}
 		body = c.infer(arm.Body, child, expected)
 		side := c.siblingHere(arm.Span, arm.Body)
-		c.branchFacts = priorBranches
-		c.bounds = priorBounds
-		if c.resultFact != nil && c.resultFactTail && !resultTailChecksItself(arm.Body) {
+		c.state.branchFacts = priorBranches
+		c.state.bounds = priorBounds
+		if c.state.resultFact != nil && c.state.resultFactTail && !resultTailChecksItself(arm.Body) {
 			c.checkResultFactTail(arm.Body, body.Info().Type, child)
 		}
 		addBody(arm, body, side)
 		checked.Body = body
 		arms = append(arms, checked)
-		c.knownFacts = priorKnown
+		c.state.knownFacts = priorKnown
 	}
 	for i := range arms {
 		written := arms[i].Pattern
@@ -214,11 +214,11 @@ func (c *Checker) knowArmScrutinee(value syntax.Expr, arm syntax.Arm, child map[
 	catchAll := arm.Pattern.Kind == syntax.WildcardPattern || arm.Pattern.Kind == syntax.VariablePattern
 	if boolMatch {
 		if truth, known := boolTruth(own, catchAll, literalsAbove); known {
-			c.branchFacts = withBranchFact(c.branchFacts, value, truth)
-			c.bounds = copyBounds(c.bounds)
+			c.state.branchFacts = withBranchFact(c.state.branchFacts, value, truth)
+			c.state.bounds = copyBounds(c.state.bounds)
 			c.narrowBranch(value, truth)
 			if truth {
-				c.knownFacts = c.introduceImplication(value, child, c.knownFacts)
+				c.state.knownFacts = c.introduceImplication(value, child, c.state.knownFacts)
 			}
 		}
 	}
@@ -226,7 +226,7 @@ func (c *Checker) knowArmScrutinee(value syntax.Expr, arm syntax.Arm, child map[
 	if term == nil {
 		return
 	}
-	known := slices.Clone(c.knownFacts)
+	known := slices.Clone(c.state.knownFacts)
 	if patternFact, ok := c.matchPatternFact(term, arm.Pattern, child); ok {
 		known = append(known, fact{atom: patternFact})
 	}
@@ -235,7 +235,7 @@ func (c *Checker) knowArmScrutinee(value syntax.Expr, arm syntax.Arm, child map[
 			known = append(known, fact{atom: &syntax.Binary{Operator: syntax.NotEqual, Left: term, Right: literal, Identity: literal.Kind != syntax.FloatLit}})
 		}
 	}
-	c.knownFacts = known
+	c.state.knownFacts = known
 }
 
 // boolTruth is the truth of a bool scrutinee inside an arm: a lone literal arm

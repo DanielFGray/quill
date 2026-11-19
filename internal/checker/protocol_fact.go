@@ -639,7 +639,7 @@ func protocolFactNamed(protocol protocolInfo, name string) (syntax.ProtocolFact,
 // with the protocol's parameters fresh. It adds no constraint: naming a fact asks for no
 // dictionary, so a binding that names one gains no dictionary parameter.
 func (c *Checker) inferProtocolFact(n *syntax.Select, qualifier string, protocol protocolInfo, fact syntax.ProtocolFact) Expr {
-	if !c.readingPredicate {
+	if !c.state.readingPredicate {
 		c.report(n.Span, n.Field, qualifier+"."+n.Field+" is a fact: name it in requires, not as a value", nil, nil)
 	}
 	replacements := map[string]types.Type{}
@@ -838,13 +838,13 @@ func (c *Checker) typeImplementationFacts(implementation *syntax.ImplementDecl, 
 		for j, parameter := range fact.Params {
 			c.bindLocal(local, parameter, parameterTypes[j])
 		}
-		diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.activePredicates
+		diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.state.activePredicates
 		c.demands = nil
 		body := c.expandPredicateAliasExpr(fact.Body)
 		var checked Expr
 		c.withOwnFieldConstraints(func() { checked = c.inferPredicate(body, fact.Params, local, fact.Span) })
 		typed := c.typedRequires(body, checked)
-		c.diagnostics, c.demands, c.activePredicates = c.diagnostics[:diagnostics], demands, constraints
+		c.diagnostics, c.demands, c.state.activePredicates = c.diagnostics[:diagnostics], demands, constraints
 		fact.Body = typed
 	}
 }

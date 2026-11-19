@@ -16,8 +16,8 @@ import (
 // binding's parameters stays queued, with a note that says why. A recursive call checks
 // against the precondition once it is known, with the precondition a fact inside the body.
 func (c *Checker) inferPrecondition(name string, body syntax.Expr, t types.Type, generalised []types.Predicate) types.Type {
-	recursive := c.recursiveDemand
-	c.recursiveDemand = nil
+	recursive := c.state.recursiveDemand
+	c.state.recursiveDemand = nil
 	lambda, isLambda := body.(*syntax.Lambda)
 	function, isFunction := c.u.Head(t).(types.Func)
 	if recursive == nil {
@@ -66,9 +66,9 @@ type parameterIndex struct {
 // conjuncts that name a protocol fact no implementation expands, lifted over the
 // binding's parameters, with the queue that remains. Recursive calls stay queued.
 func (c *Checker) moveOpenFactDemands(name string, parameters parameterIndex, recursive *types.Precondition) ([]types.PredicateExpr, []deferredDemand) {
-	knownFacts, branchFacts, bounds, binding := c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName
+	knownFacts, branchFacts, bounds, binding := c.state.knownFacts, c.state.branchFacts, c.state.bounds, c.state.currentBindingName
 	defer func() {
-		c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = knownFacts, branchFacts, bounds, binding
+		c.state.knownFacts, c.state.branchFacts, c.state.bounds, c.state.currentBindingName = knownFacts, branchFacts, bounds, binding
 	}()
 	var moved []types.PredicateExpr
 	seen := map[string]bool{}
@@ -78,7 +78,7 @@ func (c *Checker) moveOpenFactDemands(name string, parameters parameterIndex, re
 			queue = append(queue, d)
 			continue
 		}
-		c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = d.known, d.branch, d.bounds, d.binding
+		c.state.knownFacts, c.state.branchFacts, c.state.bounds, c.state.currentBindingName = d.known, d.branch, d.bounds, d.binding
 		open := c.expandDemand(d.site, d.precondition)
 		var stays []types.PredicateExpr
 		for i, conjunct := range open.conjuncts {
@@ -196,7 +196,7 @@ func (c *Checker) recordLambdaParameters(lambda *syntax.Lambda, scope map[string
 // precondition is not yet known.
 func (c *Checker) recursiveCall(callee syntax.Expr, local map[string]localBinding) bool {
 	name, ok := callee.(*syntax.Name)
-	if !ok || c.recursiveDemand == nil || name.Text != c.currentBindingName {
+	if !ok || c.state.recursiveDemand == nil || name.Text != c.state.currentBindingName {
 		return false
 	}
 	_, shadowed := local[name.Text]

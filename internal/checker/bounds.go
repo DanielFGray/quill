@@ -70,7 +70,7 @@ func (c *Checker) narrowBranch(predicate syntax.Expr, truth bool) {
 }
 
 func (c *Checker) intersectBound(id decider.Key, next decider.Interval) {
-	if prior, ok := c.bounds[id]; ok {
+	if prior, ok := c.state.bounds[id]; ok {
 		if next.Lo > prior.Lo || next.Lo == prior.Lo && next.LoOpen {
 			prior.Lo, prior.LoOpen = next.Lo, next.LoOpen
 		}
@@ -79,7 +79,7 @@ func (c *Checker) intersectBound(id decider.Key, next decider.Interval) {
 		}
 		next = prior
 	}
-	c.bounds[id] = next
+	c.state.bounds[id] = next
 }
 
 func reverseComparison(operator syntax.Kind) syntax.Kind {
@@ -121,14 +121,14 @@ func (c *Checker) closedRangeBounds(expression syntax.Expr) (decider.Interval, b
 	if !ok {
 		return decider.Interval{}, false
 	}
-	lo, lok := decider.ExpressionInterval(rangeExpr.Lo, c.bounds, c.bindings)
+	lo, lok := decider.ExpressionInterval(rangeExpr.Lo, c.state.bounds, c.bindings)
 	if !lok || math.IsInf(lo.Lo, 0) {
 		return decider.Interval{}, false
 	}
 	if _, closed := decider.ClosedValue(rangeExpr.Hi); !closed {
 		return decider.Interval{Lo: lo.Lo, Hi: math.Inf(1), LoOpen: lo.LoOpen, HiOpen: true, HiExpr: rangeExpr.Hi}, true
 	}
-	hi, hik := decider.ExpressionInterval(rangeExpr.Hi, c.bounds, c.bindings)
+	hi, hik := decider.ExpressionInterval(rangeExpr.Hi, c.state.bounds, c.bindings)
 	if !lok || !hik || math.IsInf(lo.Lo, 0) || math.IsInf(hi.Hi, 0) || lo.Lo >= hi.Hi {
 		return decider.Interval{}, false
 	}

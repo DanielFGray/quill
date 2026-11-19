@@ -45,10 +45,10 @@ type siteFacts struct {
 // factsHere copies the facts known at this point.
 func (c *Checker) factsHere() siteFacts {
 	return siteFacts{
-		known:   slices.Clone(c.knownFacts),
-		branch:  slices.Clone(c.branchFacts),
-		bounds:  copyBounds(c.bounds),
-		binding: c.currentBindingName,
+		known:   slices.Clone(c.state.knownFacts),
+		branch:  slices.Clone(c.state.branchFacts),
+		bounds:  copyBounds(c.state.bounds),
+		binding: c.state.currentBindingName,
 	}
 }
 
@@ -156,9 +156,11 @@ func (c *Checker) holds(edge types.QEdge, r types.Qualifier) bool {
 // provedAt asks the decider whether refinement r holds of the site's value, under the
 // facts known at the site.
 func (c *Checker) provedAt(s *flowSite, r types.Qualifier) bool {
-	known, branch, bounds, binding := c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName
-	c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = s.facts.known, s.facts.branch, s.facts.bounds, s.facts.binding
-	defer func() { c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = known, branch, bounds, binding }()
+	known, branch, bounds, binding := c.state.knownFacts, c.state.branchFacts, c.state.bounds, c.state.currentBindingName
+	c.state.knownFacts, c.state.branchFacts, c.state.bounds, c.state.currentBindingName = s.facts.known, s.facts.branch, s.facts.bounds, s.facts.binding
+	defer func() {
+		c.state.knownFacts, c.state.branchFacts, c.state.bounds, c.state.currentBindingName = known, branch, bounds, binding
+	}()
 	switch refinement := r.(type) {
 	case types.Named:
 		return c.refinementHolds(refinement, s.value)

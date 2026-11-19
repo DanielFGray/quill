@@ -97,11 +97,11 @@ func (c *Checker) fieldType(span syntax.Span, field string, base, out types.Type
 // solveFieldConstraints solves every pending field read whose base is now known,
 // and repeats while a solved read makes another's base known.
 func (c *Checker) solveFieldConstraints() {
-	if c.solvingFields || len(c.fieldConstraints) == 0 {
+	if c.state.solvingFields || len(c.fieldConstraints) == 0 {
 		return
 	}
-	c.solvingFields = true
-	defer func() { c.solvingFields = false }()
+	c.state.solvingFields = true
+	defer func() { c.state.solvingFields = false }()
 	for progress := true; progress; {
 		progress = false
 		pending := c.fieldConstraints

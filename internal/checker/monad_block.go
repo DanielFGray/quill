@@ -28,12 +28,12 @@ type blockInference struct {
 func (c *Checker) inferDo(expression *syntax.DoExpr, local map[string]localBinding, expected types.Type) Expr {
 	child := copyEnv(local)
 	state := blockInference{steps: make([]Step, 0, len(expression.Steps)+1), last: types.Unit}
-	savedTail, savedKnown, savedFactTail := c.resultFactTail, c.knownFacts, c.factTail
+	savedTail, savedKnown, savedFactTail := c.state.resultFactTail, c.state.knownFacts, c.state.factTail
 	for index, step := range expression.Steps {
-		c.factTail = step.Value
+		c.state.factTail = step.Value
 		last := expression.Result == nil && index == len(expression.Steps)-1
 		tail := last && savedTail
-		c.resultFactTail = tail
+		c.state.resultFactTail = tail
 		stepExpected := types.Type(nil)
 		if last {
 			stepExpected = expected
@@ -43,18 +43,18 @@ func (c *Checker) inferDo(expression *syntax.DoExpr, local map[string]localBindi
 		if keep {
 			state.steps = append(state.steps, checked)
 		}
-		if tail && c.resultFact != nil && !resultTailChecksItself(step.Value) {
+		if tail && c.state.resultFact != nil && !resultTailChecksItself(step.Value) {
 			c.checkResultFactTail(step.Value, value.Info().Type, child)
 		}
 	}
 	if expression.Result != nil {
-		c.factTail = expression.Result
-		c.resultFactTail = savedTail
+		c.state.factTail = expression.Result
+		c.state.resultFactTail = savedTail
 		c.inferBlockResult(expression, c.infer(expression.Result, child, expected), child, &state, savedTail)
 	}
 	// When Result is nil the last step is already checked in the loop above;
 	// checking it again here printed the same result-fact diagnostic twice.
-	c.resultFactTail, c.knownFacts, c.factTail = savedTail, savedKnown, savedFactTail
+	c.state.resultFactTail, c.state.knownFacts, c.state.factTail = savedTail, savedKnown, savedFactTail
 	return c.checkedBlock(expression, state)
 }
 
@@ -194,7 +194,7 @@ func (c *Checker) inferBlockResult(expression *syntax.DoExpr, value Expr, child 
 		state.last = value.Info().Type
 		state.steps = append(state.steps, Step{Value: value, Kind: syntax.DiscardStep})
 	}
-	if savedTail && c.resultFact != nil && !resultTailChecksItself(expression.Result) {
+	if savedTail && c.state.resultFact != nil && !resultTailChecksItself(expression.Result) {
 		c.checkResultFactTail(expression.Result, value.Info().Type, child)
 	}
 }
@@ -209,7 +209,7 @@ func (c *Checker) checkedBlock(expression *syntax.DoExpr, state blockInference) 
 		typ = types.EffectOf(types.Record(c.composeRows(expression.Span, state.requirements)), c.composeRows(expression.Span, state.effects), state.last)
 	} else if state.mode == blockMonadGeneric {
 		predicate := types.Predicate{Module: c.scope.id("Monad").Module, Protocol: "Monad", Args: []types.Type{state.monad}}
-		c.activePredicates = append(c.activePredicates, predicate)
+		c.state.activePredicates = append(c.state.activePredicates, predicate)
 		typ = applyMonad(state.monad, state.last)
 		return &Do{ExprInfo: ExprInfo{Span: expression.Span, Type: typ, Predicates: []types.Predicate{predicate}}, Steps: state.steps}
 	}

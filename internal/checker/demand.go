@@ -205,7 +205,7 @@ func (c *Checker) demandHolds(conjunct syntax.Expr) bool {
 	if c.entails(conjunct, c.factsFor(conjunct)) {
 		return true
 	}
-	return decider.DecidePredicateEnv(conjunct, c.bounds, c.bindings) == decider.True
+	return decider.DecidePredicateEnv(conjunct, c.state.bounds, c.bindings) == decider.True
 }
 
 // predicateConjuncts splits a demand at its top-level `and`s, so each conjunct
@@ -299,7 +299,7 @@ func (c *Checker) nearFact(demand syntax.Expr) (fact, bool) {
 	if !ok {
 		return fact{}, false
 	}
-	for _, f := range c.knownFacts {
+	for _, f := range c.state.knownFacts {
 		if f.factPred == nil {
 			continue
 		}
@@ -387,8 +387,8 @@ type deferredDemand struct {
 func (c *Checker) deferDemand(site demandSite, precondition *types.Precondition, local map[string]localBinding) {
 	c.demands = append(c.demands, deferredDemand{
 		site: site, precondition: precondition, local: maps.Clone(local),
-		known: slices.Clone(c.knownFacts), branch: slices.Clone(c.branchFacts),
-		bounds: copyBounds(c.bounds), binding: c.currentBindingName,
+		known: slices.Clone(c.state.knownFacts), branch: slices.Clone(c.state.branchFacts),
+		bounds: copyBounds(c.state.bounds), binding: c.state.currentBindingName,
 	})
 }
 
@@ -397,23 +397,23 @@ func (c *Checker) deferDemand(site demandSite, precondition *types.Precondition,
 func (c *Checker) dischargeDemands() {
 	queued := c.demands
 	c.demands = nil
-	known, branch, bounds, binding := c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName
+	known, branch, bounds, binding := c.state.knownFacts, c.state.branchFacts, c.state.bounds, c.state.currentBindingName
 	for _, d := range queued {
-		c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = d.known, d.branch, d.bounds, d.binding
+		c.state.knownFacts, c.state.branchFacts, c.state.bounds, c.state.currentBindingName = d.known, d.branch, d.bounds, d.binding
 		c.dischargePrecondition(d.site, d.precondition, d.local)
 	}
-	c.knownFacts, c.branchFacts, c.bounds, c.currentBindingName = known, branch, bounds, binding
+	c.state.knownFacts, c.state.branchFacts, c.state.bounds, c.state.currentBindingName = known, branch, bounds, binding
 }
 
 // knownFactsAt lists the facts known at the current point as atoms: the check
 // atoms and result facts from `if ok`, the pure facts from `if e`, and a check
 // the tail expression ran (design.md#fact-lifetime, design.md#result-facts).
 func (c *Checker) knownFactsAt(tail syntax.Expr) []syntax.Expr {
-	facts := make([]syntax.Expr, 0, len(c.knownFacts)+len(c.branchFacts)+1)
-	for _, f := range c.knownFacts {
+	facts := make([]syntax.Expr, 0, len(c.state.knownFacts)+len(c.state.branchFacts)+1)
+	for _, f := range c.state.knownFacts {
 		facts = append(facts, f.atom)
 	}
-	for _, b := range c.branchFacts {
+	for _, b := range c.state.branchFacts {
 		if b.value {
 			facts = append(facts, b.expression)
 		} else {

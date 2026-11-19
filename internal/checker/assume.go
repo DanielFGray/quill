@@ -211,9 +211,9 @@ func (c *Checker) inferAssumeCall(n *syntax.Call, local map[string]localBinding,
 	}
 	c.assumeCalls[n] = true
 	if !isBool {
-		c.knownFacts = append(c.knownFacts, c.proofFact(predicate))
+		c.state.knownFacts = append(c.state.knownFacts, c.proofFact(predicate))
 	}
-	c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: c.currentBindingName, Fact: types.PredicateString(predicate, nil), Span: n.Span, Predicate: predicate})
+	c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: c.state.currentBindingName, Fact: types.PredicateString(predicate, nil), Span: n.Span, Predicate: predicate})
 	return value
 }
 

@@ -23,14 +23,14 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.collectDeclarations(file.Declarations[len(c.core):])
 	// An alias makes its parameters rigid inside the value unions it writes, so the
 	// unions are known before aliases are collected and bound after.
-	c.pendingUnions = map[string]syntax.Union{}
-	c.unionHoles = map[string]bool{}
+	c.state.pendingUnions = map[string]syntax.Union{}
+	c.state.unionHoles = map[string]bool{}
 	for _, u := range file.Unions {
 		if name, ok := variableOf(u.Result); ok {
-			c.unionHoles[name] = true
+			c.state.unionHoles[name] = true
 		}
 		if v, value := u.Result.(types.Var); value {
-			c.pendingUnions[v.Name] = u
+			c.state.pendingUnions[v.Name] = u
 		}
 	}
 	for _, declaration := range file.Declarations {
@@ -419,14 +419,14 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		// use must share its type rather than instantiate a copy of a free variable.
 		for _, i := range group {
 			if name, _, _ := valueDeclName(file.Declarations[i]); c.signatures[name] == nil {
-				c.open[name] = true
+				c.state.open[name] = true
 			}
 		}
 		for _, i := range group {
 			checked[i] = c.checkValue(file.Declarations[i])
 		}
 		c.finishRecursiveConstraints(group, file.Declarations, checked)
-		clear(c.open)
+		clear(c.state.open)
 	}
 	// A predicate reads the module's values, so it is typed once every value has its type.
 	for _, d := range file.Declarations {
@@ -545,16 +545,16 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 // record is closed and empty, so a service the body needs and no provide supplies
 // fails to unify here, where the test is written, and not when the runner runs it.
 func (c *Checker) checkTest(d *syntax.TestDecl) Test {
-	c.activePredicates = nil
+	c.state.activePredicates = nil
 	t := types.EffectOf(types.Record(types.RowEmpty{}), c.freshRow(), types.Unit)
-	c.currentBindingName = d.Name
+	c.state.currentBindingName = d.Name
 	e := c.infer(d.Body, nil, t)
-	c.currentBindingName = ""
+	c.state.currentBindingName = ""
 	c.flow(d.Span, d.Name, t, e.Info().Type, d.Body)
 	c.defaultFieldConstraints()
 	c.closeEffects(d.Span, d.Name, t)
 	c.solveQualifiers()
-	if unresolved := c.resolvePredicates(c.activePredicates, d.Span); len(unresolved) > 0 {
+	if unresolved := c.resolvePredicates(c.state.activePredicates, d.Span); len(unresolved) > 0 {
 		c.report(d.Span, d.Name, "protocol: test has unresolved constraint "+c.constraintDisplay(unresolved[0]), nil, nil)
 	}
 	return Test{Name: d.Name, Span: d.Span, Type: c.u.Resolve(t), Value: e}
@@ -612,13 +612,13 @@ func labelsOf(services []LayerService) []string {
 // checkValue infers one value, let rec or main declaration against its
 // signature when it has one.
 func (c *Checker) checkValue(decl syntax.Decl) Binding {
-	c.activePredicates = nil
+	c.state.activePredicates = nil
 	if m, ok := decl.(*syntax.MainDecl); ok {
 		mainObject := c.define("main")
 		mainObject.typ = c.expandAliases(m.Type)
-		c.currentBindingName = "main"
+		c.state.currentBindingName = "main"
 		e := c.infer(m.Body, nil, mainObject.typ)
-		c.currentBindingName = ""
+		c.state.currentBindingName = ""
 		if !c.flow(m.Span, "main", mainObject.typ, e.Info().Type, m.Body) {
 			c.retainWrittenAliases("main")
 		}
@@ -626,7 +626,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		c.closeEffects(m.Span, "main", mainObject.typ)
 		c.solveQualifiers()
 		t := c.u.Resolve(mainObject.typ)
-		if unresolved := c.resolvePredicates(c.activePredicates, m.Span); len(unresolved) > 0 {
+		if unresolved := c.resolvePredicates(c.state.activePredicates, m.Span); len(unresolved) > 0 {
 			c.report(m.Span, "main", "protocol: main has unresolved constraint "+c.constraintDisplay(unresolved[0]), nil, nil)
 		}
 		if _, _, _, ok := types.EffectParts(t); !ok {
@@ -658,9 +658,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	t = c.expandAliases(t)
 	var e Expr
 	check := func() {
-		c.currentBindingName = name
+		c.state.currentBindingName = name
 		e = c.infer(body, nil, t)
-		c.currentBindingName = ""
+		c.state.currentBindingName = ""
 		// A mismatch against the binding's annotation marks the value, not the
 		// whole declaration, and names the binding the way a call names its argument.
 		bodySpan := body.Info().Span
@@ -702,9 +702,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 			// A declared constraint fixes the output of the same operator at the same
 			// operands, so a use inside the body, such as the inner `+` of
 			// `(n + m) % m`, takes its output from it.
-			c.improvePredicates(slices.Concat(declared, c.activePredicates), span)
+			c.improvePredicates(slices.Concat(declared, c.state.activePredicates), span)
 		}
-		resolved = c.resolvePredicates(c.activePredicates, span)
+		resolved = c.resolvePredicates(c.state.activePredicates, span)
 		if hasSignature {
 			for _, predicate := range resolved {
 				if !c.predicateEntailed(declared, predicate) {
@@ -721,7 +721,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		c.u.Rigidly(types.Qualified{Type: t, Predicates: declared}, solve)
 	} else {
 		if _, isFunction := body.(*syntax.Lambda); isFunction {
-			c.recursiveDemand = &types.Precondition{}
+			c.state.recursiveDemand = &types.Precondition{}
 		}
 		solve()
 	}

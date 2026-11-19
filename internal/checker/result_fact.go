@@ -204,13 +204,13 @@ func (c *Checker) addProofResultFact(result types.Type, source syntax.Expr, chec
 	if call, isCall := source.(*syntax.Call); isCall {
 		if checkedCall, isCheckedCall := checked.(*Call); isCheckedCall {
 			if facts, narrowed := c.narrowProofCall(call, checkedCall); narrowed {
-				c.knownFacts = append(c.knownFacts, facts...)
+				c.state.knownFacts = append(c.state.knownFacts, facts...)
 				return
 			}
 		}
 	}
-	before := len(c.knownFacts)
-	c.knownFacts = append(c.knownFacts, c.proofFact(inline.Predicate))
+	before := len(c.state.knownFacts)
+	c.state.knownFacts = append(c.state.knownFacts, c.proofFact(inline.Predicate))
 	c.tagOrigin(before, source)
 }
 
@@ -220,7 +220,7 @@ func (c *Checker) addReturnedResultFact(result types.Type, source syntax.Expr, n
 	if !c.trustedResultCall(source, local) {
 		return false
 	}
-	before := len(c.knownFacts)
+	before := len(c.state.knownFacts)
 	added := c.addKnownReturnedResultFact(result, name, local)
 	c.tagOrigin(before, source)
 	return added
@@ -237,8 +237,8 @@ func (c *Checker) tagOrigin(from int, source syntax.Expr) {
 	if !ok {
 		return
 	}
-	for i := from; i < len(c.knownFacts); i++ {
-		c.knownFacts[i].origin = callee.Text
+	for i := from; i < len(c.state.knownFacts); i++ {
+		c.state.knownFacts[i].origin = callee.Text
 	}
 }
 
@@ -257,7 +257,7 @@ func (c *Checker) addKnownReturnedResultFact(result types.Type, name string, loc
 		}
 		return predName
 	})
-	c.knownFacts = append(c.knownFacts, c.proofFact(predicate))
+	c.state.knownFacts = append(c.state.knownFacts, c.proofFact(predicate))
 	return true
 }
 
@@ -269,7 +269,7 @@ func (c *Checker) addDirectResultFact(source syntax.Expr, checked Expr, local ma
 	if !ok || !c.trustedResultCall(source, local) {
 		return
 	}
-	defer c.tagOrigin(len(c.knownFacts), source)
+	defer c.tagOrigin(len(c.state.knownFacts), source)
 	checkedCall, ok := checked.(*Call)
 	if !ok {
 		return
@@ -314,7 +314,7 @@ func (c *Checker) addDirectResultFact(source syntax.Expr, checked Expr, local ma
 		return
 	}
 	predicate := predicateToSyntax(inline.Predicate, args)
-	c.knownFacts = append(c.knownFacts, fact{atom: predicate, checkText: c.sourceSlice(source.Info().Span)})
+	c.state.knownFacts = append(c.state.knownFacts, fact{atom: predicate, checkText: c.sourceSlice(source.Info().Span)})
 }
 
 // trustedResultCall accepts only calls to functions whose implementation Quill
@@ -342,7 +342,7 @@ func (c *Checker) trustedResultCall(source syntax.Expr, local map[string]localBi
 	if binding, found := local[name.Text]; found {
 		return binding.trustedFunction
 	}
-	if c.currentBindingName == name.Text {
+	if c.state.currentBindingName == name.Text {
 		return true
 	}
 	return c.foreignMembers[name.Text].Name == ""
@@ -498,7 +498,7 @@ func (c *Checker) predicateSyntax(pred types.PredicateExpr, params []string, loc
 // checkResultFactTail checks one returned value against the declared result,
 // then checks the result fact it promises (design.md#result-facts).
 func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local map[string]localBinding) {
-	rf := c.resultFact
+	rf := c.state.resultFact
 	if rf == nil {
 		return
 	}

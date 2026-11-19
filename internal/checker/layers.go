@@ -229,7 +229,7 @@ func serviceSurface(declared types.Type) ([]types.Entry, bool) {
 func (c *Checker) declaredSurface(label string, service serviceInfo) types.Type {
 	var rigid func(types.Type) types.Type
 	rigid = func(t types.Type) types.Type {
-		if name, ok := variableOf(t); ok && !c.unionHoles[name] {
+		if name, ok := variableOf(t); ok && !c.state.unionHoles[name] {
 			return c.rigidVariable(label, t)
 		}
 		return c.rebuild(t, rigid)

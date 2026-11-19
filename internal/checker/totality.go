@@ -110,7 +110,7 @@ func (c *Checker) recordRecursiveCall(call *syntax.Call, checked *Call) {
 		return
 	}
 	group := c.totality.groupOf[name.Text]
-	if group == 0 || group != c.totality.groupOf[c.currentBindingName] {
+	if group == 0 || group != c.totality.groupOf[c.state.currentBindingName] {
 		return
 	}
 	if c.totality.sites == nil {
@@ -118,9 +118,9 @@ func (c *Checker) recordRecursiveCall(call *syntax.Call, checked *Call) {
 	}
 	c.totality.sites[checked] = callSite{
 		arguments: call.Arguments,
-		known:     slices.Clone(c.knownFacts),
-		branch:    slices.Clone(c.branchFacts),
-		bounds:    copyBounds(c.bounds),
+		known:     slices.Clone(c.state.knownFacts),
+		branch:    slices.Clone(c.state.branchFacts),
+		bounds:    copyBounds(c.state.bounds),
 	}
 }
 
@@ -571,9 +571,9 @@ func (c *Checker) holdsAtSite(demand syntax.Expr, site callSite, group map[strin
 			known = append(known, f)
 		}
 	}
-	priorKnown, priorBranch, priorBounds := c.knownFacts, c.branchFacts, c.bounds
-	c.knownFacts, c.branchFacts, c.bounds = known, site.branch, site.bounds
-	defer func() { c.knownFacts, c.branchFacts, c.bounds = priorKnown, priorBranch, priorBounds }()
+	priorKnown, priorBranch, priorBounds := c.state.knownFacts, c.state.branchFacts, c.state.bounds
+	c.state.knownFacts, c.state.branchFacts, c.state.bounds = known, site.branch, site.bounds
+	defer func() { c.state.knownFacts, c.state.branchFacts, c.state.bounds = priorKnown, priorBranch, priorBounds }()
 	return c.demandHolds(demand)
 }
 

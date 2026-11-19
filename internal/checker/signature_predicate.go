@@ -66,7 +66,7 @@ func (c *Checker) typeSignaturePredicate(signature types.Qualified, span syntax.
 			return signature.Type
 		}
 	}
-	diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.activePredicates
+	diagnostics, demands, constraints := len(c.diagnostics), c.demands, c.state.activePredicates
 	var typed types.PredicateExpr
 	c.u.Rigidly(signature, func() {
 		pred := c.expandPredicateAliasExpr(precondition.Predicate)
@@ -75,7 +75,7 @@ func (c *Checker) typeSignaturePredicate(signature types.Qualified, span syntax.
 		c.withOwnFieldConstraints(func() { checked = c.inferPredicate(pred, precondition.Params, local, span) })
 		typed = c.typedRequires(precondition.Predicate, checked)
 	})
-	c.diagnostics, c.demands, c.activePredicates = c.diagnostics[:diagnostics], demands, constraints
+	c.diagnostics, c.demands, c.state.activePredicates = c.diagnostics[:diagnostics], demands, constraints
 	return function.WithPrecondition(precondition.Params, typed)
 }
 
@@ -83,9 +83,9 @@ func (c *Checker) typeSignaturePredicate(signature types.Qualified, span syntax.
 // local that it reads as, and returns the checked tree.
 func (c *Checker) inferPredicate(pred types.PredicateExpr, params []string, local map[string]localBinding, span syntax.Span) Expr {
 	expression := c.constructorTerms(c.predicateSyntaxAt(pred, params, local, c.signatureSpan(span)))
-	c.readingPredicate = true
+	c.state.readingPredicate = true
 	checked := c.infer(expression, local, nil)
-	c.readingPredicate = false
+	c.state.readingPredicate = false
 	return checked
 }
 
@@ -221,7 +221,7 @@ func placeAt(expression syntax.Expr, span syntax.Span) syntax.Expr {
 // a diagnostic names that node's operands by value instead of quoting text.
 func (c *Checker) signatureSpan(fallback syntax.Span) syntax.Span {
 	for _, declaration := range c.currentDeclarations {
-		if signature, ok := declaration.(*syntax.TypeSig); ok && signature.Name == c.currentBindingName {
+		if signature, ok := declaration.(*syntax.TypeSig); ok && signature.Name == c.state.currentBindingName {
 			return syntax.Span{Start: signature.Span.Start, End: signature.Span.Start}
 		}
 	}

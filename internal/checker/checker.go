@@ -57,32 +57,26 @@ type resultFactCheck struct {
 }
 
 type Checker struct {
-	file                string
-	source              string // the file's text, for value and predicate source spans
-	u                   *types.Unifier
-	scope               moduleScope
-	fresh               int
-	objects             map[DeclarationID]*object
-	open                map[string]bool // group members still being inferred; uses share their type
-	namedTypeShapes     map[DeclarationID]*namedTypeShape
-	typeParams          map[DeclarationID][]types.Param
-	typeOwners          map[DeclarationID]string
-	shadowableCore      map[DeclarationID]bool
-	signatures          map[string]types.Type
-	signaturePredicates map[string][]types.Predicate
-	publicSigs          map[string]bool
-	valueExpanding      map[FactKey]bool // predicates whose body is being checked as a value
-	allFacts            map[FactKey]factInfo
-	declaredRefinements map[FactKey]refinementInfo // every refined type this module's types can name, imported ones included, by declaring module and name
-	writtenAliases      map[string][]string
-	unionMembers        map[DeclarationID][]string        // exported to another module; exhaustiveness reads constructors
-	joinOrigins         map[string]map[string]syntax.Span // where each case of a join came from, by the join's open tail variable and case label
-	// pendingUnions is the value unions of this file not yet bound, by the name of
-	// their placeholder, so a union that names an alias of another builds it first.
-	pendingUnions map[string]syntax.Union
-	// unionHoles names the placeholder of every union this file writes. A hole is
-	// bound to the author's union, so a service surface leaves it alone.
-	unionHoles              map[string]bool
+	file    string
+	source  string // the file's text, for value and predicate source spans
+	u       *types.Unifier
+	scope   moduleScope
+	fresh   int
+	objects map[DeclarationID]*object
+	// state is where the check in progress stands (design.md#checker-scope).
+	state                   checkState
+	namedTypeShapes         map[DeclarationID]*namedTypeShape
+	typeParams              map[DeclarationID][]types.Param
+	typeOwners              map[DeclarationID]string
+	shadowableCore          map[DeclarationID]bool
+	signatures              map[string]types.Type
+	signaturePredicates     map[string][]types.Predicate
+	publicSigs              map[string]bool
+	valueExpanding          map[FactKey]bool // predicates whose body is being checked as a value
+	allFacts                map[FactKey]factInfo
+	declaredRefinements     map[FactKey]refinementInfo // every refined type this module's types can name, imported ones included, by declaring module and name
+	writtenAliases          map[string][]string
+	unionMembers            map[DeclarationID][]string // exported to another module; exhaustiveness reads constructors
 	diagnostics             []Diagnostic
 	services                map[string]serviceInfo
 	adtNames                map[DeclarationID]bool
@@ -93,18 +87,12 @@ type Checker struct {
 	foreign                 []ForeignBinding
 	foreignMembers          map[string]ForeignBinding
 	foreignTrusted          int
-	activePredicates        []types.Predicate
 	// fieldConstraints are the field reads waiting on an unsolved base type (field_constraint.go).
 	fieldConstraints []fieldConstraint
-	solvingFields    bool
 	// lambdaParameters holds the binding id of each parameter of a lambda, so a demand in
 	// its body can be traced to the parameters it names (inferred_precondition.go).
 	lambdaParameters map[*syntax.Lambda][]int
-	// recursiveDemand is the precondition the binding being inferred will gain, while its
-	// body is checked: a recursive call queues its demand against it.
-	recursiveDemand *types.Precondition
-	bounds          map[decider.Key]decider.Interval
-	bindings        decider.Bindings
+	bindings         decider.Bindings
 	// exprKeys memoises structuralExprKey over bindings: a key does not change
 	// once the node is bound.
 	exprKeys   map[syntax.Expr]string
@@ -127,18 +115,7 @@ type Checker struct {
 	unfoldNote   string
 	// totality is the state the lemma totality check keeps (totality.go).
 	totality     totalityState
-	branchFacts  []branchFact
 	lambdaBounds map[int]decider.Interval
-	// entry is the kind of entry-form thunk the lambda being inferred sits in, and
-	// pendingEntry the kind the next lambda inferred will take (entry.go).
-	entry, pendingEntry hostEntry
-	factTail            syntax.Expr
-	// knownFacts is the set of check atoms known at the current point
-	// (design.md#fact-lifetime): a check tested true by `if ok`. A `requires`
-	// naming one of them is discharged by implication.
-	knownFacts []fact
-	// resultFact is set while a function body is held to its declared result fact.
-	resultFact *resultFactCheck
 	// assumed names the `assume`d bindings of the module; assumption is the one being checked; obligations
 	// lists every result fact the module states without proof (design.md#assume).
 	assumed     map[string]bool
@@ -147,18 +124,6 @@ type Checker struct {
 	// assumeCalls holds each `assume(value, P)` expression read so far. A demand reads one as
 	// its value (design.md#assume).
 	assumeCalls map[*syntax.Call]bool
-	// slotCheck is set while validateType expands a declared type (design.md#value-parameters).
-	slotCheck *valueSlotCheck
-	// resultFactTail says the current expression is a tail path of the function
-	// whose result fact is being enforced.
-	resultFactTail bool
-	// currentBindingName is the name of the binding whose body is being inferred,
-	// so a result-fact diagnostic names the function it belongs to.
-	currentBindingName string
-	// readingPredicate is set while a signature predicate is checked as an
-	// expression: a call whose result is Effect<R, E, bool> is a fact atom there,
-	// and reads as the bool it reports (design.md#predicate-demands).
-	readingPredicate bool
 	// config is the Config that started this check.
 	config Config
 	// core is the core this check runs with: the embedded one, or the parse of
@@ -212,12 +177,13 @@ func newChecker(file string) *Checker {
 
 func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUnions []syntax.Union) *Checker {
 	c := &Checker{
-		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), scope: newModuleScope(), objects: map[DeclarationID]*object{}, open: map[string]bool{},
+		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), scope: newModuleScope(), objects: map[DeclarationID]*object{},
+		state:      checkState{open: map[string]bool{}, bounds: map[decider.Key]decider.Interval{}},
 		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
 		publicSigs: map[string]bool{}, valueExpanding: map[FactKey]bool{}, allFacts: map[FactKey]factInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{},
-		foreignMembers: map[string]ForeignBinding{}, bounds: map[decider.Key]decider.Interval{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
+		foreignMembers: map[string]ForeignBinding{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
 		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{},
 	}
 	c.u.ExpandPreconditionFacts(c.expandedPrecondition)

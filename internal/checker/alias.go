@@ -109,7 +109,7 @@ func (c *Checker) aliasTarget(d *syntax.AliasDecl) types.Type {
 	var rigid func(types.Type) types.Type
 	rigid = func(t types.Type) types.Type {
 		if placeholder, ok := t.(types.Var); ok {
-			if u, pending := c.pendingUnions[placeholder.Name]; pending {
+			if u, pending := c.state.pendingUnions[placeholder.Name]; pending {
 				u.Members = slices.Clone(u.Members)
 				for i, member := range u.Members {
 					// A bare variable in a value union is its row tail
@@ -119,7 +119,7 @@ func (c *Checker) aliasTarget(d *syntax.AliasDecl) types.Type {
 					}
 					u.Members[i] = rigid(member)
 				}
-				c.pendingUnions[placeholder.Name] = u
+				c.state.pendingUnions[placeholder.Name] = u
 				return t
 			}
 		}
@@ -148,7 +148,7 @@ func (c *Checker) aliasRowParams(target types.Type, params []types.Param) map[st
 			return
 		}
 		if placeholder, ok := t.(types.Var); ok {
-			for _, member := range c.pendingUnions[placeholder.Name].Members {
+			for _, member := range c.state.pendingUnions[placeholder.Name].Members {
 				walk(member)
 			}
 		}
@@ -636,7 +636,7 @@ func (c *Checker) inferFactName(n *syntax.Name, info func(types.Type) ExprInfo) 
 	if !ok {
 		return nil, false
 	}
-	if !c.readingPredicate {
+	if !c.state.readingPredicate {
 		c.report(n.Span, n.Text, n.Text+" is a fact: name it in requires, in a result refinement or in a Proof, not as a value", nil, nil)
 		return &Name{ExprInfo: info(c.freshType()), Text: n.Text}, true
 	}
