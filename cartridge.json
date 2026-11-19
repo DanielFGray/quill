@@ -12,7 +12,7 @@
       "cpu": 100,
       "memoryMB": 64,
       "networkMode": "bridge",
-      "routes": [{ "host": "quill.danielfgray.com" }],
+      "routes": [{ "host": "quill.dfg.rocks" }],
       "environment": [],
       "connections": [],
       "secrets": []
