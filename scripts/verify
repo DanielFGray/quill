@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The release gate runs this on an export of the commit (no .git, no node_modules).
+# It checks nothing yet: `ops signoff` builds the tree's image, which is the check a
+# deploy-only release needs. Add the typecheck and tests here before releasing app code.
+set -euo pipefail
