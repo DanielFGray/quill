@@ -112,7 +112,7 @@ func (c *Checker) installPreludeBuiltins() {
 	}
 	cell := c.freshType()
 	cellRef := refType(cell)
-	c.env["Ref"] = types.Record(types.Row(
+	c.define("Ref").typ = types.Record(types.Row(
 		types.Entry{Label: "new", Type: types.Function([]types.Type{cell}, cellRef)},
 		types.Entry{Label: "get", Type: types.Function([]types.Type{cellRef}, cell)},
 		types.Entry{Label: "set", Type: types.Function([]types.Type{cellRef, cell}, types.Unit)},
@@ -122,7 +122,7 @@ func (c *Checker) installPreludeBuiltins() {
 	c.typeParams[c.scope.id("Map")] = []types.Param{keyParameter, valueParameter}
 	key, value := c.freshType(), c.freshType()
 	table := types.Apply{Con: c.namedConstructor("Map"), Args: []types.Type{key, value}}
-	c.env["Map"] = types.Record(types.Row(
+	c.define("Map").typ = types.Record(types.Row(
 		types.Entry{Label: "new", Type: types.Function([]types.Type{types.Unit}, table)},
 		types.Entry{Label: "has", Type: types.Function([]types.Type{table, key}, types.Bool)},
 		types.Entry{Label: "get", Type: types.Function([]types.Type{table, key, value}, value)},
@@ -136,7 +136,8 @@ func (c *Checker) installPreludeBuiltins() {
 	arrayElement, mapped := c.freshType(), c.freshType()
 	array := types.ArrayOf(arrayElement)
 	partner := c.freshType()
-	c.env[types.Array.Name] = types.Record(types.Row(
+	// The core declares Array after this runs, so its object is reached by identity.
+	c.objectFor(CoreArrayDeclarationID).typ = types.Record(types.Row(
 		types.Entry{Label: "sort", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement, arrayElement}, types.Int)}, array)},
 		types.Entry{Label: "zip", Type: types.Function([]types.Type{array, types.ArrayOf(partner)}, types.ArrayOf(types.TupleOf(arrayElement, partner)))},
 		types.Entry{Label: "map", Type: types.Function([]types.Type{array, types.Function([]types.Type{arrayElement}, mapped)}, types.ArrayOf(mapped))},
@@ -145,7 +146,7 @@ func (c *Checker) installPreludeBuiltins() {
 	c.typeParams[CoreArrayDeclarationID] = types.Array.Params
 	// true and false are parser keywords, so foreign declarations cannot name them.
 	for _, name := range []string{"true", "false"} {
-		c.env[name] = types.Bool
+		c.define(name).typ = types.Bool
 	}
 }
 
@@ -164,7 +165,7 @@ func (c *Checker) installPreludeOption() {
 	// orFail turns a None into the failure it is given. The failure is a value union
 	// over a fresh row, so its case is the error's own tag (design.md#value-unions).
 	failures, _ := c.u.Union(c.freshRow())
-	c.env["Option"] = types.Record(types.Row(
+	c.define("Option").typ = types.Record(types.Row(
 		types.Entry{Label: "orFail", Type: types.Function([]types.Type{optionA, failures}, types.EffectOf(types.Record(c.freshRow()), failures.Row(), absent))},
 		types.Entry{Label: "getOrElse", Type: types.Function([]types.Type{optionA, absent}, absent)},
 		types.Entry{Label: "map", Type: types.Function([]types.Type{optionA, types.Function([]types.Type{absent}, present)}, optionB)},
@@ -181,9 +182,10 @@ func (c *Checker) installPreludeOption() {
 	))
 	// bindCore has already written Array's scheme, which field lookup reads, so
 	// the record is updated in both places.
-	merged := mergeCoreRecords(c.env[types.Array.Name], get)
-	c.env[types.Array.Name] = merged
-	c.schemes[types.Array.Name] = types.Qualified{Type: merged}
+	arrayObject := c.define(types.Array.Name)
+	merged := mergeCoreRecords(arrayObject.typ, get)
+	arrayObject.typ = merged
+	arrayObject.scheme = &types.Qualified{Type: merged}
 
 	// String.head, Int.parse, Int.fromFloat and Float.parse name Option, which the core cannot, so their
 	// types are merged into the core namespaces the way get is merged into Array.
@@ -206,25 +208,27 @@ func (c *Checker) installPreludeOption() {
 	}{
 		{"String", head}, {"Int", parseInt}, {"Float", parseFloat},
 	} {
-		m := mergeCoreRecords(c.env[ns.name], ns.extra)
-		c.env[ns.name] = m
-		c.schemes[ns.name] = types.Qualified{Type: m}
+		namespace := c.define(ns.name)
+		m := mergeCoreRecords(namespace.typ, ns.extra)
+		namespace.typ = m
+		namespace.scheme = &types.Qualified{Type: m}
 	}
 }
 
 func (c *Checker) bindCore() {
-	arrayMethods := c.env[types.Array.Name]
+	array := c.objectFor(CoreArrayDeclarationID)
+	arrayMethods := array.typ
 	for _, declaration := range c.core {
 		foreign, ok := declaration.(*syntax.ForeignDecl)
 		if ok {
 			c.foreign = append(c.foreign, c.bindForeignDecl(foreign, coreModule)...)
 		}
 	}
-	if coreArray, ok := c.env[types.Array.Name].(types.RecordType); ok {
+	if coreArray, ok := array.typ.(types.RecordType); ok {
 		if methods, ok := arrayMethods.(types.RecordType); ok {
 			merged := mergeCoreRecords(coreArray, methods)
-			c.env[types.Array.Name] = merged
-			c.schemes[types.Array.Name] = types.Qualified{Type: merged}
+			array.typ = merged
+			array.scheme = &types.Qualified{Type: merged}
 		}
 	}
 }

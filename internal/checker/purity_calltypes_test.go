@@ -12,13 +12,8 @@ import (
 func TestPureCallSeesEffectRecordedBeforeRequiresBoolCoercion(t *testing.T) {
 	call := &syntax.Call{Function: &syntax.Name{Text: "check"}, Arguments: []syntax.Expr{&syntax.Name{Text: "n"}}}
 	effect := types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, types.Bool)
-	c := &Checker{
-		u:         types.New(),
-		callTypes: map[*syntax.Call]types.Type{call: effect},
-		env: map[string]types.Type{
-			"check": types.Function([]types.Type{types.Int}, effect),
-		},
-	}
+	c := testChecker(map[string]types.Type{"check": types.Function([]types.Type{types.Int}, effect)})
+	c.callTypes = map[*syntax.Call]types.Type{call: effect}
 	if c.pureCall(call) {
 		t.Fatal("Effect in callTypes must be impure")
 	}

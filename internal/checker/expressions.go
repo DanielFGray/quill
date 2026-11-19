@@ -503,59 +503,59 @@ func (c *Checker) markMutableCandidates(file *syntax.File) {
 			default:
 				continue
 			}
-			if !c.monomorphic[name] && (containsMutableType(c.expandAliases(typ)) || c.mutableCandidateExpr(body, c.monomorphic)) {
-				c.monomorphic[name] = true
+			if !c.isMonomorphic(name) && (containsMutableType(c.expandAliases(typ)) || c.mutableCandidateExpr(body)) {
+				c.define(name).monomorphic = true
 				changed = true
 			}
 		}
 	}
 }
 
-func (c *Checker) mutableCandidateExpr(expression syntax.Expr, candidates map[string]bool) bool {
+func (c *Checker) mutableCandidateExpr(expression syntax.Expr) bool {
 	switch expression := expression.(type) {
 	case *syntax.Name:
-		return candidates[expression.Text]
+		return c.isMonomorphic(expression.Text)
 	case *syntax.Lambda:
-		return c.mutableCandidateExpr(expression.Body, candidates)
+		return c.mutableCandidateExpr(expression.Body)
 	case *syntax.Call:
 		if selectExpr, ok := expression.Function.(*syntax.Select); ok {
 			if base, ok := selectExpr.Value.(*syntax.Name); ok && (c.scope.id(base.Text) == CoreMapDeclarationID || c.scope.id(base.Text) == CoreRefDeclarationID) && selectExpr.Field == "new" {
 				return true
 			}
 		}
-		return c.mutableCandidateExpr(expression.Function, candidates)
+		return c.mutableCandidateExpr(expression.Function)
 	case *syntax.Construct:
 		for _, field := range expression.Fields {
-			if c.mutableCandidateExpr(field.Value, candidates) {
+			if c.mutableCandidateExpr(field.Value) {
 				return true
 			}
 		}
 	case *syntax.RecordExpr:
-		if c.mutableCandidateExpr(expression.Base, candidates) {
+		if c.mutableCandidateExpr(expression.Base) {
 			return true
 		}
-		if c.mutableCandidateExpr(expression.Overlay, candidates) {
+		if c.mutableCandidateExpr(expression.Overlay) {
 			return true
 		}
 		for _, field := range expression.Fields {
-			if c.mutableCandidateExpr(field.Value, candidates) {
+			if c.mutableCandidateExpr(field.Value) {
 				return true
 			}
 		}
 	case *syntax.Select:
-		return c.mutableCandidateExpr(expression.Value, candidates)
+		return c.mutableCandidateExpr(expression.Value)
 	case *syntax.MatchExpr:
 		for _, arm := range expression.Arms {
-			if c.mutableCandidateExpr(arm.Body, candidates) {
+			if c.mutableCandidateExpr(arm.Body) {
 				return true
 			}
 		}
 	case *syntax.DoExpr:
 		if expression.Result != nil {
-			return c.mutableCandidateExpr(expression.Result, candidates)
+			return c.mutableCandidateExpr(expression.Result)
 		}
 		if len(expression.Steps) > 0 {
-			return c.mutableCandidateExpr(expression.Steps[len(expression.Steps)-1].Value, candidates)
+			return c.mutableCandidateExpr(expression.Steps[len(expression.Steps)-1].Value)
 		}
 	}
 	return false

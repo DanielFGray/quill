@@ -65,7 +65,8 @@ func checkerWithProofFunction(effect bool) *Checker {
 		result = types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, proof)
 		name = "ensure"
 	}
-	c.env[name] = types.Function([]types.Type{types.Int}, result)
+	c.scope.bind(name, DeclarationID{Module: c.file, Name: name})
+	c.define(name).typ = types.Function([]types.Type{types.Int}, result)
 	return c
 }
 

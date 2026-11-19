@@ -352,7 +352,7 @@ func (r *closedRun) requirePure(target *Checker, text string, declaration unfold
 	if declaration.constrained {
 		r.stuck("protocol constraint")
 	}
-	declared, typed := target.env[text]
+	declared, typed := target.valueType(text)
 	if !typed || !target.pureType(declared) {
 		r.stuck("impure or untyped")
 	}

@@ -52,7 +52,7 @@ func (c *Checker) entails(demand syntax.Expr, facts []syntax.Expr) bool {
 // runs: a lemma (a function with one parameter list whose result is a Proof), or a binding that
 // is itself a Proof, such as `p : Proof<count(3) == 3>`.
 func (c *Checker) inLemma() bool {
-	declared, ok := c.env[c.currentBindingName]
+	declared, ok := c.valueType(c.currentBindingName)
 	if !ok {
 		return false
 	}
@@ -108,7 +108,7 @@ func (c *Checker) unfoldableFunction(call *syntax.Call) (unfoldable, string) {
 	if declaration.constrained {
 		return unfoldable{}, "it is generic over a protocol"
 	}
-	declared, typed := c.env[name.Text]
+	declared, typed := c.valueType(name.Text)
 	if !typed || c.open[name.Text] {
 		return unfoldable{}, "its type is not final here"
 	}
@@ -431,7 +431,8 @@ func (u *unfoldRun) fail(key string, call *syntax.Call, reason string) {
 // not give at the call, as text, or "" when they all do (item 2).
 func (u *unfoldRun) requiresFails(call *syntax.Call) string {
 	name := call.Function.(*syntax.Name)
-	declared, ok := u.c.u.Resolve(u.c.env[name.Text]).(types.Func)
+	typ, _ := u.c.valueType(name.Text)
+	declared, ok := u.c.u.Resolve(typ).(types.Func)
 	if !ok || declared.Precondition() == nil {
 		return ""
 	}

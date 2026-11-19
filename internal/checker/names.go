@@ -2,6 +2,7 @@ package checker
 
 import (
 	"quill/internal/syntax"
+	"quill/internal/types"
 )
 
 // moduleScope is what each name of one module means: the identity of the
@@ -62,4 +63,71 @@ func (c *Checker) declarationOrigin(declaration syntax.Decl) string {
 		return coreModule
 	}
 	return c.file
+}
+
+// object is what the checker knows about one declaration
+// (design.md#checker-scope). Every name that means the declaration reads the
+// same object, so a fact is written once per declaration, not once per name.
+type object struct {
+	// typ is the declaration's type as a value, or nil when it is not a value.
+	typ types.Type
+	// scheme is typ with its predicates, once the declaration is checked or
+	// imported; nil until then.
+	scheme *types.Qualified
+	// monomorphic marks a value whose type holds a mutable cell, so every use
+	// shares one instance of its type.
+	monomorphic bool
+}
+
+// objectOf is the object of the declaration name means, or nil when the name
+// binds nothing or nothing is known of its declaration yet.
+func (c *Checker) objectOf(name string) *object {
+	id, ok := c.scope.lookup(name)
+	if !ok {
+		return nil
+	}
+	return c.objects[id]
+}
+
+// define is the object of the declaration name means, made on first use. The
+// name must be bound: a fact belongs to a declaration, never to a spelling.
+func (c *Checker) define(name string) *object {
+	id, ok := c.scope.lookup(name)
+	if !ok {
+		panic("checker: a fact about " + name + ", which names no declaration")
+	}
+	return c.objectFor(id)
+}
+
+// objectFor is the object of the declaration id, made on first use.
+func (c *Checker) objectFor(id DeclarationID) *object {
+	o := c.objects[id]
+	if o == nil {
+		o = &object{}
+		c.objects[id] = o
+	}
+	return o
+}
+
+// valueType is the type of the value name means, if it is one.
+func (c *Checker) valueType(name string) (types.Type, bool) {
+	if o := c.objectOf(name); o != nil && o.typ != nil {
+		return o.typ, true
+	}
+	return nil, false
+}
+
+// schemeOf is the scheme of the value name means, or nil before it has one.
+func (c *Checker) schemeOf(name string) *types.Qualified {
+	if o := c.objectOf(name); o != nil {
+		return o.scheme
+	}
+	return nil
+}
+
+// isMonomorphic reports whether the value name means shares one instance of its
+// type across uses.
+func (c *Checker) isMonomorphic(name string) bool {
+	o := c.objectOf(name)
+	return o != nil && o.monomorphic
 }

@@ -114,7 +114,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 			base := c.expandAliases(d.Base)
 			c.registerRefinement(d.Name, refinementInfo{base: base, binder: d.Binder, predicate: d.Predicate, span: d.Span})
-			c.env[d.Name] = refinedNamespace(c.file, d.Name, base)
+			c.define(d.Name).typ = refinedNamespace(c.file, d.Name, base)
 		case *syntax.ValueDecl:
 			if d.Type != nil {
 				c.rememberWrittenAliases(d.Name, d.Type)
@@ -169,9 +169,13 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.checkAliasCycles()
 	for name, signature := range c.signatures {
 		c.signatures[name] = c.valueSlotRows(c.expandAliases(signature))
-		c.schemes[name] = types.Qualified{
-			Type:       c.signatures[name],
-			Predicates: c.signaturePredicates[name],
+		// A signature with no value names no declaration: its type is checked,
+		// and it states nothing about any object.
+		if _, bound := c.scope.lookup(name); bound {
+			c.define(name).scheme = &types.Qualified{
+				Type:       c.signatures[name],
+				Predicates: c.signaturePredicates[name],
+			}
 		}
 	}
 	c.validateProtocols(file.Declarations)
@@ -210,7 +214,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					ct = types.Function([]types.Type{types.Record(types.Row(entries...))}, ct)
 				}
 				c.constructors[ctor.Name] = constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: c.scope.id(d.Name), ordinal: ordinal, opaque: d.Opaque, repr: typeRepresentation(d)}
-				c.env[ctor.Name] = ct
+				c.define(ctor.Name).typ = ct
 				members = append(members, ctor.Name)
 			}
 			c.declareCases(constructorID(app.Con), members)
@@ -228,7 +232,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				errType = types.Function([]types.Type{types.Record(types.Row(entries...))}, errType)
 			}
 			c.constructors[d.Name] = constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: c.scope.id(d.Name), repr: types.TaggedObject}
-			c.env[d.Name] = errType
+			c.define(d.Name).typ = errType
 			c.declareCases(c.scope.id(d.Name), []string{d.Name})
 		}
 	}
@@ -305,7 +309,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			if sig, ok := c.signatures[d.Name]; ok {
 				t = sig
 			}
-			c.env[d.Name] = c.expandAliases(t)
+			c.define(d.Name).typ = c.expandAliases(t)
 		case *syntax.RecDecl:
 			declarationSpans[d.Name] = d.Span
 			t := d.Type
@@ -315,22 +319,24 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			if sig, ok := c.signatures[d.Name]; ok {
 				t = sig
 			}
-			c.env[d.Name] = c.expandAliases(t)
+			c.define(d.Name).typ = c.expandAliases(t)
 		case *syntax.MainDecl:
 			declarationSpans["main"] = d.Span
-			c.env["main"] = c.expandAliases(d.Type)
+			c.define("main").typ = c.expandAliases(d.Type)
 		}
 	}
 	// Every value is bound, so a predicate may call any of them. A signature's
 	// precondition is typed once here, before any caller is checked.
 	for _, d := range file.Declarations {
 		if sig, ok := d.(*syntax.TypeSig); ok {
-			scheme := c.schemes[sig.Name]
-			typed := c.typeSignaturePredicate(scheme, sig.Span)
+			predicates := c.signaturePredicates[sig.Name]
+			typed := c.typeSignaturePredicate(types.Qualified{Type: c.signatures[sig.Name], Predicates: predicates}, sig.Span)
 			c.signatures[sig.Name] = typed
-			c.schemes[sig.Name] = types.Qualified{Type: typed, Predicates: scheme.Predicates}
-			if _, bound := c.env[sig.Name]; bound {
-				c.env[sig.Name] = c.expandAliases(typed)
+			if signed := c.objectOf(sig.Name); signed != nil {
+				signed.scheme = &types.Qualified{Type: typed, Predicates: predicates}
+				if signed.typ != nil {
+					signed.typ = c.expandAliases(typed)
+				}
 			}
 		}
 	}
@@ -608,17 +614,18 @@ func labelsOf(services []LayerService) []string {
 func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	c.activePredicates = nil
 	if m, ok := decl.(*syntax.MainDecl); ok {
-		c.env["main"] = c.expandAliases(m.Type)
+		mainObject := c.define("main")
+		mainObject.typ = c.expandAliases(m.Type)
 		c.currentBindingName = "main"
-		e := c.infer(m.Body, nil, c.env["main"])
+		e := c.infer(m.Body, nil, mainObject.typ)
 		c.currentBindingName = ""
-		if !c.flow(m.Span, "main", c.env["main"], e.Info().Type, m.Body) {
+		if !c.flow(m.Span, "main", mainObject.typ, e.Info().Type, m.Body) {
 			c.retainWrittenAliases("main")
 		}
 		c.defaultFieldConstraints()
-		c.closeEffects(m.Span, "main", c.env["main"])
+		c.closeEffects(m.Span, "main", mainObject.typ)
 		c.solveQualifiers()
-		t := c.u.Resolve(c.env["main"])
+		t := c.u.Resolve(mainObject.typ)
 		if unresolved := c.resolvePredicates(c.activePredicates, m.Span); len(unresolved) > 0 {
 			c.report(m.Span, "main", "protocol: main has unresolved constraint "+c.constraintDisplay(unresolved[0]), nil, nil)
 		}
@@ -641,7 +648,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		span, name, public, t, body = d.Span, d.Name, d.Public, d.Type, d.Body
 	}
 	if t == nil {
-		t = c.env[name]
+		t, _ = c.valueType(name)
 	}
 	if sig, ok := c.signatures[name]; ok {
 		t = sig
@@ -746,9 +753,9 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	if body := c.u.Resolve(e.Info().Type); types.ContainsHost(body) {
 		t = types.CarryHost(t, body)
 	}
-	c.env[name] = t
-	c.monomorphic[name] = containsMutableType(t)
-	c.schemes[name] = types.Qualified{Type: t, Predicates: append(slices.Clip(constraints), c.distinctPredicates(t)...)}
+	c.define(name).typ = t
+	c.define(name).monomorphic = containsMutableType(t)
+	c.define(name).scheme = &types.Qualified{Type: t, Predicates: append(slices.Clip(constraints), c.distinctPredicates(t)...)}
 	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints, Requires: c.expandedRequires(t, e)}
 }
 
@@ -798,7 +805,7 @@ func (c *Checker) auditResidualTypes(file *syntax.File, program *Program) {
 		}
 	}
 	for _, binding := range program.Bindings {
-		if !c.monomorphic[binding.Name] {
+		if !c.isMonomorphic(binding.Name) {
 			continue
 		}
 		if types.HasFreeVariable(c.u.Resolve(binding.Type)) {

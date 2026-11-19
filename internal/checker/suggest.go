@@ -37,8 +37,11 @@ func (c *Checker) valueNamesInScope(local map[string]localBinding) []string {
 	for name := range local {
 		names.add(name)
 	}
-	for name := range c.env {
-		switch c.scope.id(name) {
+	for name, id := range c.scope.bare {
+		if _, isValue := c.valueType(name); !isValue {
+			continue
+		}
+		switch id {
 		case coreErr, coreExpect, coreProof:
 			continue
 		}

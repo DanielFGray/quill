@@ -251,7 +251,7 @@ func (c *Checker) isAssumeCall(n *syntax.Call, local map[string]localBinding) bo
 	if _, shadowed := local[name.Text]; shadowed {
 		return false
 	}
-	_, declared := c.env[name.Text]
+	_, declared := c.valueType(name.Text)
 	return !declared
 }
 

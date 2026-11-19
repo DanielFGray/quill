@@ -32,7 +32,7 @@ func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string
 		}
 		binding, exists := byName[service.defaultLayer]
 		if !exists {
-			if typ, imported := c.env[service.defaultLayer]; imported {
+			if typ, imported := c.valueType(service.defaultLayer); imported {
 				binding = Binding{Name: service.defaultLayer, Type: c.u.Resolve(typ), Imported: true}
 				exists = true
 			}

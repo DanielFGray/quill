@@ -17,11 +17,8 @@ func TestPureCallUsesCallTypeForApplyVarResult(t *testing.T) {
 	name := &syntax.Name{Text: "of"}
 	call := &syntax.Call{Function: name, Arguments: []syntax.Expr{&syntax.Name{Text: "x"}}}
 	effect := types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, types.Bool)
-	c := &Checker{
-		u:         types.New(),
-		env:       map[string]types.Type{"of": declared},
-		callTypes: map[*syntax.Call]types.Type{call: effect},
-	}
+	c := testChecker(map[string]types.Type{"of": declared})
+	c.callTypes = map[*syntax.Call]types.Type{call: effect}
 	if c.pureCall(call) {
 		t.Fatal("a call typed Effect must be impure even when the declared result is m<a>")
 	}

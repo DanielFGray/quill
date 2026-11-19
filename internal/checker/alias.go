@@ -427,7 +427,7 @@ func (c *Checker) expandPredicateValue(call *syntax.Call, local map[string]local
 	if _, bound := local[name.Text]; bound && name.Module == "" {
 		return nil, false
 	}
-	if _, bound := c.env[name.Text]; bound && name.Module == "" {
+	if _, bound := c.valueType(name.Text); bound && name.Module == "" {
 		return nil, false
 	}
 	info, found := c.aliasFor(name.Text, name.Module)
@@ -782,7 +782,7 @@ func (c *Checker) reportUnboundResultNames(span syntax.Span, member string, func
 			if name.Module != "" || name.ID != 0 || name.Name == inline.Binder || slices.Contains(bound, name.Name) || slices.Contains(parameters, name.Name) || reportedNames[name.Name] {
 				return name
 			}
-			if _, ok := c.env[name.Name]; ok {
+			if _, ok := c.valueType(name.Name); ok {
 				return name
 			}
 			if _, ok := c.constructors[name.Name]; ok {
@@ -808,7 +808,7 @@ func (c *Checker) reportUnboundResultNames(span syntax.Span, member string, func
 // no service in scope (design.md#label-shorthand). A name bound as a value gets its
 // own wording, because the author wrote a value where a service goes.
 func (c *Checker) notServiceMessage(name string) string {
-	if _, isValue := c.env[name]; isValue {
+	if _, isValue := c.valueType(name); isValue {
 		return "S11: " + name + " is a value, not a service name"
 	}
 	if _, isValue := c.signatures[name]; isValue {

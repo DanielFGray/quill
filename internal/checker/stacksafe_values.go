@@ -106,7 +106,7 @@ func (a *stacksafeCalls) callee(fn Expr, scope *Scope) calleeKind {
 		case a.marked[fn.Text] || a.c.importedMarked[fn.Text]:
 			return calleeMarked
 		}
-		if _, ok := a.c.env[fn.Text]; ok {
+		if _, ok := a.c.valueType(fn.Text); ok {
 			return calleeUnmarked
 		}
 	case *Select:

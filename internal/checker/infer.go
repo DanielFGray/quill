@@ -70,15 +70,15 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			c.report(n.Span, n.Text, "expect-as-a-value: expect can only be called directly as expect(condition)", nil, nil)
 			return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 		}
-		if t, ok := c.env[n.Text]; ok {
-			if scheme, exists := c.schemes[n.Text]; exists && !c.open[n.Text] && !c.monomorphic[n.Text] {
-				instance := c.u.InstantiateQualified(scheme)
+		if t, ok := c.valueType(n.Text); ok {
+			if scheme := c.schemeOf(n.Text); scheme != nil && !c.open[n.Text] && !c.isMonomorphic(n.Text) {
+				instance := c.u.InstantiateQualified(*scheme)
 				instance.Predicates = withoutDistinct(instance.Predicates)
 				c.activePredicates = append(c.activePredicates, instance.Predicates...)
 				return &Name{ExprInfo: ExprInfo{Span: n.Span, Type: instance.Type, Predicates: instance.Predicates}, Text: n.Text, Declaration: declaration, Intrinsic: intrinsicFor(declaration)}
 			}
 			if _, isCon := c.constructors[n.Text]; !isCon {
-				if c.monomorphic[n.Text] || c.open[n.Text] {
+				if c.isMonomorphic(n.Text) || c.open[n.Text] {
 					// No quantifier: the variables are shared, the Effects it produces still open.
 					t = c.u.OpenPositiveEffects(t)
 				} else {

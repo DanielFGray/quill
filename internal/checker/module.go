@@ -309,7 +309,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					c.refinements[local] = *ex.refinement
 					c.typeParams[c.scope.id(local)] = ex.typeParams
 					typ, _, _ := c.localizeImportedExport(ex)
-					c.env[local] = typ
+					c.define(local).typ = typ
 					names = append(names, local)
 					refinedImports[local] = Refinement{Module: target, Text: ex.refinement.text}
 					continue
@@ -339,11 +339,11 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				}
 				importedBindings = append(importedBindings, Binding{Name: local, Type: typ, Imported: true})
 				c.bindImportedDeclaration(local, ex.identity, n.Span)
-				c.env[local] = typ
+				c.define(local).typ = typ
 				if ex.qualified.Type != nil {
-					c.schemes[local] = qualified
+					c.define(local).scheme = &qualified
 				}
-				c.monomorphic[local] = containsMutableType(typ)
+				c.define(local).monomorphic = containsMutableType(typ)
 				if ctor != nil {
 					c.constructors[local] = *ctor
 					c.typeOwners[ctor.parent] = ex.owner
@@ -574,9 +574,9 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		if !public[b.Name] {
 			continue
 		}
-		qualified, ok := c.schemes[b.Name]
-		if !ok {
-			qualified = types.Qualified{Type: b.Type, Predicates: b.Dictionaries}
+		qualified := types.Qualified{Type: b.Type, Predicates: b.Dictionaries}
+		if scheme := c.schemeOf(b.Name); scheme != nil {
+			qualified = *scheme
 		}
 		out[b.Name] = export{typ: b.Type, qualified: qualified, public: true, marked: program.Marked[b.Name]}
 	}
@@ -590,7 +590,7 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			continue
 		}
 		qualified := types.Qualified{Type: binding.Type}
-		if existing, ok := c.schemes[binding.Name]; ok {
+		if existing := c.schemeOf(binding.Name); existing != nil {
 			qualified.Predicates = existing.Predicates
 		}
 		out[binding.Name] = export{typ: binding.Type, qualified: qualified, public: true}
@@ -853,7 +853,7 @@ func (c *Checker) namespaceClashes(file *syntax.File) []Diagnostic {
 		} else if id, ok := c.scope.lookup(name); ok {
 			_, protocol := c.protocols[id]
 			_, refined := c.refinements[name]
-			t, bound := c.env[name]
+			t, bound := c.valueType(name)
 			_, record := c.u.Resolve(t).(types.RecordType)
 			fields := bound && record
 			switch {

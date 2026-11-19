@@ -58,7 +58,7 @@ func (c *Checker) predicateCycle(target, at string, refined map[string]*syntax.R
 	reached := valueReach(decls, names, roots)
 	for _, i := range sortedKeys(reached) {
 		function, _, _ := valueDeclName(decls[i])
-		signature, typed := c.env[function]
+		signature, typed := c.valueType(function)
 		if !typed {
 			continue
 		}

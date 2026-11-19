@@ -12,7 +12,8 @@ func (c *Checker) calleeType(name *syntax.Name) types.Type {
 	if name.Module != "" && name.Module != c.file {
 		return nil
 	}
-	return c.env[name.Text]
+	t, _ := c.valueType(name.Text)
+	return t
 }
 
 // pureCall reports whether a call is pure: its value has a type other than
@@ -67,7 +68,7 @@ func (c *Checker) inferPredicateCall(call *syntax.Call) types.Type {
 			callee = c.bindingTypes[id]
 		} else if declared := c.calleeType(function); declared != nil {
 			callee = declared
-			if !c.monomorphic[function.Text] {
+			if !c.isMonomorphic(function.Text) {
 				callee = c.u.Instantiate(declared)
 			}
 		}
@@ -98,7 +99,7 @@ func (c *Checker) termType(x syntax.Expr) types.Type {
 		if id := c.bindings[n]; id != 0 {
 			return c.bindingTypes[id]
 		}
-		if declared := c.calleeType(n); declared != nil && !c.monomorphic[n.Text] {
+		if declared := c.calleeType(n); declared != nil && !c.isMonomorphic(n.Text) {
 			return c.u.Instantiate(declared)
 		} else {
 			return declared
@@ -147,7 +148,7 @@ func (c *Checker) memberFunctionType(member *syntax.Select) types.Type {
 	if id := c.bindings[qualifier]; id != 0 {
 		holder = c.bindingTypes[id]
 	} else {
-		holder = c.env[qualifier.Text]
+		holder, _ = c.valueType(qualifier.Text)
 	}
 	if holder == nil {
 		return nil

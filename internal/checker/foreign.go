@@ -141,13 +141,13 @@ func (c *Checker) bindForeignValues(decl *syntax.ForeignDecl, origin string) []F
 		}
 		id := DeclarationID{Module: origin, Name: member.Name}
 		if id != coreErr {
-			c.env[member.Name] = typ
-			c.schemes[member.Name] = types.Qualified{Type: typ}
+			c.define(member.Name).typ = typ
+			c.define(member.Name).scheme = &types.Qualified{Type: typ}
 		}
 		// The Ref and Map rule a written top-level type already follows: a
 		// member whose type mentions a mutable value shares its variables
 		// rather than being instantiated afresh at each use.
-		c.monomorphic[member.Name] = containsMutableType(typ)
+		c.define(member.Name).monomorphic = containsMutableType(typ)
 		binding.Type = typ
 		if c.trustsDeclaredPurity(decl, member, typ) {
 			c.foreignTrusted++

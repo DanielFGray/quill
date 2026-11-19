@@ -13,11 +13,8 @@ import (
 
 func TestPureCallDoesNotUseShadowedGlobalType(t *testing.T) {
 	callee := &syntax.Name{Text: "f"}
-	checker := &Checker{
-		u:        types.New(),
-		env:      map[string]types.Type{"f": types.Function([]types.Type{types.Int}, types.Int)},
-		bindings: decider.Bindings{callee: 1},
-	}
+	checker := testChecker(map[string]types.Type{"f": types.Function([]types.Type{types.Int}, types.Int)})
+	checker.bindings = decider.Bindings{callee: 1}
 	if checker.pureCall(&syntax.Call{Function: callee}) {
 		t.Fatal("a local binding must not use the global function's purity")
 	}
@@ -832,4 +829,15 @@ main = ok(())
 	if firstCase.Label != "f" || secondCase.Label != "g" {
 		t.Fatalf("stored labels = %q and %q, want binding names f and g", firstCase.Label, secondCase.Label)
 	}
+}
+
+// testChecker is a bare Checker whose module binds each name in values as a
+// value of that type, for a unit test of one rule.
+func testChecker(values map[string]types.Type) *Checker {
+	c := &Checker{u: types.New(), scope: newModuleScope(), objects: map[DeclarationID]*object{}}
+	for name, typ := range values {
+		c.scope.bind(name, DeclarationID{Module: c.file, Name: name})
+		c.define(name).typ = typ
+	}
+	return c
 }
