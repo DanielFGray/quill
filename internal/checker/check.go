@@ -213,7 +213,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 					}
 					ct = types.Function([]types.Type{types.Record(types.Row(entries...))}, ct)
 				}
-				c.define(ctor.Name).constructor = &constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: c.scope.id(d.Name), ordinal: ordinal, opaque: d.Opaque, repr: typeRepresentation(d)}
+				c.setConstructor(c.scope.id(ctor.Name), constructor{typ: ct, fields: fields, order: fieldOrder(ctor.Fields), parent: c.scope.id(d.Name), ordinal: ordinal, opaque: d.Opaque, repr: typeRepresentation(d)})
 				c.define(ctor.Name).typ = ct
 				members = append(members, ctor.Name)
 			}
@@ -231,7 +231,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				}
 				errType = types.Function([]types.Type{types.Record(types.Row(entries...))}, errType)
 			}
-			c.define(d.Name).constructor = &constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: c.scope.id(d.Name), repr: types.TaggedObject}
+			c.setConstructor(c.scope.id(d.Name), constructor{typ: errType, fields: fields, order: fieldOrder(d.Fields), parent: c.scope.id(d.Name), repr: types.TaggedObject})
 			c.define(d.Name).typ = errType
 			c.declareCases(c.scope.id(d.Name), []string{d.Name})
 		}

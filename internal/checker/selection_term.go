@@ -182,10 +182,8 @@ func isTypeVar(t types.Type) bool {
 // reading that visits each constructor gives one verdict whatever the map order.
 func (c *Checker) siblingNames(parent DeclarationID) []string {
 	ordinals := map[string]int{}
-	for name, con := range c.declaredConstructors() {
-		if con.parent == parent {
-			ordinals[name] = con.ordinal
-		}
+	for name, con := range c.constructorsOfType(parent) {
+		ordinals[name] = con.ordinal
 	}
 	names := slices.Collect(maps.Keys(ordinals))
 	slices.SortFunc(names, func(a, b string) int { return ordinals[a] - ordinals[b] })

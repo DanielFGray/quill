@@ -344,7 +344,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 				}
 				imported.monomorphic = containsMutableType(typ)
 				if ctor != nil {
-					imported.constructor = new(*ctor)
+					c.setConstructor(ex.identity, *ctor)
 					c.typeOwners[ctor.parent] = ex.owner
 					// Constructor exports carry the parent's parameters so
 					// instantiateConstructor can freshen rigid/<DeclarationID>/<param>
@@ -602,8 +602,9 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 			out[name] = export{public: true, service: true}
 		}
 	}
-	for name, ctor := range c.declaredConstructors() {
-		if !public[name] {
+	for id, ctor := range objectsWith(c, constructorOf) {
+		name := id.Name
+		if !public[name] || c.scope.id(name) != id {
 			continue
 		}
 		isTypeHead := ctor.parent == c.scope.id(name)

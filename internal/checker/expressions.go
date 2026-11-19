@@ -335,8 +335,8 @@ func (c *Checker) inferNamedUpdate(n *syntax.RecordExpr, base Expr, local map[st
 // constructorName is a constructor's declared name, which is its tag at run time,
 // whichever name the file binds it under.
 func (c *Checker) constructorName(con constructor) string {
-	for name, candidate := range c.declaredConstructors() {
-		if candidate.parent == con.parent && candidate.ordinal == con.ordinal {
+	for name, candidate := range c.constructorsOfType(con.parent) {
+		if candidate.ordinal == con.ordinal {
 			return name
 		}
 	}

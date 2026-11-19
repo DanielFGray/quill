@@ -135,6 +135,9 @@ type object struct {
 	monomorphic bool
 	// constructor is the declaration as a constructor of a declared type, or nil.
 	constructor *constructor
+	// constructors lists the constructors of the declared type this declaration is,
+	// in the order the module learns them.
+	constructors []DeclarationID
 	// alias is the declaration as a type alias, or nil.
 	alias *aliasInfo
 	// refinement is the declaration as a named refined type, or nil.
@@ -210,13 +213,28 @@ func (c *Checker) constructorNamed(name string) (constructor, bool) {
 	return constructor{}, false
 }
 
-// declaredConstructors yields each constructor the module knows, under its
-// declared name, which is its tag at run time, in no fixed order. A constructor
-// the file reaches only through a namespace comes under its declared name too.
-func (c *Checker) declaredConstructors() iter.Seq2[string, constructor] {
+// setConstructor makes the declaration id a constructor of the type con.parent.
+func (c *Checker) setConstructor(id DeclarationID, con constructor) {
+	o := c.objectFor(id)
+	if o.constructor == nil {
+		parent := c.objectFor(con.parent)
+		parent.constructors = append(parent.constructors, id)
+	}
+	o.constructor = &con
+}
+
+// constructorsOfType yields each constructor of the declared type parent that the
+// module knows, under its declared name, which is its tag at run time. A
+// constructor the file reaches only through a namespace comes under its declared
+// name too.
+func (c *Checker) constructorsOfType(parent DeclarationID) iter.Seq2[string, constructor] {
 	return func(yield func(string, constructor) bool) {
-		for id, o := range c.objects {
-			if o.constructor != nil && !yield(id.Name, *o.constructor) {
+		declaration := c.objects[parent]
+		if declaration == nil {
+			return
+		}
+		for _, id := range declaration.constructors {
+			if !yield(id.Name, *c.objects[id].constructor) {
 				return
 			}
 		}
@@ -295,3 +313,5 @@ func (c *Checker) declaredName(name string) string {
 	}
 	return name
 }
+
+func constructorOf(o *object) *constructor { return o.constructor }

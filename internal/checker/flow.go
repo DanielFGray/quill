@@ -91,10 +91,8 @@ func (c *Checker) recordForNamedRecord(expected, actual types.Type) (string, boo
 	var conName string
 	var con constructor
 	count := 0
-	for n, k := range c.declaredConstructors() {
-		if k.parent == parent {
-			conName, con, count = n, k, count+1
-		}
+	for n, k := range c.constructorsOfType(parent) {
+		conName, con, count = n, k, count+1
 	}
 	if count != 1 || c.foreignOpaque(con) || len(con.order) == 0 {
 		return "", false
@@ -140,10 +138,8 @@ func (c *Checker) flowPart(span syntax.Span, name string, expected types.Type, v
 // constructorsOf lists the constructors of the named type, in no fixed order.
 func (c *Checker) constructorsOf(typeName DeclarationID) []constructor {
 	var found []constructor
-	for _, con := range c.declaredConstructors() {
-		if con.parent == typeName {
-			found = append(found, con)
-		}
+	for _, con := range c.constructorsOfType(typeName) {
+		found = append(found, con)
 	}
 	return found
 }
