@@ -57,7 +57,7 @@ func (c *Checker) makeUnion(names []string, cases []types.Type, tail types.Type)
 	for i := len(names) - 1; i >= 0; i-- {
 		name := names[i]
 		// A row label is the declared name (design.md#namespace-imports).
-		row = types.Case(syntax.DeclaredName(name), types.Apply{Con: c.namedConstructor(name)}, row)
+		row = types.Case(c.declaredName(name), types.Apply{Con: c.namedConstructor(name)}, row)
 	}
 	return row
 }

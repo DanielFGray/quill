@@ -107,11 +107,11 @@ func (c *Checker) useful(rows []matchRow, q []*syntax.Pattern, cols []matchColum
 		return c.besideColumn(rows, q, cols)
 	}
 	for _, k := range cases {
-		if !k.accepts(q[0]) {
+		if !c.accepts(k, q[0]) {
 			// The query states another case, so no value it matches is this one.
 			continue
 		}
-		specialised, query, columns := k.specialise(rows, q, cols)
+		specialised, query, columns := c.specialise(k, rows, q, cols)
 		witness, missing := c.useful(specialised, query, columns)
 		if !missing {
 			continue
@@ -180,10 +180,10 @@ func (c *Checker) besideColumn(rows []matchRow, q []*syntax.Pattern, cols []matc
 // match the case, each with its head replaced by what the case states, q likewise,
 // and the columns the case brings. A row's tail follows the head's own patterns,
 // which is what decides a column beside a nested array pattern.
-func (k matchCase) specialise(rows []matchRow, q []*syntax.Pattern, cols []matchColumn) ([]matchRow, []*syntax.Pattern, []matchColumn) {
+func (c *Checker) specialise(k matchCase, rows []matchRow, q []*syntax.Pattern, cols []matchColumn) ([]matchRow, []*syntax.Pattern, []matchColumn) {
 	var matched []matchRow
 	for _, row := range rows {
-		if pattern := patternAt(row, 0); k.accepts(pattern) {
+		if pattern := patternAt(row, 0); c.accepts(k, pattern) {
 			matched = append(matched, append(k.positions(pattern, k.width()), row[1:]...))
 		}
 	}
@@ -208,11 +208,11 @@ func (k matchCase) specialise(rows []matchRow, q []*syntax.Pattern, cols []match
 	return matched, append(k.positions(q[0], k.width()), q[1:]...), append(columns, cols[1:]...)
 }
 
-// accepts reports whether a pattern matches this case. Anything irrefutable matches
+// accepts reports whether a pattern matches the case k. Anything irrefutable matches
 // every case, a constructor pattern matches its own, and an array pattern states a
 // length: a rest pattern states every length from its own count up, which the case
 // above the split is part of, and a fixed shape states one length.
-func (k matchCase) accepts(pattern *syntax.Pattern) bool {
+func (c *Checker) accepts(k matchCase, pattern *syntax.Pattern) bool {
 	if irrefutable(pattern) {
 		return true
 	}
@@ -220,7 +220,7 @@ func (k matchCase) accepts(pattern *syntax.Pattern) bool {
 		return k.member(pattern)
 	}
 	if pattern.Kind == syntax.ConstructorPattern {
-		return k.name != "" && syntax.DeclaredName(pattern.Name) == k.name
+		return k.name != "" && c.declaredName(pattern.Name) == k.name
 	}
 	if pattern.Kind == syntax.LiteralPattern {
 		return (!k.other && k.literal != "" && literalPatternKey(pattern) == k.literal) || (k.other && literalPatternKey(pattern) == "")
@@ -466,10 +466,10 @@ func (c *Checker) constructorCases(typ types.Type, rows []matchRow) []matchCase 
 	cases := make([]matchCase, 0, len(names))
 	for _, row := range rows {
 		pattern := patternAt(row, 0)
-		if pattern == nil || pattern.Kind != syntax.ConstructorPattern || stated[syntax.DeclaredName(pattern.Name)] {
+		if pattern == nil || pattern.Kind != syntax.ConstructorPattern || stated[c.declaredName(pattern.Name)] {
 			continue
 		}
-		if declared := syntax.DeclaredName(pattern.Name); slices.Contains(names, declared) {
+		if declared := c.declaredName(pattern.Name); slices.Contains(names, declared) {
 			stated[declared] = true
 			cases = append(cases, c.constructorCase(typ, declared))
 		}

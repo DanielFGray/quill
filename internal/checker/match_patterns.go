@@ -250,7 +250,7 @@ func (c *Checker) bindEffectMatchPattern(arm syntax.Arm, row types.Type, seen ma
 			}
 			// A row label is the declared name, so a qualified tag finds its case
 			// (design.md#namespace-imports).
-			caseType, found := findCase(row, syntax.DeclaredName(pattern.Name))
+			caseType, found := findCase(row, c.declaredName(pattern.Name))
 			con, known := c.constructorNamed(pattern.Name)
 			if !found || !known {
 				c.report(pattern.Span, pattern.Name, "S5: pattern is not an inhabitant of the Effect error row", nil, row)
@@ -304,7 +304,7 @@ func (c *Checker) bindEffectMatchPattern(arm syntax.Arm, row types.Type, seen ma
 					c.unifyRule(pattern.Span, name, "S5", typ, other)
 				}
 			}
-			tags = append(tags, syntax.DeclaredName(pattern.Name))
+			tags = append(tags, c.declaredName(pattern.Name))
 		default:
 			message := "S5: Effect matches need whole error tags or a catch-all"
 			name := "pattern"

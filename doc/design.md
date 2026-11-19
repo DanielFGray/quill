@@ -3965,13 +3965,15 @@ names its module.
    only when the file imports a namespace `Ns`; otherwise it is field access (P43), as
    in `String.length`. The parser reads the file's imports from its tokens before the
    main pass, so a use above its import reads the same.
-2. **Checking.** A qualified name is a key `Ns.name` in the same tables a bare import
-   fills, bound to the declaration's identity. So `Time.Zone` and a braced `Zone` are
-   one type. A constructor's tag, a match's exhaustiveness and the label of an error
-   row (`Effect<{}, Geo.TooBig, int>`) use the declared name, so a qualified
-   constructor matches in the declaring module and a qualified error meets its bare
-   spelling. A protocol may be qualified in a constraint and an `implement` head
-   (`implement Geo.Sized<Box>`, P14d), and `Geo.Sized.size` names its method.
+2. **Checking.** A namespace import binds one namespace in the [module
+   scope](#checker-scope): `Ns.name` means the public declaration `name` of the
+   namespace's module, and the checker writes nothing per member. So `Time.Zone` and a
+   braced `Zone` are one identity and one object. A constructor's tag, a match's
+   exhaustiveness and the label of an error row (`Effect<{}, Geo.TooBig, int>`) use the
+   name the identity was declared with, so a qualified constructor matches in the
+   declaring module and a qualified error meets its bare spelling. A protocol may be
+   qualified in a constraint and an `implement` head (`implement Geo.Sized<Box>`,
+   P14d), and `Geo.Sized.size` names its method.
 3. **A service label stays bare.** A namespace import binds a module's service under
    its declared label, and the default layer comes with it (user decision 2026-10-29,
    `ts-c1ccb8`). A label is a key of a requirement row, and a row is compared by its

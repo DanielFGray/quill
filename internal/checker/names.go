@@ -5,6 +5,7 @@ import (
 	"maps"
 	"quill/internal/syntax"
 	"quill/internal/types"
+	"strings"
 )
 
 // moduleScope is what each name of one module means: the identity of the
@@ -14,28 +15,41 @@ type moduleScope struct {
 	// bare maps each name the module binds to its declaration: the module's own
 	// declarations, the core, the prelude, and each name an import brings.
 	bare map[string]DeclarationID
-	// namespaces holds the import that binds each namespace
-	// (design.md#namespace-imports).
-	namespaces map[string]*syntax.ImportDecl
+	// namespaces holds each namespace the module imports: `Ns.x` means the member
+	// x of namespaces["Ns"] (design.md#namespace-imports).
+	namespaces map[string]*namespace
 	// ambiguous holds the names two brace-less imports bring at different
 	// identities. Such a name is bound by neither import (S15).
 	ambiguous map[string][]string
 }
 
 func newModuleScope() moduleScope {
-	return moduleScope{bare: map[string]DeclarationID{}, namespaces: map[string]*syntax.ImportDecl{}}
+	return moduleScope{bare: map[string]DeclarationID{}, namespaces: map[string]*namespace{}}
 }
 
-// lookup is the declaration name names, if the module binds it.
+// lookup is the declaration name names, if the module binds it. A qualified
+// name `Ns.x` names the member x of the namespace Ns.
 func (s *moduleScope) lookup(name string) (DeclarationID, bool) {
-	id, ok := s.bare[name]
+	if id, ok := s.bare[name]; ok {
+		return id, true
+	}
+	prefix, member, qualified := strings.Cut(name, ".")
+	if !qualified {
+		return DeclarationID{}, false
+	}
+	ns, ok := s.namespaces[prefix]
+	if !ok {
+		return DeclarationID{}, false
+	}
+	id, ok := ns.members[member]
 	return id, ok
 }
 
 // id is the declaration name names, or the zero DeclarationID when the module
 // binds no such name.
 func (s *moduleScope) id(name string) DeclarationID {
-	return s.bare[name]
+	id, _ := s.lookup(name)
+	return id
 }
 
 // bind makes name mean the declaration id. A later bind of the same name wins.
@@ -46,7 +60,41 @@ func (s *moduleScope) bind(name string, id DeclarationID) {
 // names yields each name the scope binds and the declaration it means, in no
 // fixed order.
 func (s *moduleScope) names() iter.Seq2[string, DeclarationID] {
-	return maps.All(s.bare)
+	return func(yield func(string, DeclarationID) bool) {
+		for name, id := range s.bare {
+			if !yield(name, id) {
+				return
+			}
+		}
+		for prefix, ns := range s.namespaces {
+			for member, id := range ns.members {
+				if !yield(prefix+"."+member, id) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// namespace is one namespace import: the import, and each public declaration of
+// its module by name. A service is not a member: its label stays bare, because a
+// row has one label space.
+type namespace struct {
+	imp     *syntax.ImportDecl
+	members map[string]DeclarationID
+}
+
+// bindNamespace makes `Ns.x` mean members[x], for the namespace Ns that imp
+// declares. A second import under the same namespace adds its members, and a
+// later member of one name wins.
+func (s *moduleScope) bindNamespace(imp *syntax.ImportDecl, members map[string]DeclarationID) {
+	ns := s.namespaces[imp.Namespace]
+	if ns == nil {
+		ns = &namespace{members: map[string]DeclarationID{}}
+		s.namespaces[imp.Namespace] = ns
+	}
+	ns.imp = imp
+	maps.Copy(ns.members, members)
 }
 
 func (c *Checker) declare(name string, span syntax.Span, module string) {
@@ -237,4 +285,13 @@ func (c *Checker) hasFacts() bool {
 func (c *Checker) isImportedMarked(name string) bool {
 	o := c.objectOf(name)
 	return o != nil && o.importedMarked
+}
+
+// declaredName is the name the declaration that name means was declared with:
+// `Red` for `Time.Red`. A name that means nothing is its own declared name.
+func (c *Checker) declaredName(name string) string {
+	if id, ok := c.scope.lookup(name); ok {
+		return id.Name
+	}
+	return name
 }

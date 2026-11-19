@@ -254,11 +254,11 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			switch {
 			case imp.Namespace != "":
 				listed = namespaceMembers(imp, dep)
-				if bound, ok := c.scope.namespaces[imp.Namespace]; ok && modulepath.Resolve(path, bound.Path) != target {
+				if bound, ok := c.scope.namespaces[imp.Namespace]; ok && modulepath.Resolve(path, bound.imp.Path) != target {
 					diagnostics = append(diagnostics, Diagnostic{File: path, Span: imp.NamespaceSpan, Name: imp.Namespace,
-						Message: "S7: namespace " + imp.Namespace + " already names " + strconv.Quote(bound.Path)})
+						Message: "S7: namespace " + imp.Namespace + " already names " + strconv.Quote(bound.imp.Path)})
 				}
-				c.scope.namespaces[imp.Namespace] = imp
+				c.scope.bindNamespace(imp, dep.publicMembers())
 			case !imp.Braced:
 				listed = brings[imp]
 			}
@@ -278,9 +278,14 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 						c.importNamedTypeShape(shape)
 					}
 				}
+				// A namespace binds its members once, above. Any other import binds each
+				// name it brings.
+				bindsNames := imp.Namespace == ""
 				if found && ex.protocol != nil {
 					c.protocols[ex.identity] = *ex.protocol
-					c.bindImportedDeclaration(local, ex.identity, n.Span)
+					if bindsNames {
+						c.bindImportedDeclaration(local, ex.identity, n.Span)
+					}
 					continue
 				}
 				if found && ex.public && ex.service {
@@ -304,36 +309,34 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					})
 					continue
 				}
-				if ex.refinement != nil {
+				if bindsNames {
 					c.bindImportedDeclaration(local, ex.identity, n.Span)
-					c.define(local).refinement = new(*ex.refinement)
-					c.typeParams[c.scope.id(local)] = ex.typeParams
-					typ, _, _ := c.localizeImportedExport(ex)
-					c.define(local).typ = typ
+				}
+				imported := c.objectFor(ex.identity)
+				if ex.refinement != nil {
+					imported.refinement = new(*ex.refinement)
+					c.typeParams[ex.identity] = ex.typeParams
+					imported.typ, _, _ = c.localizeImportedExport(ex)
 					names = append(names, local)
 					refinedImports[local] = Refinement{Module: target, Text: ex.refinement.text}
 					continue
 				}
 				if ex.fact != nil {
-					c.bindImportedDeclaration(local, ex.identity, n.Span)
-					c.define(local).fact = new(*ex.fact)
+					imported.fact = new(*ex.fact)
 					c.allFacts[FactKey{ex.fact.owner, n.Text}] = *ex.fact
 					if ex.fact.body != nil {
-						c.define(local).predicateAlias = &predicateAliasInfo{name: local, params: ex.fact.params, body: ex.fact.body}
+						imported.predicateAlias = &predicateAliasInfo{name: local, params: ex.fact.params, body: ex.fact.body}
 					}
 					continue
 				}
 				if ex.alias != nil {
-					c.bindImportedDeclaration(local, ex.identity, n.Span)
-					c.typeParams[c.scope.id(local)] = ex.alias.params
-					c.define(local).alias = new(*ex.alias)
+					c.typeParams[ex.identity] = ex.alias.params
+					imported.alias = new(*ex.alias)
 					continue
 				}
 				names = append(names, local)
 				typ, qualified, ctor := c.localizeImportedExport(ex)
 				importedBindings = append(importedBindings, Binding{Name: local, Type: typ, Imported: true})
-				c.bindImportedDeclaration(local, ex.identity, n.Span)
-				imported := c.define(local)
 				imported.importedMarked = ex.marked
 				imported.typ = typ
 				if ex.qualified.Type != nil {
@@ -350,9 +353,9 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					c.typeParams[ctor.parent] = ex.typeParams
 				}
 				if ex.typeHead {
-					c.typeParams[c.scope.id(local)] = ex.typeParams
-					c.adtNames[c.scope.id(local)] = true
-					c.typeOwners[c.scope.id(local)] = ex.owner
+					c.typeParams[ex.identity] = ex.typeParams
+					c.adtNames[ex.identity] = true
+					c.typeOwners[ex.identity] = ex.owner
 				}
 				if len(ex.unionMembers) > 0 {
 					c.unionMembers[ex.unionKey] = append([]string{}, ex.unionMembers...)
@@ -924,4 +927,17 @@ func declaredWithMembers(declarations []syntax.Decl) map[string]string {
 		}
 	}
 	return kinds
+}
+
+// publicMembers is each public declaration of the module by name, which is what
+// a namespace that imports the module binds. A service is left out: its label
+// stays bare (design.md#namespace-imports).
+func (m *moduleState) publicMembers() map[string]DeclarationID {
+	members := map[string]DeclarationID{}
+	for name, ex := range m.exports {
+		if ex.public && !ex.service {
+			members[name] = ex.identity
+		}
+	}
+	return members
 }

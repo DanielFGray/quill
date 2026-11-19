@@ -92,17 +92,17 @@ func (c *Checker) unboundMessage(name, fallback string, candidates []string) str
 // name names a public member of the namespace's module or nothing
 // (design.md#namespace-imports).
 func (c *Checker) namespaceMessage(name string) string {
-	if imp, ok := c.scope.namespaces[name]; ok {
-		return "S11: " + name + " is the namespace of " + strconv.Quote(imp.Path) + ", not a value or a type: name one of its members, as " + name + ".member"
+	if ns, ok := c.scope.namespaces[name]; ok {
+		return "S11: " + name + " is the namespace of " + strconv.Quote(ns.imp.Path) + ", not a value or a type: name one of its members, as " + name + ".member"
 	}
 	dot := strings.IndexByte(name, '.')
 	if dot < 0 {
 		return ""
 	}
 	namespace, member := name[:dot], name[dot+1:]
-	imp, ok := c.scope.namespaces[namespace]
+	ns, ok := c.scope.namespaces[namespace]
 	if !ok {
 		return "S11: " + namespace + " is not a namespace this file imports, so " + name + " names nothing"
 	}
-	return "S15: " + strconv.Quote(imp.Path) + " has no public " + member + ", so " + name + " names nothing"
+	return "S15: " + strconv.Quote(ns.imp.Path) + " has no public " + member + ", so " + name + " names nothing"
 }

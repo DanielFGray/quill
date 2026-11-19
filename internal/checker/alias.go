@@ -203,7 +203,7 @@ func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
 		return c.rebuild(x, func(child types.Type) types.Type { return c.expand(child, expanding) })
 	}
 	if ref, isRefined := c.refinementNamed(x.Con.Name); isRefined {
-		return types.Refine(c.expand(ref.base, expanding), syntax.DeclaredName(x.Con.Name), ref.module)
+		return types.Refine(c.expand(ref.base, expanding), c.declaredName(x.Con.Name), ref.module)
 	}
 	info, isAlias := c.aliasNamed(x.Con.Name)
 	if !isAlias || len(x.Args) != len(info.params) {

@@ -48,7 +48,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 				}
 				typ, _ := c.instantiateConstructor(con)
-				return &Name{ExprInfo: info(typ), Text: syntax.DeclaredName(n.Text), Declaration: c.scope.id(n.Text), Representation: con.repr}
+				return &Name{ExprInfo: info(typ), Text: c.declaredName(n.Text), Declaration: c.scope.id(n.Text), Representation: con.repr}
 			}
 		}
 		if b, ok := local[n.Text]; ok {
@@ -374,7 +374,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				ordered = append(ordered, RecordField{Label: label, Value: value})
 			}
 		}
-		return &Construct{ExprInfo: info(result), Constructor: syntax.DeclaredName(name.Text), Fields: ordered, Representation: con.repr}
+		return &Construct{ExprInfo: info(result), Constructor: c.declaredName(name.Text), Fields: ordered, Representation: con.repr}
 	case *syntax.RecordExpr:
 		inferFields := func() ([]RecordField, []types.Entry) {
 			fields := make([]RecordField, 0, len(n.Fields))

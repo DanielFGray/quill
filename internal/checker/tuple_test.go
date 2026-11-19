@@ -134,13 +134,14 @@ func TestTupleCaseRefusesAnotherArity(t *testing.T) {
 		return tupleCases(matchColumn{typ: ints(arity), tuple: true})[0]
 	}
 	pair, triple := pattern(2), pattern(3)
-	if caseOf(2).accepts(&triple) {
+	c := newChecker("tuple-cases.quill")
+	if c.accepts(caseOf(2), &triple) {
 		t.Fatal("the case of a 2-tuple accepted a pattern of three elements")
 	}
-	if caseOf(3).accepts(&pair) {
+	if c.accepts(caseOf(3), &pair) {
 		t.Fatal("the case of a 3-tuple accepted a pattern of two elements")
 	}
-	if !caseOf(3).accepts(&triple) {
+	if !c.accepts(caseOf(3), &triple) {
 		t.Fatal("the case of a 3-tuple refused a pattern of three elements")
 	}
 }

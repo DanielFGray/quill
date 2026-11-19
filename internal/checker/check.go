@@ -285,7 +285,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		for _, member := range u.Members {
 			if app, ok := member.(types.Apply); ok {
 				c.validateType(app, u.Span)
-				label := syntax.DeclaredName(app.Con.Name)
+				label := c.declaredName(app.Con.Name)
 				if seen[label] {
 					c.report(u.Span, app.Con.Name, "S12: duplicate union label", nil, nil)
 				}
@@ -385,7 +385,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 				valid = false
 			}
 			for _, prior := range names[:i] {
-				if syntax.DeclaredName(prior) == syntax.DeclaredName(name) {
+				if c.declaredName(prior) == c.declaredName(name) {
 					valid = false
 				}
 			}

@@ -218,12 +218,18 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 			}
 			if imported.Braced {
 				for _, name := range imported.Names {
-					importIdentity(c, dependency, name.Text, name.Text)
+					if id, found := importIdentity(c, dependency, name.Text); found {
+						c.scope.bind(name.Text, id)
+					}
 				}
 			} else if targetFile := files[target]; targetFile != nil {
+				members := map[string]DeclarationID{}
 				for name := range publicNames(targetFile) {
-					importIdentity(c, dependency, name, imported.Qualified(name))
+					if id, found := importIdentity(c, dependency, name); found {
+						members[name] = id
+					}
 				}
+				c.scope.bindNamespace(imported, members)
 			}
 		}
 		declarations := file.Declarations
@@ -249,7 +255,9 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 			if imported, ok := declaration.(*syntax.ImportDecl); ok && imported.Wildcard() {
 				if dependency := resolvers[modulepath.Resolve(path, imported.Path)]; dependency != nil {
 					for _, name := range brings[imported] {
-						importIdentity(c, dependency, name.Text, name.Text)
+						if id, found := importIdentity(c, dependency, name.Text); found {
+							c.scope.bind(name.Text, id)
+						}
 					}
 				}
 			}
@@ -302,25 +310,25 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 	return implementations, protocols, diagnostics
 }
 
-// importIdentity binds a name an import brings into c as local, which is the name
-// itself or its qualified name under a namespace, with the declaration identity and
-// the alias and refinement metadata it has in dependency. Implementation heads read
-// these before the module is checked.
-func importIdentity(c, dependency *Checker, name, local string) {
+// importIdentity is the declaration name means in dependency. It gives c that
+// declaration's type parameters and its alias and refinement metadata, which
+// implementation heads read before the module is checked. The caller binds the
+// name.
+func importIdentity(c, dependency *Checker, name string) (DeclarationID, bool) {
 	id, found := dependency.scope.lookup(name)
 	if !found {
-		return
+		return id, false
 	}
-	c.scope.bind(local, id)
 	if params, found := dependency.typeParams[id]; found {
 		c.typeParams[id] = params
 	}
 	if alias, found := dependency.aliasNamed(name); found {
 		alias.target = dependency.expandAliases(alias.target)
-		c.define(local).alias = new(alias)
+		c.objectFor(id).alias = new(alias)
 	}
 	if refinement, found := dependency.refinementNamed(name); found {
 		refinement.base = dependency.expandAliases(refinement.base)
-		c.define(local).refinement = new(refinement)
+		c.objectFor(id).refinement = new(refinement)
 	}
+	return id, true
 }
