@@ -2633,7 +2633,7 @@ func (c *Checker) installPreludeBuiltins() {
 }
 
 // installPreludeOption binds the operations whose types name the prelude's
-// Option: the Option namespace, Array.get, Array.head, String.head, Int.parse,
+// Option: the Option namespace, Array.get, Array.head, Array.find, String.head, Int.parse,
 // Int.fromFloat and Float.parse. The
 // checker calls it only when the file binds the name Option to the prelude's
 // declaration, so a file without that import has neither.
@@ -2660,6 +2660,7 @@ func (c *Checker) installPreludeOption() {
 	get := types.Record(types.Row(
 		types.Entry{Label: "get", Type: types.Function([]types.Type{types.ArrayOf(arrayElement), types.Int}, option)},
 		types.Entry{Label: "head", Type: types.Function([]types.Type{types.ArrayOf(arrayElement)}, option)},
+		types.Entry{Label: "find", Type: types.Function([]types.Type{types.ArrayOf(arrayElement), types.Function([]types.Type{arrayElement}, types.Bool)}, option)},
 	))
 	// bindCore has already written Array's scheme, which field lookup reads, so
 	// the record is updated in both places.

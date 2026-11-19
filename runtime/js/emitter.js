@@ -59,7 +59,27 @@ const array = {
     }
     return out;
   },
-  // The D forms are what marked code calls in place of fold, map and flatMap
+  // filter keeps the elements the predicate accepts; any and all stop at the first
+  // element that decides, and find answers that element as an Option.
+  filter: (xs, p) => {
+    const out = [];
+    for (let i = 0; i < xs.length; i++) if (p(xs[i])) out.push(xs[i]);
+    return out;
+  },
+  find: (xs, p) => {
+    for (let i = 0; i < xs.length; i++) if (p(xs[i])) return { _tag: "Some", value: xs[i] };
+    return { _tag: "None" };
+  },
+  any: (xs, p) => {
+    for (let i = 0; i < xs.length; i++) if (p(xs[i])) return true;
+    return false;
+  },
+  all: (xs, p) => {
+    for (let i = 0; i < xs.length; i++) if (!p(xs[i])) return false;
+    return true;
+  },
+  // The D forms are what marked code calls in place of fold, map, flatMap, filter,
+  // find, any and all
   // (design.md#stacksafe-calls). They run the same loops, hand each callback the
   // depth, and continue as a generator under the driver past the limit.
   foldD: (xs, init, f, $d) => {
@@ -85,6 +105,31 @@ const array = {
       for (let j = 0; j < items.length; j++) out.push(items[j]);
     }
     return out;
+  },
+  filterD: (xs, p, $d) => {
+    if ($d > LIMIT) return $d === S ? filterGen(xs, p) : deep(filterGen(xs, p));
+    const next = $d + 1 | 0;
+    const out = [];
+    for (let i = 0; i < xs.length; i++) if (p(xs[i], next)) out.push(xs[i]);
+    return out;
+  },
+  findD: (xs, p, $d) => {
+    if ($d > LIMIT) return $d === S ? findGen(xs, p) : deep(findGen(xs, p));
+    const next = $d + 1 | 0;
+    for (let i = 0; i < xs.length; i++) if (p(xs[i], next)) return { _tag: "Some", value: xs[i] };
+    return { _tag: "None" };
+  },
+  anyD: (xs, p, $d) => {
+    if ($d > LIMIT) return $d === S ? anyGen(xs, p) : deep(anyGen(xs, p));
+    const next = $d + 1 | 0;
+    for (let i = 0; i < xs.length; i++) if (p(xs[i], next)) return true;
+    return false;
+  },
+  allD: (xs, p, $d) => {
+    if ($d > LIMIT) return $d === S ? allGen(xs, p) : deep(allGen(xs, p));
+    const next = $d + 1 | 0;
+    for (let i = 0; i < xs.length; i++) if (!p(xs[i], next)) return false;
+    return true;
   },
   length: (xs) => xs.length,
   get: (xs, i) => i < 0 || i >= xs.length
@@ -175,6 +220,27 @@ const flatMapGen = deepGen(function* (xs, f) {
     for (let j = 0; j < items.length; j++) out.push(items[j]);
   }
   return out;
+});
+
+const filterGen = deepGen(function* (xs, p) {
+  const out = [];
+  for (let i = 0; i < xs.length; i++) if (yield p(xs[i], S)) out.push(xs[i]);
+  return out;
+});
+
+const findGen = deepGen(function* (xs, p) {
+  for (let i = 0; i < xs.length; i++) if (yield p(xs[i], S)) return { _tag: "Some", value: xs[i] };
+  return { _tag: "None" };
+});
+
+const anyGen = deepGen(function* (xs, p) {
+  for (let i = 0; i < xs.length; i++) if (yield p(xs[i], S)) return true;
+  return false;
+});
+
+const allGen = deepGen(function* (xs, p) {
+  for (let i = 0; i < xs.length; i++) if (!(yield p(xs[i], S))) return false;
+  return true;
 });
 
 const optionMapGen = deepGen(function* (opt, f) {

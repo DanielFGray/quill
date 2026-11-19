@@ -132,7 +132,7 @@ func isNamespace(id checker.DeclarationID) bool {
 }
 
 // deepNativeHead reports whether a call head is a native that runs a callback:
-// `Array.fold`, `map` and `flatMap`, and `Option.map` and `andThen`. Marked code
+// `Array.fold`, `map`, `flatMap`, `filter`, `find`, `any` and `all`, and `Option.map` and `andThen`. Marked code
 // calls the helper that takes the depth instead. Every other core native takes
 // no callback, or is refused one by the checker's callback rule.
 func deepNativeHead(head checker.Expr) bool {
@@ -146,7 +146,7 @@ func deepNativeHead(head checker.Expr) bool {
 	}
 	switch base.Declaration {
 	case checker.CoreArrayDeclarationID:
-		return slices.Contains([]string{"fold", "map", "flatMap"}, selected.Field)
+		return slices.Contains([]string{"fold", "map", "flatMap", "filter", "find", "any", "all"}, selected.Field)
 	case checker.PreludeOptionDeclID:
 		return slices.Contains([]string{"map", "andThen"}, selected.Field)
 	}

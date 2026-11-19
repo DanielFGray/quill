@@ -126,7 +126,7 @@ func (a *stacksafeCalls) callee(fn Expr, scope *Scope) calleeKind {
 // deepNative names the native helpers that have a deep twin taking the depth
 // (design.md#stacksafe-calls).
 func deepNative(namespace DeclarationID, field string) bool {
-	return (namespace == CoreArrayDeclarationID || namespace == CoreSeqDeclarationID) && slices.Contains([]string{"fold", "map", "flatMap"}, field)
+	return (namespace == CoreArrayDeclarationID || namespace == CoreSeqDeclarationID) && slices.Contains([]string{"fold", "map", "flatMap", "filter", "find", "any", "all"}, field)
 }
 
 // reaches reports whether the function value x can run a marked function: it names

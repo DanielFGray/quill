@@ -291,6 +291,31 @@ let stacksafe build = n -> if n == 0 then Leaf else Branch { kids: [build(n - 1)
 let stacksafe depth = t -> match t { Leaf -> 0, Branch { kids: ks } -> 1 + Array.fold(Array.flatMap(ks, (k, i) -> [depth(k)]), 0, (a, b) -> a + b) }
 run = n -> depth(build(n))
 `, "run(100000)", "100000"},
+	"filter over a deep tree": {`type Tree = Leaf | Branch { kids: Array<Tree> }
+pub run : int -> bool
+let stacksafe build = n -> if n == 0 then Leaf else Branch { kids: [build(n - 1)] }
+let stacksafe ok = t -> match t { Leaf -> true, Branch { kids: ks } -> Array.length(Array.filter(ks, k -> ok(k))) == Array.length(ks) }
+run = n -> ok(build(n))
+`, "run(100000)", "true"},
+	"find over a deep tree": {`import "quill/prelude"
+type Tree = Leaf | Branch { kids: Array<Tree> }
+pub run : int -> bool
+let stacksafe build = n -> if n == 0 then Leaf else Branch { kids: [build(n - 1)] }
+let stacksafe ok = t -> match t { Leaf -> true, Branch { kids: ks } -> Option.isSome(Array.find(ks, k -> ok(k))) }
+run = n -> ok(build(n))
+`, "run(100000)", "true"},
+	"any over a deep tree": {`type Tree = Leaf | Branch { kids: Array<Tree> }
+pub run : int -> bool
+let stacksafe build = n -> if n == 0 then Leaf else Branch { kids: [build(n - 1)] }
+let stacksafe ok = t -> match t { Leaf -> true, Branch { kids: ks } -> Array.any(ks, k -> ok(k)) }
+run = n -> ok(build(n))
+`, "run(100000)", "true"},
+	"all over a deep tree": {`type Tree = Leaf | Branch { kids: Array<Tree> }
+pub run : int -> bool
+let stacksafe build = n -> if n == 0 then Leaf else Branch { kids: [build(n - 1)] }
+let stacksafe ok = t -> match t { Leaf -> true, Branch { kids: ks } -> Array.all(ks, k -> ok(k)) }
+run = n -> ok(build(n))
+`, "run(100000)", "true"},
 	"local polymorphic function by name": {`pub run : int -> int
 let stacksafe walk = n -> let plus = (a, b) -> a + b in if n == 0 then 0 else plus(1, walk(n - 1))
 run = n -> walk(n)

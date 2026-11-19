@@ -3257,6 +3257,16 @@ The catalog uses it to collect decoded products and failing paths without repeat
 copies of an accumulated array. Source: ECMAScript's
 [Array.prototype.flatMap](https://tc39.es/ecma262/#sec-array.prototype.flatmap).
 
+<a id="array-predicates"></a>`Array.filter(xs, p)`, `Array.find(xs, p)`, `Array.any(xs, p)` and
+`Array.all(xs, p)` take a predicate `a -> bool`. `filter` keeps the accepted elements in
+input order, `find` answers the first as an `Option<a>` (so it is bound with `get` and
+`head` where `Option` is imported), and `any` and `all` stop at the first element that
+decides: `any` of an empty array is `false` and `all` of an empty array is `true`. Each
+is a runtime loop, so its stack use does not grow with the array, and each has a `D` form
+for marked code ([stacksafe calls](#stacksafe-calls)). **Stated limit:** filtering does not
+refine. `Array.filter(xs, p -> big(p))` is an `Array<a>`, never an `Array<a where big>`, because
+the checker does not read a predicate's body as a claim about the elements it keeps.
+
 <a id="core-kernels"></a>
 <a id="string-operations"></a>
 
@@ -4003,12 +4013,12 @@ slices are filed in order under ts-20e116.
    | to a marked top-level function | `callee(args, $d + 1 \| 0)`; in the copy, `yield callee$g(args)` |
    | to a parameter, local, field or dictionary method | `f(args, $d + 1 \| 0)`; in the copy, `yield f(args, $S)` |
    | to a Quill import marked in its interface | the same |
-   | to `foldD`, `mapD`, `flatMapD` | the helper takes `$d` |
+   | to `foldD`, `mapD`, `flatMapD`, `filterD`, `findD`, `anyD`, `allD` | the helper takes `$d` |
    | to an unmarked top-level function, a foreign import or a native | unchanged |
 
    A lambda made inside a marked function is a deep function when it contains a call that
-   takes the convention, and is left alone otherwise. `Array.fold`, `map` and `flatMap`
-   in the runtime are unchanged. Marked code calls `foldD`, `mapD` and `flatMapD`, the
+   takes the convention, and is left alone otherwise. `Array.fold`, `map`, `flatMap`, `filter`, `find`, `any` and `all`
+   in the runtime are unchanged. Marked code calls `foldD`, `mapD`, `flatMapD`, `filterD`, `findD`, `anyD` and `allD`, the
    same loop with a `$d` and a generator twin. An unmarked callee ignores the extra
    argument and does not break, but it cannot carry the depth, so a path that leaves a
    marked group and returns to one would restart the count at 0. The path rule removes

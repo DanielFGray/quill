@@ -61,6 +61,44 @@ test('fold over a million elements finishes in constant stack', () => {
   for (let i = 0; i < million.length; i++) million[i] = i;
   assert.equal(array.fold(million, 0, (a, x) => a + x), 999999 * 1000000 / 2);
 });
+
+test('filter, find, any and all over a hundred thousand elements finish in constant stack', () => {
+  const big = Array.from({ length: 100000 }, (_, i) => i);
+  assert.equal(array.filter(big, (x) => x % 2 === 0).length, 50000);
+  assert.deepEqual(array.find(big, (x) => x === 99999), { _tag: 'Some', value: 99999 });
+  assert.equal(array.any(big, (x) => x === 99999), true);
+  assert.equal(array.all(big, (x) => x >= 0), true);
+});
+
+test('filter, find, any and all on an empty array and on the first decisive element', () => {
+  const seen = [];
+  assert.deepEqual(array.filter([], () => true), []);
+  assert.deepEqual(array.find([], () => true), { _tag: 'None' });
+  assert.equal(array.any([], () => true), false);
+  assert.equal(array.all([], () => false), true);
+  assert.equal(array.any([1, 2, 3], (x) => (seen.push(x), x === 2)), true);
+  assert.deepEqual(seen, [1, 2]);
+  assert.equal(array.all([1, 2, 3], (x) => x < 2), false);
+});
+
+test('the predicate D forms match the plain forms, pass the next depth and continue past the limit', () => {
+  const even = (x) => x % 2 === 0;
+  assert.deepEqual(array.filterD([1, 2, 3, 4], even, 0), [2, 4]);
+  assert.deepEqual(array.findD([1, 2, 3, 4], even, 0), { _tag: 'Some', value: 2 });
+  assert.equal(array.anyD([1, 3], even, 0), false);
+  assert.equal(array.allD([2, 4], even, 0), true);
+  const seen = [];
+  const note = (x, d) => (seen.push(d), true);
+  array.filterD([1], note, 7); array.findD([1], note, 7); array.anyD([1], note, 7); array.allD([1], note, 7);
+  assert.deepEqual(seen, [8, 8, 8, 8]);
+  const deepEven = deepGen(function* (x) { return x % 2 === 0; });
+  const callback = (x, d) => (d === INF ? deepEven(x) : even(x));
+  assert.deepEqual(array.filterD([1, 2, 3, 4], callback, 5000), [2, 4]);
+  assert.deepEqual(array.findD([1, 2, 3, 4], callback, 5000), { _tag: 'Some', value: 2 });
+  assert.equal(array.anyD([1, 3], callback, 5000), false);
+  assert.equal(array.allD([2, 4], callback, 5000), true);
+});
+
 // The deep driver runs a chain of marked generators with the nesting on a heap
 // array. Each level adds its own work after the callee returns, so the sum is
 // wrong if a parent resumes with a stale value or twice. The stack depth is

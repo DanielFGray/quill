@@ -15,7 +15,13 @@ import foreign js global {
     fold: (Array<a>, b, (b, a) -> b) -> b,
     -- The callback receives the element and its index. Output arrays are joined
     -- in input order without copying the accumulated prefix on each step.
-    flatMap: (Array<a>, (a, int) -> Array<b>) -> Array<b>
+    flatMap: (Array<a>, (a, int) -> Array<b>) -> Array<b>,
+    -- filter keeps the elements the predicate accepts, in input order. any and all
+    -- stop at the first element that decides the answer, so any of an empty array
+    -- is false and all of an empty array is true.
+    filter: (Array<a>, a -> bool) -> Array<a>,
+    any: (Array<a>, a -> bool) -> bool,
+    all: (Array<a>, a -> bool) -> bool
   },
   -- A Quill string is a JavaScript string, so length, take, drop, the pads and
   -- the indexes count UTF-16 code units (design.md#string-operations). chars cuts
