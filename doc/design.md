@@ -3221,13 +3221,21 @@ own, so a body, a pipe and a file read are one type.
    through `text` and `Sse.decode`. `stdlib/http_host_test.quill` starts a `node:http`
    server on a free port of 127.0.0.1 in each test: a POST with headers and a UTF-8
    body echoed back, a GET with no body answered 404, a refused connection, the
-   scope's release closing a body the server never ends, and an event stream written
+   scope's release closing a body the server never ends, a send interrupted while it
+   waits for headers closing the connection, and an event stream written
    in four writes, one cut inside a field name and one inside a two-byte character,
    read to its end. No test reaches the outside network.
-7. **Limits.** A request still waiting for its headers is not cancelled when its fiber
-   is interrupted, because cancelling needs an `AbortController` the runtime does not
-   yet make; the host finishes it and drops the answer. There is no timeout; a caller
-   races `send` against [`clock.sleep`](#clock-capability). A function that returns
+7. **Interruption aborts the fetch, and there is no timeout.** `send` makes an
+   `AbortController` through `import runtime` (`runtime/js/abort.js`: `AbortNew`,
+   `AbortSignalOf`, `AbortRun`; the FFI has no constructor, [process-capability item
+   11](#process-capability)), passes its signal in `fetch`'s init, and registers
+   `AbortRun` with `OnInterrupt` on the wait for headers. An interrupted send, such as
+   one that loses a race to `clock.sleep`, aborts the fetch and the host closes the
+   connection; once the headers have arrived the scope's release (item 3) cancels the
+   body, so the abort covers the wait that release cannot. A send that answers is
+   never aborted. `stdlib/http_host_test.quill` proves it against a server that never
+   answers, and fails when the abort is removed. A caller sets a timeout by racing
+   `send` against [`clock.sleep`](#clock-capability). **Limits.** A function that returns
    `body` or `text` has no signature, because a declared E is rigid ([stream item
    10](#stream)). A fiber that waits on a Deferred which only a host callback completes
    is reported as parked forever, because a listener is not an outstanding host

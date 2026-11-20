@@ -6,7 +6,8 @@
 --
 -- The host default is the host's fetch, in every host. A Response belongs to the
 -- scope that sent it: when that scope closes, the host stops reading the body and
--- lets go of the connection. testHttpLayer answers requests from a function instead.
+-- lets go of the connection. A send that is interrupted before the headers arrive
+-- aborts the host's fetch. testHttpLayer answers requests from a function instead.
 import "quill/prelude"
 import "quill/stream" { Stream, Step, Chunk, End, fromPull }
 import "quill/bytes" { decodeText }
@@ -17,9 +18,10 @@ import foreign js global {
   type HostBody,
   type Reader,
   -- fetch takes a body only for a request that has one, and refuses one on a GET or
-  -- a HEAD, so the two shapes of its init are two declarations.
-  fetchBare : (string, { method: string, headers: Array<Array<string>> }) -> Promise<HostResponse> as "fetch",
-  fetchWithBody : (string, { method: string, headers: Array<Array<string>>, body: string }) -> Promise<HostResponse> as "fetch",
+  -- a HEAD, so the two shapes of its init are two declarations. The signal belongs
+  -- to the send's Abort, which an interruption fires.
+  fetchBare : (string, { method: string, headers: Array<Array<string>>, signal: AbortSignal }) -> Promise<HostResponse> as "fetch",
+  fetchWithBody : (string, { method: string, headers: Array<Array<string>>, body: string, signal: AbortSignal }) -> Promise<HostResponse> as "fetch",
   property statusOf : HostResponse -> int as "status",
   property headersOf : HostResponse -> HostHeaders as "headers",
   property bodyOf : HostResponse -> Option<HostBody> as "body",
@@ -28,6 +30,17 @@ import foreign js global {
   method readerOf : HostBody -> Reader as "getReader",
   method readChunk : Reader -> Promise<{ done: bool, value: bytes }> as "read",
   method cancelReader : Reader -> Promise<unit> as "cancel"
+}
+
+-- An Abort cancels the fetch that carries its signal. The runtime makes it, because
+-- the FFI has no constructor for AbortController (runtime/js/abort.js).
+import runtime {
+  type Abort,
+  type AbortSignal,
+  newAbort : unit -> Effect<{}, never, Abort> as "AbortNew",
+  signalOf : Abort -> AbortSignal as "AbortSignalOf",
+  abort : Abort -> Effect<{}, never, unit> as "AbortRun",
+  OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>
 }
 
 pub type Method = Get | Head | Post | Put | Patch | Delete | Options
@@ -123,12 +136,19 @@ fetchResponse = request -> do {
 }
 
 start : Request -> Effect<{}, (JsError), HostResponse>
-start = request -> {
+start = request -> do {
+  control <- newAbort(()),
+  OnInterrupt(fetching(request, signalOf(control)), () -> abort(control))
+}
+
+-- fetching is the host's fetch, which rejects when its signal aborts.
+fetching : (Request, AbortSignal) -> Effect<{}, (JsError), HostResponse>
+fetching = (request, signal) -> {
   let method = methodName(request.method);
   let headers = Array.map(request.headers, h -> [h.name, h.value]);
   match request.body {
-    None -> tryPromise(() -> fetchBare(request.url, { method: method, headers: headers })),
-    Some { value: text } -> tryPromise(() -> fetchWithBody(request.url, { method: method, headers: headers, body: text }))
+    None -> tryPromise(() -> fetchBare(request.url, { method: method, headers: headers, signal: signal })),
+    Some { value: text } -> tryPromise(() -> fetchWithBody(request.url, { method: method, headers: headers, body: text, signal: signal }))
   }
 }
 

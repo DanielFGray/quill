@@ -104,6 +104,25 @@ test "the end of the sending scope stops reading the body and closes the connect
   expect(seen.closed)
 }
 
+-- The server takes the request and never answers. The send loses a race to a
+-- 50 ms sleep, so it is interrupted while it waits for headers, and the server sees
+-- the connection close. Without the abort the host finishes the request on its own,
+-- the connection stays open, and the race ends the wait at 2 s.
+test "interrupting a send that waits for headers closes the connection" = provide { hostHttp, hostClock } in do {
+  served <- makeDeferred(()),
+  seen <- withServer(silent(served), port -> do {
+    lost <- race(do {
+      response <- http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/", headers: [], body: None }),
+      ok(false)
+    }, do { clock.sleep(50), ok(true) }),
+    res <- awaitDeferred(served),
+    closed <- race(closing(res), do { clock.sleep(2000), ok(false) }),
+    ok({ lost: lost, closed: closed })
+  }),
+  expect(seen.lost),
+  expect(seen.closed)
+}
+
 -- The server writes an event stream in four writes, 20 ms apart, so they arrive as
 -- separate reads: one ends inside a field name, one inside the two bytes of "é",
 -- and the stream ends after its last blank line.
@@ -206,6 +225,13 @@ dribble = served -> (req, res) -> do {
     let b = write(res, bytesOf("first", "utf8"));
     ()
   }),
+  handed <- succeedDeferred(served, res),
+  ok(())
+}
+
+-- silent hands the response to the test and never answers it.
+silent : Deferred<Outgoing> -> (Incoming, Outgoing) -> Effect<{}, never, unit>
+silent = served -> (req, res) -> do {
   handed <- succeedDeferred(served, res),
   ok(())
 }

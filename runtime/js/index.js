@@ -69,6 +69,7 @@ export { Observe } from './observe.js';
 export { Now, Sleep, YieldNow, Settle } from './clock.js';
 export { ZoneKnown, ZoneOffset, LocalZone } from './zone.js';
 export { Utf8Decoder, Utf8Decode, Utf8Encode } from './text.js';
+export { AbortNew, AbortSignalOf, AbortRun } from './abort.js';
 
 export { RefNew, RefGet, RefSet, RefEq } from './ref.js';
 export { DataEqual, Unreachable } from './data.js';
