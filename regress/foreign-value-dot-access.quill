@@ -11,5 +11,5 @@ import foreign js global {
   method clear : (Context, int) -> unit,
   property colorBit : Context -> int as "COLOR_BUFFER_BIT"
 }
-clearTo : Context -> Effect<{}, never, unit>
+clearTo : Context -> Effect<never, never, unit>
 clearTo = g -> sync(() -> g.clear(g.colorBit))

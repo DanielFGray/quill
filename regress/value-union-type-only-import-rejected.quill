@@ -8,4 +8,4 @@
 -- note: an importer that never names Color still knows Color's run-time test from the exported type shape, so string beside it is refused (design.md#value-unions).
 import "./value-union-type-only-import-colors.quill" { keep }
 x = keep("s")
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

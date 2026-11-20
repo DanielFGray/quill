@@ -79,19 +79,19 @@ pub service session : { viewer: unit -> Viewer }
 -- policies apply. The two owner reads bypass them and carry no fact, as the
 -- template's PgRootDB does.
 pub service postStore : {
-  select: (viewer: Viewer, filter: Where<Post>) -> Effect<{}, SqlError, Array<Post where p -> canSee(viewer, p)>>,
-  insert: (viewer: Viewer, values: PostInsert) -> Effect<{}, SqlError, Post where p -> canEdit(viewer, p)>,
-  update: (viewer: Viewer, filter: Where<Post>, values: PostUpdate) -> Effect<{}, SqlError, int>,
-  delete: (viewer: Viewer, filter: Where<Post>) -> Effect<{}, SqlError, int>,
-  byIdAsOwner: (id: PostId) -> Effect<{}, SqlError, Option<Post>>,
-  commentersAsOwner: (post: PostId) -> Effect<{}, SqlError, Array<User>>
+  select: (viewer: Viewer, filter: Where<Post>) -> Effect<never, SqlError, Array<Post where p -> canSee(viewer, p)>>,
+  insert: (viewer: Viewer, values: PostInsert) -> Effect<never, SqlError, Post where p -> canEdit(viewer, p)>,
+  update: (viewer: Viewer, filter: Where<Post>, values: PostUpdate) -> Effect<never, SqlError, int>,
+  delete: (viewer: Viewer, filter: Where<Post>) -> Effect<never, SqlError, int>,
+  byIdAsOwner: (id: PostId) -> Effect<never, SqlError, Option<Post>>,
+  commentersAsOwner: (post: PostId) -> Effect<never, SqlError, Array<User>>
 }
 
 -- organizations. invite runs app_public.invite_to_organization, which holds the
 -- checks (owner, not a member, verified) and raises on each.
 pub service orgStore : {
-  isOwner: (viewer: Viewer, org: OrgId) -> Effect<{}, SqlError, bool where b -> b => isOwnerOf(viewer, org)>,
-  invite: (viewer: Viewer, org: OrgId, username: string) -> Effect<{}, SqlError, unit>
+  isOwner: (viewer: Viewer, org: OrgId) -> Effect<never, SqlError, bool where b -> b => isOwnerOf(viewer, org)>,
+  invite: (viewer: Viewer, org: OrgId, username: string) -> Effect<never, SqlError, unit>
 }
 
 -- ---------------------------------------------------------------------------
@@ -235,10 +235,10 @@ pub postgresStores = {
 pub type Fixture = { users: Array<User>, posts: Array<Post>, memberships: Array<Membership> }
 
 -- The other place a Viewer is built.
-pub signedInAs : (user: User) -> Effect<{}, never, { session }>
+pub signedInAs : (user: User) -> Effect<never, never, { session }>
 pub signedInAs = user -> ok({ session: { viewer: () -> Viewer { id: user.id, role: user.role, session: "" } } })
 
-pub assume memoryStores : (fixture: Fixture) -> Effect<{}, never, { postStore, orgStore }>
+pub assume memoryStores : (fixture: Fixture) -> Effect<never, never, { postStore, orgStore }>
 pub memoryStores = fixture -> {
   let rows = Ref.new(fixture.posts);
   let nextId = Ref.new(1000);

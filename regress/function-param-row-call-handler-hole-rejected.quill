@@ -9,6 +9,6 @@
 
 error A { why: string }
 error B { why: string }
-run : (Effect<{}, (A), int> -> Effect<{}, never, int>, Effect<{}, (B), int>) -> Effect<{}, never, int>
+run : (Effect<never, (A), int> -> Effect<never, never, int>, Effect<never, (B), int>) -> Effect<never, never, int>
 run = (h, act) -> h(act)
 main = ok(0)

@@ -1126,7 +1126,7 @@ func (u *Unifier) off() {
 // label, because naming only the first leaves the reader to run the compiler
 // again to find the rest.
 func strayedLabels(expected, found []Entry) string {
-	left, right := strings.Join(labelsOf(expected), ", "), strings.Join(labelsOf(found), ", ")
+	left, right := strings.Join(printedLabels(expected), ", "), strings.Join(printedLabels(found), ", ")
 	if left == "" {
 		left = "none"
 	}
@@ -1134,6 +1134,18 @@ func strayedLabels(expected, found []Entry) string {
 		right = "none"
 	}
 	return "row labels differ: expected " + left + "; found " + right
+}
+
+// printedLabels is each label as a message names it: a module label under its
+// module's name, not its path (design.md#r-is-written-as-a-union).
+func printedLabels(entries []Entry) []string {
+	labels := labelsOf(entries)
+	for i, label := range labels {
+		if name, isModule := ModuleBaseName(label); isModule {
+			labels[i] = name
+		}
+	}
+	return labels
 }
 
 // positionName names argument i of a constructor for an error message: the name

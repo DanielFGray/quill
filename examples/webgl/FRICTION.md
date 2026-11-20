@@ -30,7 +30,7 @@ drawing, plus a recurring requestAnimationFrame render loop.
 
 - **Tag:** resolved by `Option.orFail`
 - **Source:** WebGL creators such as `createShader`, `createProgram`, `createVertexArray`, and `createBuffer` return nullable handles. The TypeScript source uses non-null assertions (`!`) for these handles; `createContext` checks its nullable context and throws if WebGL2 is unavailable.
-- **Closest:** the Quill declarations expose creator results as `Effect<{}, never, Option<Handle>>`. `Option.orFail(option, failure)` turns a `None` into a typed error, so `shader <- Option.orFail(made, ShaderCreateFailed { stage: stage })` is one flat step. A bool check (compile status, link status, stencil bits) uses the local helper `failUnless(passed, failure)`.
+- **Closest:** the Quill declarations expose creator results as `Effect<never, never, Option<Handle>>`. `Option.orFail(option, failure)` turns a `None` into a typed error, so `shader <- Option.orFail(made, ShaderCreateFailed { stage: stage })` is one flat step. A bool check (compile status, link status, stencil bits) uses the local helper `failUnless(passed, failure)`.
 - **Resolution:** `createShaderProgram` went from nine levels of nesting to a flat `do` block, and no `None -> ok(None)` arm is left. Each function's error row names what can fail (`ShaderCreateFailed`, `ShaderCompileFailed`, `ProgramLinkFailed`, `MissingUniform` and so on), and `main` matches on the whole row once. A missing resource still ends setup and draws nothing, as before. `failUnless` stays local until a second program needs it.
 
 ## Wins

@@ -8,8 +8,8 @@ import "quill/prelude"
 type N = { k: int where p -> p >= 1, n: int }
 usen : (k: int) -> int requires k >= 1
 usen = k -> k
-mke : (k: int) -> Effect<{}, never, N> requires k >= 1
+mke : (k: int) -> Effect<never, never, N> requires k >= 1
 mke = k -> ok(N { k, n: 0 })
-viaDo : (k: int) -> Effect<{}, never, int> requires k >= 1
+viaDo : (k: int) -> Effect<never, never, int> requires k >= 1
 viaDo = k -> do { m <- mke(k), ok(usen(m.k)) }
 main = ok(())

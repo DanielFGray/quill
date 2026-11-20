@@ -26,13 +26,13 @@ service args : Args
 
 -- Host methods return raw values or Promises; throws/rejections become JsError.
 alias Fs = {
-  listNames: string -> Effect<{}, (JsError), Array<string>>,
-  open: string -> Effect<{}, (JsError), Handle>,
-  openCached: string -> Effect<{}, (JsError), Handle>,
-  read: Handle -> Effect<{}, (JsError), Content>,
+  listNames: string -> Effect<never, (JsError), Array<string>>,
+  open: string -> Effect<never, (JsError), Handle>,
+  openCached: string -> Effect<never, (JsError), Handle>,
+  read: Handle -> Effect<never, (JsError), Content>,
   -- close can reject when the filesystem close fails; it also retires any
   -- pending read for this handle before the descriptor is released.
-  close: Handle -> Effect<{}, (JsError), unit>
+  close: Handle -> Effect<never, (JsError), unit>
 }
 
 service fs : Fs

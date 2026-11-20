@@ -256,7 +256,7 @@ main = do {
 }
 ```
 
-`parse` infers `string -> Effect<{}, NoSuchFile | ParseError, Text>` from
+`parse` infers `string -> Effect<never, NoSuchFile | ParseError, Text>` from
 its success and failure branches. No annotation adds imaginary failure tags.
 The service returns a string, matching `parse`'s input.
 

@@ -10,7 +10,7 @@ import "quill/prelude"
 error Missing { what: string }
 error Other {}
 
-pick : Option<int> -> Effect<{}, Other, int>
+pick : Option<int> -> Effect<never, Other, int>
 pick = o -> do {
   n <- Option.orFail(o, Missing { what: "gone" }),
   ok(n)

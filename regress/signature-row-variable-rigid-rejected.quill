@@ -8,7 +8,7 @@
 -- note: a declared error-row tail is rigid while its own body is checked; handling only A cannot close e to never (design.md#rigid-and-flexible).
 error A { why: string }
 
-h : Effect<{}, (A | e), int> -> Effect<{}, never, int>
+h : Effect<never, (A | e), int> -> Effect<never, never, int>
 h = w -> match w { A { why: x } -> ok(1) }
 
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

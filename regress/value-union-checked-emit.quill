@@ -10,4 +10,4 @@ error B { code: int }
 idUnion : (A | B) -> (A | B) = v -> v
 f = (n, v) -> let u = idUnion(v) in n + n
 x = f(1, A { why: "a" })
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

@@ -8,4 +8,4 @@
 -- note: the imported type holds the union, and instantiating it registers the union's Distinct constraint in the importer, so float in the variable case is refused here (design.md#value-unions).
 import "./value-union-variable-case-lift-module.quill" { bad }
 x = bad(1.5)
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

@@ -3,7 +3,7 @@ import "quill/clock" { clock }
 import "quill/test_clock" { testClockLayer, testClock }
 import "quill/concurrency" { forEach, Unbounded }
 
-note : (Ref<Array<int>>, int) -> Effect<{}, never, unit>
+note : (Ref<Array<int>>, int) -> Effect<never, never, unit>
 note = (log, entry) -> do {
   ok(Ref.set(log, [...Ref.get(log), entry])),
   ok(())

@@ -8,9 +8,9 @@
 -- note: a union whose case is a variable of the environment (here the cell's content) stays suspended on that variable, so float written into the cell later is refused at the write (design.md#value-unions).
 import "quill/prelude"
 
-lift : Effect<{}, e, int> -> (int | e) = w -> 1
+lift : Effect<never, e, int> -> (int | e) = w -> 1
 cell = Ref.new(None)
 bad = () -> match Ref.get(cell) { None -> 1, Some { value: v } -> let u = lift(err(v)) in 1 }
 write = Ref.set(cell, Some { value: 1.5 })
 pub x = bad()
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: resource-module-label-in-r-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#module-label, design.md#build-captures. A call of a member of another module puts that module's label in R, written by the namespace name the file imports it under. Tally's own dependency, Counter, stays in the R of Tally's build, so twice needs Tally alone. main builds both defaults, and a test builds them fresh: Counter's default reaches no host (grammar.md S24).
+import "./resource-module-tally.quill" as Tally
+
+twice : unit -> Effect<Tally, never, int>
+twice = u -> do {
+  a <- Tally.next(()),
+  b <- Tally.next(()),
+  ok(a + b)
+}
+
+test "a test builds its own Tally and Counter" = do {
+  n <- twice(()),
+  expect(n == 52)
+}
+
+main = do {
+  n <- twice(()),
+  ok(())
+}

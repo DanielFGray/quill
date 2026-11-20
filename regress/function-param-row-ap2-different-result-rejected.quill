@@ -9,7 +9,7 @@
 
 error A { why: string }
 error B { why: string }
-ap2 : (int -> Effect<{}, (A), int>) -> Effect<{}, (A), string>
+ap2 : (int -> Effect<never, (A), int>) -> Effect<never, (A), string>
 ap2 = f -> do { n <- f(1), ok("x") }
 e = ap2(x -> err(B { why: "" }))
 main = match e { A { why: w } -> ok("ok") }

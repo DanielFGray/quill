@@ -151,7 +151,7 @@ withServer = (handle, use) -> scoped(do {
   use(portOf(server).port)
 })
 
-listening : (Runner<r>, (Incoming, Outgoing) -> Effect<r, never, unit>) -> Effect<{}, never, Server>
+listening : (Runner<r>, (Incoming, Outgoing) -> Effect<r, never, unit>) -> Effect<never, never, Server>
 listening = (runner, handle) -> do {
   server <- sync(() -> listen(createServer((req, res) -> forkWith(runner, handle(req, res))), 0, "127.0.0.1")),
   ready <- promise(() -> nextEvent(server, "listening")),
@@ -160,13 +160,13 @@ listening = (runner, handle) -> do {
 
 -- stop refuses new connections, then ends the open ones, which a keep-alive client
 -- would otherwise hold until its own timeout.
-stop : Server -> Effect<{}, never, unit>
+stop : Server -> Effect<never, never, unit>
 stop = server -> do {
   closing <- sync(() -> closeServer(server)),
   sync(() -> closeConnections(server))
 }
 
-echo : (Incoming, Outgoing) -> Effect<{}, never, unit>
+echo : (Incoming, Outgoing) -> Effect<never, never, unit>
 echo = (req, res) -> do {
   body <- readAll(pullOf(req), []),
   status <- ok(if pathOf(req) == "/missing" then 404 else 201),
@@ -182,7 +182,7 @@ echo = (req, res) -> do {
 
 -- closing answers true once the response has closed. It reads closed before it
 -- listens, because a close that came first is not emitted again.
-closing : Outgoing -> Effect<{}, never, bool>
+closing : Outgoing -> Effect<never, never, bool>
 closing = res -> do {
   already <- sync(() -> closedOf(res)),
   if already then ok(true) else do {
@@ -211,14 +211,14 @@ eventStream = (req, res) -> do {
   ok(())
 }
 
-sendPart : (Outgoing, bytes) -> Effect<{}, never, unit>
+sendPart : (Outgoing, bytes) -> Effect<never, never, unit>
 sendPart = (res, part) -> do {
   sent <- sync(() -> write(res, part)),
   ok(())
 }
 
 -- dribble writes one chunk, never ends the body, and hands the response to the test.
-dribble : Deferred<Outgoing> -> (Incoming, Outgoing) -> Effect<{}, never, unit>
+dribble : Deferred<Outgoing> -> (Incoming, Outgoing) -> Effect<never, never, unit>
 dribble = served -> (req, res) -> do {
   sync(() -> {
     let a = writeHead(res, 200);
@@ -230,13 +230,13 @@ dribble = served -> (req, res) -> do {
 }
 
 -- silent hands the response to the test and never answers it.
-silent : Deferred<Outgoing> -> (Incoming, Outgoing) -> Effect<{}, never, unit>
+silent : Deferred<Outgoing> -> (Incoming, Outgoing) -> Effect<never, never, unit>
 silent = served -> (req, res) -> do {
   handed <- succeedDeferred(served, res),
   ok(())
 }
 
-readAll : (Pull, Array<bytes>) -> Effect<{}, never, bytes>
+readAll : (Pull, Array<bytes>) -> Effect<never, never, bytes>
 let rec readAll = (pull, kept) -> do {
   step <- promise(() -> nextChunk(pull)),
   if step.done then ok(joinBytes(kept)) else readAll(pull, [...kept, step.value])

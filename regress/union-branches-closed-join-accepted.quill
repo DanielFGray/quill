@@ -15,4 +15,4 @@ both = flag -> if flag then a else b
 beside : bool -> (int | string | bool)
 beside = flag -> if flag then a else true
 
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

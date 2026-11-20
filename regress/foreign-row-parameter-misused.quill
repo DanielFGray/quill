@@ -8,4 +8,4 @@
 -- note: A foreign type's row parameter, inferred from a row use, refuses a plain type supplied to it: Fiber<int, string> passes int to the row parameter e.
 import "quill/resource" { Fiber }
 
-wrong : Effect<{}, never, Fiber<int, string>>
+wrong : Effect<never, never, Fiber<int, string>>

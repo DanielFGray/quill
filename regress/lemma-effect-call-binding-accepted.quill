@@ -5,11 +5,11 @@
 -- role: must-compile
 -- note: design.md#proof-values. A let binding of a call takes the callee's Proof over the call's arguments, so the fact names the caller's n, which the argument is.
 
-pass2 : (m: int) -> Effect<{}, never, Proof<0 <= m>>
+pass2 : (m: int) -> Effect<never, never, Proof<0 <= m>>
   requires 0 <= m
 pass2 = m -> ok(proof)
 
-viaCall : (n: int, k: int) -> Effect<{}, never, Proof<0 <= n>>
+viaCall : (n: int, k: int) -> Effect<never, never, Proof<0 <= n>>
   requires 0 <= n
 viaCall = (n, k) -> let g = pass2(n) in do {
   g,

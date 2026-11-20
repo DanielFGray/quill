@@ -2,12 +2,13 @@
 -- id: service-default-tag-error-unhandled
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: S18: service logger default layer defaultLogger has errors (DefaultError | OtherDefaultError); the default must handle its errors or the service must be supplied with provide
+-- diagnostic: S4: main builds a default that can fail with (DefaultError | OtherDefaultError); provide the module inside a match that handles the error
 -- feature: service-declarations
 -- role: must-reject
+-- note: design.md#build-failure. A default's build error belongs to its builder. main builds the logger default, so its errors are main's, and S4 refuses a main that leaves them.
 error DefaultError { why: string }
 error OtherDefaultError { why: string }
 service logger : { writeLog: string -> unit } default defaultLogger
-defaultLogger : Effect<{}, (DefaultError | OtherDefaultError), { logger: { writeLog: string -> unit } }>
+defaultLogger : Effect<never, (DefaultError | OtherDefaultError), { logger: { writeLog: string -> unit } }>
 defaultLogger = err(DefaultError { why: "default failed" })
 main = logger.writeLog("use default")

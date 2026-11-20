@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: signature-without-value-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S32: the signature of total has no value
+-- feature: signatures
+-- role: must-reject
+-- note: design.md#bodiless-member. A private signature with no value states the type of nothing, and nothing could supply it, so it is refused at the signature.
+total : int -> int
+main = ok(())

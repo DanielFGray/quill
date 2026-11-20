@@ -5,6 +5,6 @@
 -- feature: value-unions
 -- role: must-compile
 -- note: a local function whose union has a case that is its parameter, never called: no caller fixes the case, so Distinct holds for every value it could be given (design.md#value-unions).
-lift : Effect<{}, e, int> -> (string | e) = w -> "s"
+lift : Effect<never, e, int> -> (string | e) = w -> "s"
 x = let f = v -> lift(err(v)) in 1
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

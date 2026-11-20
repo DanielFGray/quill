@@ -15,7 +15,7 @@ defaultClock = do {
   ok({ clock: { now: ignored -> hour } })
 }
 
-configOverride : Effect<{}, never, { config: { now: unit -> int } }>
+configOverride : Effect<never, never, { config: { now: unit -> int } }>
 configOverride = ok({ config: { now: ignored -> 1 } })
 
 main = do {

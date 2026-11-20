@@ -17,7 +17,7 @@ fact canSee(who, post) = post.privacy == Public or post.owner == who
 fact canEdit(who, post) = post.owner == who
 fact isOwnerOf(who, org)
 
-assume stores : Effect<{}, never, { postStore: { select: (who: int) -> Array<Pst where p -> canSee(who, p)>, insert: (who: int) -> Pst where p -> canEdit(who, p) }, orgStore: { isOwner: (who: int, org: Og) -> bool where b -> b => isOwnerOf(who, org) } }>
+assume stores : Effect<never, never, { postStore: { select: (who: int) -> Array<Pst where p -> canSee(who, p)>, insert: (who: int) -> Pst where p -> canEdit(who, p) }, orgStore: { isOwner: (who: int, org: Og) -> bool where b -> b => isOwnerOf(who, org) } }>
 stores = ok({
   postStore: {
     select: who -> [MkPst { owner: 0, privacy: Private }],

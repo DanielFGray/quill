@@ -13,10 +13,10 @@ import (
 // the member in Quill, so it answers with a runtime Effect.
 func TestServiceMemberReturningEffectIsRun(t *testing.T) {
 	program := checkSource(t, "member.quill", `
-service adder : { add: int -> Effect<{}, never, int> }
+service adder : { add: int -> Effect<never, never, int> }
 service out : { putInt: int -> unit }
 
-adderLayer : Effect<{}, never, { adder: { add: int -> Effect<{}, never, int> } }>
+adderLayer : Effect<never, never, { adder: { add: int -> Effect<never, never, int> } }>
 adderLayer = ok({ adder: { add: x -> ok(x + 1) } })
 
 main = provide { adderLayer } in do {
@@ -58,7 +58,7 @@ process.stdout.write(JSON.stringify(lines));
 func TestImportedServiceDefaultIsBuiltFromItsOwnModule(t *testing.T) {
 	dir := emitModules(t, map[string]string{
 		"lib.quill": `pub service gauge : { read: unit -> int } default gaugeDefault
-pub gaugeDefault : Effect<{}, never, { gauge: { read: unit -> int } }>
+pub gaugeDefault : Effect<never, never, { gauge: { read: unit -> int } }>
 gaugeDefault = ok({ gauge: { read: ignored -> 7 } })`,
 		"app.quill": `import "lib.quill" { gauge }
 main = do {

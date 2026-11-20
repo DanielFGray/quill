@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: resource-module-tally
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-captures. A build step and a member call a member of another module, so they need its label, Counter. Inside this module next's R holds Counter; the build reads Counter once and next closes over it, so the importer of next sees only this module's label (resource-module-label-in-r-accepted).
+import "./resource-module-counter.quill" as Counter
+
+start <- Counter.bump(())
+
+pub next : unit -> Effect<Counter, never, int>
+pub next = u -> do {
+  n <- Counter.bump(()),
+  ok(n * 10 + start)
+}
+
+test "the module's own test builds the counter fresh" = do {
+  n <- next(()),
+  expect(n == 21)
+}

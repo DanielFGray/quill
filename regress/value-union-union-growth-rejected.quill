@@ -9,4 +9,4 @@
 g : (int | e) -> (int | e) = v -> v
 h : (float | f) -> (float | f) = v -> v
 x = h(g(1))
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

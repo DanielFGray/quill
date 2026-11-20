@@ -29,4 +29,4 @@ The TS slice includes its scoped `start` and `frame` functions. The Quill progra
 one lit, rotating mesh and recurs through rAF. The watchdog uses frame heartbeats to stop
 unresponsive programs, and the Stop control removes a responsive animation on request.
 Round 2 declares GL state changes and resource creation as performing foreign members;
-their `Effect<{}, never, ...>` signatures account for the updated Quill size.
+their `Effect<never, never, ...>` signatures account for the updated Quill size.

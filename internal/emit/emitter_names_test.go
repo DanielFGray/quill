@@ -50,7 +50,7 @@ main = ok(Result { got: unwrap(Some { value: 7 }) })
 	t.Run("caught error field err", func(t *testing.T) {
 		program := checkSource(t, "emitter-err-reproduction.quill", `
 error Oops { value: int }
-work : Effect<{}, (Oops), Out>
+work : Effect<never, (Oops), Out>
 work = err(Oops { value: 7 })
 type Out = Result { got: int }
 main = match work {

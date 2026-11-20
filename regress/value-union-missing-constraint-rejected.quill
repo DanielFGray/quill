@@ -11,4 +11,4 @@ error B { code: int }
 protocol P<a,b> { use: (a,b) -> int }
 implement P<int,int> { use = (a,b) -> a }
 f : (a, (A | B)) -> int = (n,v) -> P.use(n,v)
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

@@ -225,7 +225,7 @@ func collectImplementations(settings checkSettings, files map[string]*syntax.Fil
 						members[name] = id
 					}
 				}
-				c.scope.bindNamespace(imported, members)
+				c.scope.bindNamespace(imported, target, members)
 			}
 		}
 		declarations := file.Declarations

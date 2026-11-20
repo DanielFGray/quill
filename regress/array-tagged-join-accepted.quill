@@ -14,4 +14,4 @@ tag = v -> match v { a : A -> "A", b : B -> "B" }
 pub objs : (n: int) -> string
 objs = n -> match [A { x: n }, B { y: n }] { [a, b] -> tag(a) ++ tag(b), _ -> "" }
 
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

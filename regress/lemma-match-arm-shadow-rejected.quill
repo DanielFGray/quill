@@ -8,7 +8,7 @@
 -- note: design.md#narrowing. A shadowing local has a new binding identity and does not inherit facts about the pattern binding.
 
 type List = Nil | Cons { head: int, tail: List }
-needsCons : (xs: List, h: int, t: List) -> Effect<{}, never, unit> requires xs == Cons(h, t)
+needsCons : (xs: List, h: int, t: List) -> Effect<never, never, unit> requires xs == Cons(h, t)
 needsCons = (xs, h, t) -> ok(())
 
 use = xs -> match xs {

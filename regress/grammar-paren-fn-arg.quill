@@ -6,3 +6,5 @@
 -- role: must-compile
 -- note: FIX of P26 interpretation — a one-member parenthesised type in a type slot is grouping, so a function type can appear in argument position. In a row slot it stays a one-member union, which is why an E position written (Stop) is unchanged.
 f : (int -> int) -> int
+
+f = g -> g(1)

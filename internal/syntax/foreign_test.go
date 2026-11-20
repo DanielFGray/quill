@@ -120,7 +120,7 @@ func TestForeignBlockWithSemanticErrorsStillParses(t *testing.T) {
 		// An unknown type name in a signature: S11.
 		"import foreign js global { parse : Moment -> string }\nmain = ok(())",
 		// A host member that holds an Effect: F1.
-		"import foreign js global { onData : (bytes -> Effect<{}, (ParseError), unit>) -> Effect<{}, never, unit> }\nerror ParseError { }\nmain = ok(())",
+		"import foreign js global { onData : (bytes -> Effect<never, (ParseError), unit>) -> Effect<never, never, unit> }\nerror ParseError { }\nmain = ok(())",
 		// A method with no receiver: S20.
 		"import foreign js global { type Date, method stamp : Date }\nmain = ok(())",
 		// A host the compiler does not know: S21.
@@ -235,7 +235,7 @@ func TestRuntimeBlockIsRead(t *testing.T) {
 	file, diagnostics := syntax.Parse("runtime.quill", `
 pub import runtime {
   type Scope,
-  closeScope : (Scope, Exit<a>) -> Effect<{}, never, unit> as "ScopeClose"
+  closeScope : (Scope, Exit<a>) -> Effect<never, never, unit> as "ScopeClose"
 }
 `)
 	if len(diagnostics) != 0 {

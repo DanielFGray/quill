@@ -68,22 +68,22 @@ func TestPrint(t *testing.T) {
 		{
 			"effect with every argument empty",
 			EffectOf(Record(RowEmpty{}), RowEmpty{}, Int),
-			"Effect<{}, never, int>",
+			"Effect<never, never, int>",
 		},
 		{
 			"union type argument prints bare",
 			EffectOf(Record(RowEmpty{}), CaseRow("B", "A"), Int),
-			"Effect<{}, A | B, int>",
+			"Effect<never, A | B, int>",
 		},
 		{
 			"one-tag row in a type argument prints bare",
 			EffectOf(Record(RowEmpty{}), CaseRow("A"), Int),
-			"Effect<{}, A, int>",
+			"Effect<never, A, int>",
 		},
 		{
 			"open union type argument prints bare",
 			EffectOf(Record(RowEmpty{}), Case("ParseError", named("ParseError"), rowVar("r")), Int),
-			"Effect<{}, ParseError | r, int>",
+			"Effect<never, ParseError | r, int>",
 		},
 
 		// The arrow is right-associative, so the result takes the rest.
@@ -98,7 +98,7 @@ func TestPrint(t *testing.T) {
 		{
 			"arrow argument is parenthesised",
 			EffectOf(Record(RowEmpty{}), RowEmpty{}, Function([]Type{Int}, String)),
-			"Effect<{}, never, (int -> string)>",
+			"Effect<never, never, (int -> string)>",
 		},
 
 		{
@@ -218,7 +218,7 @@ func TestPrintRepeatsSharedArguments(t *testing.T) {
 		[]Type{Apply{Con: Effect, Args: args}},
 		Apply{Con: Effect, Args: args},
 	)
-	if got, want := Print(typ), "Effect<{}, never, int> -> Effect<{}, never, int>"; got != want {
+	if got, want := Print(typ), "Effect<never, never, int> -> Effect<never, never, int>"; got != want {
 		t.Errorf("Print() = %q, want %q", got, want)
 	}
 }

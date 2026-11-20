@@ -7,11 +7,11 @@
 -- diagnostic: this proof must establish
 -- note: design.md#proof-values. The let binding of pass2(k) proves 0 <= k, not 0 <= n. The callee's parameter name m must not leak into the caller's goal.
 
-pass2 : (m: int) -> Effect<{}, never, Proof<0 <= m>>
+pass2 : (m: int) -> Effect<never, never, Proof<0 <= m>>
   requires 0 <= m
 pass2 = m -> ok(proof)
 
-viaCall : (n: int, k: int) -> Effect<{}, never, Proof<0 <= n>>
+viaCall : (n: int, k: int) -> Effect<never, never, Proof<0 <= n>>
   requires 0 <= k
 viaCall = (n, k) -> let g = pass2(k) in do {
   g,

@@ -134,12 +134,6 @@ type branchFact struct {
 	value      bool
 }
 
-type serviceInfo struct {
-	defaultLayer string
-	typ          types.Type
-	span         syntax.Span
-}
-
 // refinementInfo is one named refined type collected before checking: its base,
 // the binder the predicate reads, and the parser's predicate expression. The
 // checker checks the predicate once and keeps the checked form for the

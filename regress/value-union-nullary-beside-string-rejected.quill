@@ -8,4 +8,4 @@
 -- note: an all-nullary type erases to its constructor names as strings, which typeof cannot tell from string (design.md#value-unions).
 type Color = Red | Green
 f : (Color | string) -> string = v -> "s"
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

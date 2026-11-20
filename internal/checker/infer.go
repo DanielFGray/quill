@@ -70,6 +70,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			c.report(n.Span, n.Text, "expect-as-a-value: expect can only be called directly as expect(condition)", nil, nil)
 			return &Name{ExprInfo: info(c.freshType()), Text: n.Text}
 		}
+		if read, isMember := c.memberRead(n.Span, declaration); isMember {
+			return read
+		}
 		if t, ok := c.valueType(n.Text); ok {
 			if scheme := c.schemeOf(n.Text); scheme != nil && !c.state.open[n.Text] && !c.isMonomorphic(n.Text) {
 				instance := c.u.InstantiateQualified(*scheme)
@@ -89,6 +92,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		if name, ok := c.inferFactName(n, info); ok {
 			return name
+		}
+		if layer, isLayer := c.moduleDefault(n, info); isLayer {
+			return layer
 		}
 		if service, declared := c.services[n.Text]; declared {
 			surface := c.declaredSurface(n.Text, service)
@@ -387,15 +393,20 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				}
 			}
 			for _, field := range n.Fields {
-				if seen[field.Name] {
+				// A capital key is a module, keyed by its identity (design.md#module-label).
+				label := field.Name
+				if key, isModule := c.moduleKey(label); isModule {
+					label = key
+				}
+				if seen[label] {
 					c.report(field.Span, field.Name, "S12: duplicate record field", nil, nil)
 				}
-				seen[field.Name] = true
+				seen[label] = true
 				// A field of a record literal checked against a record type is checked against that
 				// field's type, so a member lambda proves the result facts its type states.
-				value := c.infer(field.Value, local, expectedFields[field.Name])
-				fields = append(fields, RecordField{Label: field.Name, Value: value})
-				entries = append(entries, types.Entry{Label: field.Name, Type: c.flowPart(field.Span, field.Name, expectedFields[field.Name], value, field.Value)})
+				value := c.infer(field.Value, local, expectedFields[label])
+				fields = append(fields, RecordField{Label: label, Value: value})
+				entries = append(entries, types.Entry{Label: label, Type: c.flowPart(field.Span, field.Name, expectedFields[label], value, field.Value)})
 			}
 			return fields, entries
 		}

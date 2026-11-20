@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: member-without-default-uncalled-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#memoized-defaults. A module with a member that has no default may still have a main, when main does not reach the member.
+pub record : string -> Effect<never, never, unit>
+
+main = ok(())

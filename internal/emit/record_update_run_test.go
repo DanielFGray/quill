@@ -16,7 +16,7 @@ mk = s -> {
   Ref.set(calls, Ref.get(calls) + 1);
   { a: s, b: 1, c: 3 }
 }
-use : { a: string, b: int, c: int } -> Effect<{}, never, int>
+use : { a: string, b: int, c: int } -> Effect<never, never, int>
 use = r -> ok(r.b + r.c)
 `
 	cases := []struct {
@@ -35,7 +35,7 @@ use = r -> ok(r.b + r.c)
 		},
 		{
 			name: "an argument of an Effect call in a branch",
-			source: header + `pick : bool -> Effect<{}, never, int>
+			source: header + `pick : bool -> Effect<never, never, int>
 pick = flag -> if flag then use({ ...mk("x"), b: 2 }) else ok(0)
 main = do {
   n <- pick(true),

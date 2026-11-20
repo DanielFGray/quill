@@ -37,7 +37,7 @@ func TestGatherInfersUnresolvedFieldEffects(t *testing.T) {
 	// Post-fix: unresolved record fields constrain to Effect and discharge.
 	_, diagnostics := checkSource(t, `
 pair = (left, right) -> Gather.gather({ left: left, right: right })
-used : Effect<{}, never, { left: int, right: string }> = pair(ok(1), ok("text"))
+used : Effect<never, never, { left: int, right: string }> = pair(ok(1), ok("text"))
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("inferred fields: %v", diagnostics)
@@ -59,7 +59,7 @@ func TestGatherRejectsNonEffectArrayAndOpenRecord(t *testing.T) {
 		t.Fatalf("array input: %v", diagnostics)
 	}
 	_, diagnostics = checkSource(t, `
-bad : { a: Effect<{}, never, int> | r } -> Effect<{}, never, { a: int }> = row -> Gather.gather(row)
+bad : { a: Effect<never, never, int> | r } -> Effect<never, never, { a: int }> = row -> Gather.gather(row)
 `)
 	if !hasDiagnostic(diagnostics, "Gather", "Gather rejects an open record") {
 		t.Fatalf("open record: %v", diagnostics)
@@ -181,7 +181,7 @@ main = all({ a: ok(1) }, { concurrency: Unbounded })
 	if program == nil || program.Main == nil {
 		t.Fatal("missing main")
 	}
-	if got := types.Print(program.Main.Type); got != "Effect<{}, never, { a: int }>" {
+	if got := types.Print(program.Main.Type); got != "Effect<never, never, { a: int }>" {
 		t.Fatalf("main type = %s", got)
 	}
 }
@@ -194,7 +194,7 @@ func TestGatherOpenAndClosedErrorRowsTerminates(t *testing.T) {
 	go func() {
 		_, diagnostics := checkSource(t, `
 error Boom { why: string }
-both : Effect<{}, (Boom), string> -> Effect<{}, (Boom), { count: int, sample: string }>
+both : Effect<never, (Boom), string> -> Effect<never, (Boom), { count: int, sample: string }>
 both = p -> Gather.gather({ count: ok(1), sample: p })
 `)
 		done <- diagnostics

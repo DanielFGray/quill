@@ -182,6 +182,9 @@ func (c *Checker) aliasUses(target types.Type) []string {
 }
 
 func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
+	if keyed, isModule := c.keyModuleLabels(t, func(child types.Type) types.Type { return c.expand(child, expanding) }); isModule {
+		return keyed
+	}
 	x, ok := t.(types.Apply)
 	if !ok {
 		rebuild := func() types.Type {

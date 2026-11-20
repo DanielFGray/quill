@@ -16,7 +16,7 @@ import foreign js global {
 chunked : Array<string> -> Stream.Stream<r, e, string>
 chunked = pieces -> Array.fold(pieces, Stream.fromArray([]), (sent, piece) -> Stream.concat(sent, Stream.fromArray([piece])))
 
-events : Array<string> -> Effect<{}, never, Array<Event>>
+events : Array<string> -> Effect<never, never, Array<Event>>
 events = pieces -> Stream.collect(Sse.decode(chunked(pieces)))
 
 event : (string, string, string, Option<int>) -> Event

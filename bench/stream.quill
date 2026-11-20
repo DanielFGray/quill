@@ -5,10 +5,10 @@ import foreign js global { range : int -> Array<int> }
 
 -- handLoop reads and advances a Ref counter once per step, as the pull of
 -- streamPerElement does, and adds the value it reads.
-pub handLoop : int -> Effect<{}, never, int>
+pub handLoop : int -> Effect<never, never, int>
 handLoop = n -> loop(Ref.new(0), n, 0)
 
-loop : (Ref<int>, int, int) -> Effect<{}, never, int>
+loop : (Ref<int>, int, int) -> Effect<never, never, int>
 let rec loop = (cell, n, acc) -> do {
   v <- ok(Ref.get(cell)),
   if v >= n then ok(acc) else do {
@@ -18,7 +18,7 @@ let rec loop = (cell, n, acc) -> do {
 }
 
 -- streamPerElement pulls one element per step: the stream's worst case.
-pub streamPerElement : int -> Effect<{}, never, int>
+pub streamPerElement : int -> Effect<never, never, int>
 streamPerElement = n -> do {
   cell <- ok(Ref.new(0)),
   Stream.fold(Stream.fromPull(counter(cell, n)), 0, (acc, x) -> acc + x)
@@ -26,10 +26,10 @@ streamPerElement = n -> do {
 
 -- streamChunked holds every element in one chunk, as a source that reads a buffer
 -- at a time does.
-pub streamChunked : int -> Effect<{}, never, int>
+pub streamChunked : int -> Effect<never, never, int>
 streamChunked = n -> Stream.fold(Stream.fromArray(range(n)), 0, (acc, x) -> acc + x)
 
-counter : (Ref<int>, int) -> Effect<{}, never, Stream.Step<int>>
+counter : (Ref<int>, int) -> Effect<never, never, Stream.Step<int>>
 counter = (cell, n) -> do {
   v <- ok(Ref.get(cell)),
   if v >= n then ok(Stream.End) else do {

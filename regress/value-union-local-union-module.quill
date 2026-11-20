@@ -5,5 +5,5 @@
 -- feature: value-unions
 -- role: must-compile
 -- note: the module the exported local-union case reads: an exported function whose type holds no union and whose body makes one over its parameter.
-lift : Effect<{}, e, int> -> (int | e) = w -> 1
+lift : Effect<never, e, int> -> (int | e) = w -> 1
 pub bad = v -> let u = lift(err(v)) in 1

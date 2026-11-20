@@ -10,9 +10,9 @@ import "namespace-import-lib.quill" as TooBig
 import "namespace-import-lib.quill" { Shape, Dot, TooBig }
 size : Shape -> int
 size = s -> match s { Dot -> Dot.one, _ -> Shape.area(s) }
-limit : int -> Effect<{}, TooBig, int>
+limit : int -> Effect<never, TooBig, int>
 limit = n -> if n > 9 then err(TooBig { size: n }) else ok(TooBig.one)
-clamped : Effect<{}, never, int>
+clamped : Effect<never, never, int>
 clamped = match limit(12) { TooBig { size } -> ok(size) }
 dot : Shape.Shape
 dot = Shape.Dot

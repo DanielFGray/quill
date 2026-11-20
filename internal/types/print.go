@@ -145,8 +145,8 @@ func (p *printer) typeString(t Type, need int) string {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			// A type argument prints a union bare: Effect<{}, A | B, int>, and a
-			// one-tag row bare: Effect<{}, A, int>. Elsewhere unions keep
+			// A type argument prints a union bare: Effect<never, A | B, int>, and a
+			// one-tag row bare: Effect<never, A, int>. Elsewhere unions keep
 			// parentheses so (A | B) -> C and { e: (A | B) } stay readable.
 			b.WriteString(p.typeArgString(arg))
 		}
@@ -227,14 +227,33 @@ func (p *printer) applyString(a Apply, need int) string {
 			b.WriteString(", ")
 		}
 		if i < len(a.Con.Params) && a.Con.Params[i].Record {
-			if v, ok := OpenRecordVariable(arg); ok {
-				arg = v
-			}
+			b.WriteString(p.recordArgString(arg))
+			continue
 		}
 		b.WriteString(p.typeArgString(arg))
 	}
 	b.WriteByte('>')
 	return parenthesise(b.String(), precApply, need)
+}
+
+// recordArgString renders the argument of a record parameter, such as Effect's R:
+// `{ | r }` as r, the empty record as never, and an R that holds a module in the
+// union form (design.md#r-is-a-record, design.md#r-is-written-as-a-union).
+func (p *printer) recordArgString(arg Type) string {
+	if v, ok := OpenRecordVariable(arg); ok {
+		return p.typeArgString(v)
+	}
+	record, ok := arg.(RecordType)
+	if !ok {
+		return p.typeArgString(arg)
+	}
+	if _, empty := record.Row().(RowEmpty); empty {
+		return p.typeArgString(RowEmpty{})
+	}
+	if union, isUnion := p.requirementUnion(record); isUnion {
+		return union
+	}
+	return p.typeArgString(arg)
 }
 
 // OpenRecordVariable returns r for `{ | r }`, the form a variable written in a
@@ -291,6 +310,12 @@ func (p *printer) rowString(t Type, layout rowLayout, need int, bareUnion bool) 
 		members = slices.CompactFunc(members, func(a, b Entry) bool { return a.Label == b.Label })
 	}
 	for _, m := range members {
+		if name, isModule := ModuleBaseName(m.Label); isModule && layout.values {
+			// A module entry holds the module's own surface, so its name says it all
+			// (design.md#label-shorthand).
+			parts = append(parts, name)
+			continue
+		}
 		if layout.values {
 			parts = append(parts, m.Label+": "+p.typeString(m.Type, precApply))
 			continue
@@ -431,4 +456,52 @@ func PredicateString(pred PredicateExpr, replace map[string]string) string {
 		return PredicateString(p.Left, replace) + " => " + PredicateString(p.Right, replace)
 	}
 	return "<precondition>"
+}
+
+// ModuleBaseName is the name a module label prints under: the capitalised base name
+// of the module's file (design.md#r-is-written-as-a-union). A module label is keyed
+// by the module's path, and a record field never holds a `/` or ends in `.quill`, so
+// moduleLabel tells the two apart.
+func ModuleBaseName(label string) (string, bool) {
+	if !strings.Contains(label, "/") && !strings.HasSuffix(label, ".quill") {
+		return "", false
+	}
+	base := strings.TrimSuffix(label[strings.LastIndex(label, "/")+1:], ".quill")
+	if base == "" {
+		return label, true
+	}
+	return strings.ToUpper(base[:1]) + base[1:], true
+}
+
+// requirementUnion writes an R that holds a module in the union form R is written
+// in, `Clock | Console | r` (design.md#r-is-written-as-a-union). An R of services
+// alone keeps the brace form. Source has no form for an R that holds both, so a
+// printed one shows the services as a brace part beside the modules.
+func (p *printer) requirementUnion(record RecordType) (string, bool) {
+	members, tail := flattenRow(record.Row())
+	var modules []string
+	var services []Entry
+	for _, m := range members {
+		if name, isModule := ModuleBaseName(m.Label); isModule {
+			modules = append(modules, name)
+		} else {
+			services = append(services, m)
+		}
+	}
+	if len(modules) == 0 {
+		return "", false
+	}
+	slices.Sort(modules)
+	parts := slices.Compact(modules)
+	if len(services) > 0 {
+		var row Type = RowEmpty{}
+		for i := len(services) - 1; i >= 0; i-- {
+			row = Member(services[i].Label, services[i].Type, row)
+		}
+		parts = append([]string{p.typeString(Record(row), precApply)}, parts...)
+	}
+	if tail != nil {
+		parts = append(parts, p.tailString(tail))
+	}
+	return strings.Join(parts, " | "), true
 }

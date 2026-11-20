@@ -6,5 +6,5 @@
 -- note: Support module for service-pub-default-import-accepted. It declares a pub service whose default layer is pub.
 pub service gauge : { read: unit -> int } default gaugeDefault
 
-pub gaugeDefault : Effect<{}, never, { gauge: { read: unit -> int } }>
+pub gaugeDefault : Effect<never, never, { gauge: { read: unit -> int } }>
 gaugeDefault = ok({ gauge: { read: ignored -> 7 } })

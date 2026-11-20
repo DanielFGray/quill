@@ -8,5 +8,5 @@
 -- note: the same join holds when the guarded effect is written inline; the declared string refuses the union (design.md#union-joins).
 error Boom { why: string }
 
-bad : Effect<{}, never, string>
+bad : Effect<never, never, string>
 bad = match (if true then err(Boom { why: "" }) else ok(0)) { Boom { why: w } -> ok("s") }

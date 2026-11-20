@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: build-step-error-at-main-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S4: main leaves a typed error unhandled: (Empty)
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#build-failure. A build step may fail, and its error enters the E of the builder. main builds its module first, so the step's Empty is main's to handle, and S4 refuses a main that leaves it.
+error Empty {}
+
+start <- err(Empty {})
+
+main = do {
+  n <- ok(start),
+  ok(())
+}

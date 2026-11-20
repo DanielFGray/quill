@@ -7,6 +7,6 @@
 -- role: must-reject
 -- note: F1 reaches a result that is itself a function: the host hands Quill a plain function, so it cannot promise to return a runtime Effect.
 import foreign js global {
-  getHandler : int -> (int -> Effect<{}, never, int>)
+  getHandler : int -> (int -> Effect<never, never, int>)
 }
 main = ok(())

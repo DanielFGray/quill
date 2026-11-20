@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: requirement-empty-braces-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: an Effect that needs nothing writes R as never
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#r-is-written-as-a-union. An Effect that needs nothing writes R as never; {} is not the empty R.
+f : Effect<{}, never, int>
+f = ok(1)

@@ -9,7 +9,7 @@ error Boom { why: string }
 
 boom = Boom { why: "x" }
 
-raise : Boom -> Effect<{}, (Boom), a> = e -> err(e)
+raise : Boom -> Effect<never, (Boom), a> = e -> err(e)
 
 main = match raise(boom) {
   Boom { why: w } -> ok(0)

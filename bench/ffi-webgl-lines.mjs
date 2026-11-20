@@ -26,7 +26,7 @@ for (const file of files) {
 const purpose = (file, line) => {
   if (/\bsync\(\(\) ->/.test(line)) return "wrapped in `sync`";
   if (/\bpromise\(\(\) ->/.test(line)) return "wrapped in `promise`";
-  if (/\bpropert|\bmethod /.test(line) || file.endsWith("bindings.quill")) return "binding signature: the `Effect<{}, never, ...>` wrapper removed";
+  if (/\bpropert|\bmethod /.test(line) || file.endsWith("bindings.quill")) return "binding signature: the `Effect<never, never, ...>` wrapper removed";
   return "other (the closing line of a wrapped multi-line call)";
 };
 const counts = new Map();

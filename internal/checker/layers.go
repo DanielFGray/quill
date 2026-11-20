@@ -79,11 +79,6 @@ func (c *Checker) checkDefaultLayers(specs []layerSpec, defaultFor map[string]st
 			c.report(service.span, label, "S18: service default layer must provide service "+label, nil, nil)
 			continue
 		}
-		errors := c.u.Resolve(definition.errors)
-		if !types.Equal(errors, types.RowEmpty{}) {
-			service := c.services[label]
-			c.report(service.span, label, "S18: service "+label+" default layer "+layerName+" has errors "+types.Print(errors)+"; the default must handle its errors or the service must be supplied with provide", errors, types.RowEmpty{})
-		}
 	}
 	c.unifyLayerNeeds(graph, mainSpan)
 	c.orderLayerGraph(&graph, mainSpan, "S18: cyclic service default involving ")
@@ -95,7 +90,11 @@ func (c *Checker) defineLayerGraph(specs []layerSpec, kind string) layerGraph {
 	sortedSpecs := append([]layerSpec(nil), specs...)
 	sort.Slice(sortedSpecs, func(i, j int) bool { return sortedSpecs[i].name < sortedSpecs[j].name })
 	for _, spec := range sortedSpecs {
-		c.closeEffects(spec.span, spec.name, spec.typ)
+		// A layer's own R and E close here, and so does each open row in what it
+		// provides that nothing else constrains. A row a provided method takes from its
+		// arguments stays open, so a polymorphic member stays polymorphic
+		// (SimplifyEffectRows).
+		c.simplifyEffects(spec.span, spec.name, spec.typ, nil)
 		definition := &layerDefinition{name: spec.name, typ: spec.typ, value: spec.value, needs: map[string]types.Type{}, errors: types.RowEmpty{}}
 		graph.definitions[spec.name] = definition
 		requirements, errors, output, isEffect := c.effectRows(c.u.Resolve(spec.typ))
@@ -274,14 +273,6 @@ func (c *Checker) instantiateServiceMember(member types.Type) types.Type {
 		}
 	}
 	return member
-}
-
-func serviceSurfaceType(methods []types.Entry) types.Type {
-	var row types.Type = types.RowEmpty{}
-	for i := len(methods) - 1; i >= 0; i-- {
-		row = types.Member(methods[i].Label, methods[i].Type, row)
-	}
-	return types.Record(row)
 }
 
 type layerDefinition struct {
@@ -552,4 +543,15 @@ func (c *Checker) writtenServiceSurface(t types.Type) string {
 	}
 	walk(t)
 	return found
+}
+
+// serviceInfo is one label this file knows: a service, or a resource module keyed by
+// its identity (design.md#module-label).
+type serviceInfo struct {
+	defaultLayer string
+	typ          types.Type
+	span         syntax.Span
+	// hostFree holds when the default reaches no host: no foreign import, and no
+	// label whose default does. A test builds only such a default (grammar.md S24).
+	hostFree bool
 }

@@ -7,6 +7,6 @@
 -- role: must-reject
 -- note: an alias of a union expands to the union written out, with its parameter as the tail, so float in the tail is refused as it is in (int | e) (design.md#value-unions).
 alias U<e> = (int | e)
-f : Effect<{}, e, int> -> U<e> = w -> 1
+f : Effect<never, e, int> -> U<e> = w -> 1
 x = f(err(1.5))
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

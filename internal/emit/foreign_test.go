@@ -260,9 +260,9 @@ export function configuredForEachCalls() {
 	source := `
 import "quill/concurrency" { forEach, Sequential }
 error StepFailed { at: int }
-step : int -> Effect<{}, never, int>
+step : int -> Effect<never, never, int>
 step = item -> ok(item + 1)
-failing : int -> Effect<{}, (StepFailed), int>
+failing : int -> Effect<never, (StepFailed), int>
 failing = item -> err(StepFailed { at: item })
 main = do {
   summed <- forEach([10, 20], step, { concurrency: Sequential }),
@@ -317,8 +317,8 @@ func TestStdlibConcurrencyForEachAndRace(t *testing.T) {
 	source := `
 import "quill/concurrency" { forEach, race, Bounded, Unbounded }
 error StepFailed { at: int }
-step : int -> Effect<{}, never, int> = n -> ok(n * 10)
-failing : int -> Effect<{}, (StepFailed), int> = n -> err(StepFailed { at: n })
+step : int -> Effect<never, never, int> = n -> ok(n * 10)
+failing : int -> Effect<never, (StepFailed), int> = n -> err(StepFailed { at: n })
 stored = forEach
 main = do {
   mapped <- forEach([1, 2, 3], step, { concurrency: Bounded { limit: 2 } }),
@@ -506,7 +506,7 @@ main = ok(twice(add) + through(bumpBag) + read(size))
 func TestHostMemberWithAnEffectCallbackNeverReachesEmission(t *testing.T) {
 	_, diagnostics := checker.Check(mustParse(t, `
 import foreign js "./foreign-fixture.mjs" {
-  onData : (int -> Effect<{}, never, unit>) -> int
+  onData : (int -> Effect<never, never, unit>) -> int
 }
 main = ok(onData(n -> ok(())))
 `))

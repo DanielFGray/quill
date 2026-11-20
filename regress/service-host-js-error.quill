@@ -7,8 +7,8 @@
 type Handle = MkHandle { path: string }
 service logger : { writeLog: string -> unit }
 service file : {
-  open: string -> Effect<{}, (JsError), Handle>,
-  close: Handle -> Effect<{}, never, unit>,
+  open: string -> Effect<never, (JsError), Handle>,
+  close: Handle -> Effect<never, never, unit>,
   openLogged: string -> Effect<{ logger: { writeLog: string -> unit } }, (JsError), Handle>
 }
 service store : {

@@ -4,14 +4,14 @@ import "quill/concurrency" { forEach, Unbounded }
 
 service tag : { name: unit -> string }
 
-layerA : Effect<{}, never, { tag: { name: unit -> string } }>
+layerA : Effect<never, never, { tag: { name: unit -> string } }>
 layerA = ok({ tag: { name: () -> "A" } })
 
-layerB : Effect<{}, never, { tag: { name: unit -> string } }>
+layerB : Effect<never, never, { tag: { name: unit -> string } }>
 layerB = ok({ tag: { name: () -> "B" } })
 
 -- note appends to a log kept in a Ref.
-note : (Ref<Array<int>>, int) -> Effect<{}, never, unit>
+note : (Ref<Array<int>>, int) -> Effect<never, never, unit>
 note = (log, entry) -> do {
   ok(Ref.set(log, [...Ref.get(log), entry])),
   ok(())

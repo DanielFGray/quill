@@ -9,9 +9,9 @@
 
 error A { why: string }
 error B { why: string }
-type Sink<a> = MkSink { run: a -> Effect<{}, never, int> }
-handle : Effect<{}, (A), int> -> Effect<{}, never, int>
+type Sink<a> = MkSink { run: a -> Effect<never, never, int> }
+handle : Effect<never, (A), int> -> Effect<never, never, int>
 handle = e -> match e { A { why: w } -> ok(0) }
-make : unit -> Sink<Effect<{}, (A), int>>
+make : unit -> Sink<Effect<never, (A), int>>
 make = u -> MkSink { run: handle }
 main = match make(()) { MkSink { run: f } -> f(err(B { why: "escape" })) }

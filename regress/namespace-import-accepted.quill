@@ -27,10 +27,10 @@ main = do {
   ok(weigh(Geo.Circle { r: one }) + weigh(Dot) + m)
 }
 
-limit : int -> Effect<{}, Geo.TooBig, int>
+limit : int -> Effect<never, Geo.TooBig, int>
 limit = n -> if n > 9 then err(Geo.TooBig { size: n }) else ok(n)
 
-clamped : Effect<{}, never, int>
+clamped : Effect<never, never, int>
 clamped = match limit(12) {
   Geo.TooBig { size } -> ok(size - 3)
 }

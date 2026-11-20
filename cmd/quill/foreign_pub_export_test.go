@@ -49,7 +49,7 @@ pub import foreign js "./foreign-fixture.mjs" {
 import foreign js "./foreign-fixture.mjs" {
   Math : (int, int) -> int as "add"
 }
-pub mixed : int -> int = n -> Math(n, 3) + n / 2
+pub mixed : int -> Effect<never, never, int> = n -> sync(() -> Math(n, 3) + n / 2)
 `)
 	writeFixture(t, filepath.Join(src, "app.quill"), `
 import "bindings/lib.quill" {
@@ -60,7 +60,7 @@ service out : { print: int -> unit }
 bag : Bag = newBag(0)
 storedBump : Bag -> int = bump
 storedSize : Bag -> int = size
-read : string -> Effect<{}, never, string> = path -> match trySync(() -> readText(path)) {
+read : string -> Effect<never, never, string> = path -> match trySync(() -> readText(path)) {
   JsError { name: failure, message: why } -> ok(failure ++ ": " ++ why)
 }
 main = do {
@@ -71,6 +71,7 @@ main = do {
   absent <- read("missing"),
   abs <- sync(() -> Perform(-7)),
   parsed <- sync(() -> parseValue("42tail")),
+  mixedTen <- mixed(10),
   out.print(abs),
   ok(if present == "text:quill.txt"
       and absent == "ENOENT: no such file: missing"
@@ -84,7 +85,7 @@ main = do {
       and Error(-3) == 3
       and pi > 3.0
       and greet("quill") == "hello quill"
-      and mixed(10) == 18
+      and mixedTen == 18
       and parsed == 42
       and parseInt(-6) == 6
       and globalThis(-8) == 8

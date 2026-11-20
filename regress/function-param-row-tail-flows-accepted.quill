@@ -8,7 +8,7 @@
 
 error A { why: string }
 error B { why: string }
-ap : (int -> Effect<{}, (A | e), int>, int) -> Effect<{}, (A | e), int>
+ap : (int -> Effect<never, (A | e), int>, int) -> Effect<never, (A | e), int>
 ap = (f, x) -> f(x)
 e0 = ap(x -> err(B { why: "q" }), 5)
 main = match e0 {

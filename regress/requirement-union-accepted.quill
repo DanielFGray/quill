@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: requirement-union-accepted
+-- outcome: ACCEPTED
+-- phase: parse
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#r-is-written-as-a-union. R is written as a union of modules, by the namespace names the file imports them under, with a row variable last.
+import "./resource-module-counter.quill" as Counter
+import "./resource-module-tally.quill" as Tally
+
+both : unit -> Effect<Counter | Tally | r, never, int>
+both = u -> do {
+  a <- Counter.bump(()),
+  Tally.next(())
+}

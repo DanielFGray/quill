@@ -6,7 +6,7 @@ let rec countTail = (remaining, total) -> match remaining == 0 {
 tailProbe = depth -> countTail(depth, 0) == depth
 
 -- Binding delays the recursive call until the fiber has returned to its loop.
-let rec countTailEffect : (int, int) -> Effect<{}, never, int> = (remaining, total) -> match remaining == 0 {
+let rec countTailEffect : (int, int) -> Effect<never, never, int> = (remaining, total) -> match remaining == 0 {
   true -> ok(total),
   false -> do {
     ready <- ok(()),
@@ -22,7 +22,7 @@ let rec buildFunctions = depth -> match depth == 0 {
 
 -- The arrow construction remains after recursion, on the fiber's continuation
 -- stack. Removing the first bind makes effect construction recurse eagerly.
-let rec buildFunctionsEffect : int -> Effect<{}, never, Type> = depth -> match depth == 0 {
+let rec buildFunctionsEffect : int -> Effect<never, never, Type> = depth -> match depth == 0 {
   true -> ok(tyInt),
   false -> do {
     ready <- ok(()),

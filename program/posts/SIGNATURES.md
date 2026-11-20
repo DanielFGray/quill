@@ -53,7 +53,7 @@ The connection is chosen per call by `Effect.provideService(KyselyDB, trx)`
 ### signedInAs: a test session (`schema.quill:141`)
 
 ```
-(a) signedInAs : (user: User) -> Effect<{}, never, { session }>
+(a) signedInAs : (user: User) -> Effect<never, never, { session }>
 (b) signedInAs : (user: User) -> Effect<needs: {}, fails: never, gives: {session}>
 (c) signedInAs : (user: User) => Layer.Layer<Session>   // by analogy: Layer.succeed(Session, Session.of({ viewer: () => … }))
 ```
@@ -67,7 +67,7 @@ OAuth (`server/runtime.ts:68`, `server/rateLimit.ts:46`, `server/test/apiHarness
 ### memoryStores: both stores in memory (`schema.quill:144`)
 
 ```
-(a) memoryStores : (fixture: Fixture) -> Effect<{}, never, { postStore, orgStore }>
+(a) memoryStores : (fixture: Fixture) -> Effect<never, never, { postStore, orgStore }>
 (b) memoryStores : (fixture: Fixture) -> Effect<needs: {}, fails: never, gives: {postStore, orgStore}>
 (c) memoryStores : (fixture: Fixture) => Layer.Layer<Posts | Organizations>   // by analogy
 ```
@@ -157,7 +157,7 @@ service orgStore : { names: unit -> Effect<{ connection: { run: string -> Array<
 service invites : { pending: unit -> Effect<{ connection: { run: string -> Array<string> }, orgStore: { names: unit -> Effect<{ connection: { run: string -> Array<string> } }, never, Array<string>> } }, never, int> }
 service audit : { record: string -> unit }
 
-open : string -> Effect<{}, (ConnectFailed), int>
+open : string -> Effect<never, (ConnectFailed), int>
 open = url -> if url == "" then err(ConnectFailed { reason: "empty url" }) else ok(1)
 
 -- P1: the wanted type is Effect<{ audit }, (ConnectFailed), { connection }>.
@@ -168,14 +168,14 @@ connectionLayer = url -> do {
   ok({ connection: { run: sql -> [sql] } })
 }
 
--- P1: Effect<{}, never, { postStore }>
-postStoreLayer : Effect<{}, never, { postStore: { titles: unit -> Effect<{ connection: { run: string -> Array<string> } }, never, Array<string>> } }>
+-- P1: Effect<never, never, { postStore }>
+postStoreLayer : Effect<never, never, { postStore: { titles: unit -> Effect<{ connection: { run: string -> Array<string> } }, never, Array<string>> } }>
 postStoreLayer = ok({ postStore: { titles: () -> connection.run("select title from posts") } })
 
-orgStoreLayer : Effect<{}, never, { orgStore: { names: unit -> Effect<{ connection: { run: string -> Array<string> } }, never, Array<string>> } }>
+orgStoreLayer : Effect<never, never, { orgStore: { names: unit -> Effect<{ connection: { run: string -> Array<string> } }, never, Array<string>> } }>
 orgStoreLayer = ok({ orgStore: { names: () -> connection.run("select name from organizations") } })
 
-invitesLayer : Effect<{}, never, { invites: { pending: unit -> Effect<{ connection: { run: string -> Array<string> }, orgStore: { names: unit -> Effect<{ connection: { run: string -> Array<string> } }, never, Array<string>> } }, never, int> } }>
+invitesLayer : Effect<never, never, { invites: { pending: unit -> Effect<{ connection: { run: string -> Array<string> }, orgStore: { names: unit -> Effect<{ connection: { run: string -> Array<string> } }, never, Array<string>> } }, never, int> } }>
 invitesLayer = ok({ invites: { pending: () -> do { names <- orgStore.names(()), ok(Array.length(names)) } } })
 
 program = do {
@@ -186,7 +186,7 @@ program = do {
   ok(())
 }
 
-recording : unit -> Effect<{}, never, { log: Ref<Array<string>>, layer: Effect<{}, never, { audit: { record: string -> unit } }> }>
+recording : unit -> Effect<never, never, { log: Ref<Array<string>>, layer: Effect<never, never, { audit: { record: string -> unit } }> }>
 recording = () -> {
   let log = Ref.new([]);
   ok({ log, layer: ok({ audit: { record: line -> Ref.set(log, [...Ref.get(log), line]) } }) })
@@ -214,7 +214,7 @@ What the tests show: `connecting` appears once although both stores and `invites
 use the connection, so it is acquired once. `closed` comes after `used`, so release
 follows the provided computation. With an empty URL, `ConnectFailed` is the error of the
 `provide`, the handler runs, and `closed` never appears, so nothing is released that
-was not acquired. One layer can also give both stores (`Effect<{}, never, { postStore, orgStore }>`
+was not acquired. One layer can also give both stores (`Effect<never, never, { postStore, orgStore }>`
 checks), as `postgresStores` does.
 
 ### The same in Effect-TS 4
@@ -281,7 +281,7 @@ reading the result type of each store method.
 assume postgresStores : Effect<{ sql }, never, { postStore, orgStore }>
 
 -- schema.quill:144
-assume memoryStores : (fixture: Fixture) -> Effect<{}, never, { postStore, orgStore }>
+assume memoryStores : (fixture: Fixture) -> Effect<never, never, { postStore, orgStore }>
 ```
 
 ### Methods whose result states a fact

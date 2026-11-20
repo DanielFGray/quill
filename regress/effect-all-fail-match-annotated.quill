@@ -7,7 +7,7 @@
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 
-load : string -> Effect<{}, (ParseError | NoSuchFile), string>
+load : string -> Effect<never, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> err(NoSuchFile { path: path }),
   false -> err(ParseError { message: "bad", line: 0 })

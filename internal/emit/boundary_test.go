@@ -302,23 +302,13 @@ process.stdout.write(outcomes.join());`)
 // A guard that only tests ints returns the value it was given, so an array, a record, a tuple
 // and a data value keep their identity and every property.
 func TestCheckIntGuardKeepsIdentityOfTestedValues(t *testing.T) {
-	source := boundaryTypes + `import foreign js global {
-  items : unit -> Array<int> as "host.items",
-  record : unit -> { n : int } as "host.record",
-  pair : unit -> (int, int) as "host.pair",
-  box : unit -> Box as "host.box",
-  list : unit -> List<int> as "host.list"
+	source := boundaryTypes + `pub import foreign js global {
+  getItems : unit -> Array<int> as "host.items",
+  getRecord : unit -> { n : int } as "host.record",
+  getPair : unit -> (int, int) as "host.pair",
+  getBox : unit -> Box as "host.box",
+  getList : unit -> List<int> as "host.list"
 }
-pub getItems : unit -> Array<int>
-pub getItems = u -> items(())
-pub getRecord : unit -> { n : int }
-pub getRecord = u -> record(())
-pub getPair : unit -> (int, int)
-pub getPair = u -> pair(())
-pub getBox : unit -> Box
-pub getBox = u -> box(())
-pub getList : unit -> List<int>
-pub getList = u -> list(())
 `
 	program := checkSource(t, "identity.quill", source)
 	js := EmitModule(program, absRuntime(t), Origin{Name: "identity.quill", Source: source}, Options{CheckInt: true}).JS

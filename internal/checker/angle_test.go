@@ -70,15 +70,15 @@ func TestParenthesizedTypeRoundTrips(t *testing.T) {
 	cases := []string{
 		"{ file: { readFile: (string -> bytes) } }",
 		"(int -> int) -> int",
-		"Effect<{}, (Stop), unit>",
+		"Effect<never, (Stop), unit>",
 	}
 	for _, source := range cases {
-		parsed, diagnostics := syntax.Parse("roundtrip.quill", "error Stop {}\nx : "+source)
+		parsed, diagnostics := syntax.Parse("roundtrip.quill", "error Stop {}\nalias X = "+source)
 		if len(diagnostics) != 0 {
 			t.Errorf("%s does not parse: %v", source, diagnostics)
 			continue
 		}
-		signature := parsed.Declarations[1].(*syntax.TypeSig)
+		signature := parsed.Declarations[1].(*syntax.AliasDecl)
 		checker := newChecker(parsed.Name)
 		_, checkDiagnostics := checker.check(parsed)
 		if len(checkDiagnostics) != 0 {
@@ -87,9 +87,9 @@ func TestParenthesizedTypeRoundTrips(t *testing.T) {
 		}
 		switch source {
 		case cases[0]:
-			record, ok := checker.u.Resolve(signature.Type).(types.RecordType)
+			record, ok := checker.u.Resolve(signature.Target).(types.RecordType)
 			if !ok {
-				t.Errorf("record type parsed as %T", checker.u.Resolve(signature.Type))
+				t.Errorf("record type parsed as %T", checker.u.Resolve(signature.Target))
 				continue
 			}
 			outer := record.Row().(types.RowExtend)
@@ -103,18 +103,18 @@ func TestParenthesizedTypeRoundTrips(t *testing.T) {
 				t.Errorf("readFile field parsed as %T, want a function", inner.Value())
 			}
 		case cases[1]:
-			function, ok := checker.u.Resolve(signature.Type).(types.Func)
+			function, ok := checker.u.Resolve(signature.Target).(types.Func)
 			if !ok {
-				t.Errorf("higher-order type parsed as %T", checker.u.Resolve(signature.Type))
+				t.Errorf("higher-order type parsed as %T", checker.u.Resolve(signature.Target))
 				continue
 			}
 			if _, ok := function.Parameters()[0].(types.Func); !ok {
 				t.Errorf("higher-order function domain parsed as %T", function.Parameters()[0])
 			}
 		case cases[2]:
-			_, errorRow, _, ok := types.EffectParts(checker.u.Resolve(signature.Type))
+			_, errorRow, _, ok := types.EffectParts(checker.u.Resolve(signature.Target))
 			if !ok {
-				t.Errorf("Effect row sample parsed as %T", checker.u.Resolve(signature.Type))
+				t.Errorf("Effect row sample parsed as %T", checker.u.Resolve(signature.Target))
 				continue
 			}
 			row, ok := checker.u.Resolve(errorRow).(types.RowCase)
@@ -122,8 +122,8 @@ func TestParenthesizedTypeRoundTrips(t *testing.T) {
 				t.Errorf("(Stop) parsed as %T, want the Stop error row", checker.u.Resolve(errorRow))
 			}
 		}
-		printed := types.Print(checker.u.Resolve(signature.Type))
-		again, diagnostics := syntax.Parse("roundtrip.quill", "error Stop {}\nx : "+printed)
+		printed := types.Print(checker.u.Resolve(signature.Target))
+		again, diagnostics := syntax.Parse("roundtrip.quill", "error Stop {}\nalias X = "+printed)
 		if len(diagnostics) != 0 {
 			t.Errorf("printed %q does not parse: %v", printed, diagnostics)
 			continue
@@ -134,7 +134,7 @@ func TestParenthesizedTypeRoundTrips(t *testing.T) {
 			t.Errorf("printed %q does not check: %v", printed, checkDiagnostics)
 			continue
 		}
-		second := types.Print(againChecker.u.Resolve(again.Declarations[1].(*syntax.TypeSig).Type))
+		second := types.Print(againChecker.u.Resolve(again.Declarations[1].(*syntax.AliasDecl).Target))
 		if second != printed {
 			t.Errorf("%q printed as %q then %q", source, printed, second)
 		}

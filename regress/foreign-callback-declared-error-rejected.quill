@@ -7,7 +7,7 @@
 -- role: must-reject
 -- note: A host signature describes a JavaScript value, so it holds no Effect, in a callback parameter or anywhere else (design.md#effect-members). A typed error crosses to the host only through a run form, which is a Quill function, not a host member.
 import foreign js global {
-  onData : (bytes -> Effect<{}, (ParseError), unit>) -> unit
+  onData : (bytes -> Effect<never, (ParseError), unit>) -> unit
 }
 error ParseError { line: int }
 main = ok(())

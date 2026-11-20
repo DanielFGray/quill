@@ -216,7 +216,7 @@ main = err(Oops { why: "x" })
 			source: `
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
-load : string -> Effect<{}, (ParseError | NoSuchFile), string>
+load : string -> Effect<never, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> err(NoSuchFile { path: path }),
   false -> match path == "" {
@@ -234,7 +234,7 @@ main = load("missing")
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 service out : { printLine: string -> unit }
-load : string -> Effect<{}, (ParseError | NoSuchFile), string>
+load : string -> Effect<never, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> err(NoSuchFile { path: path }),
   false -> match path == "" {
@@ -254,7 +254,7 @@ main = match load("missing") {
 error ParseError { message: string, line: int }
 error NoSuchFile { path: string }
 service out : { printLine: string -> unit }
-load : string -> Effect<{}, (ParseError | NoSuchFile), string>
+load : string -> Effect<never, (ParseError | NoSuchFile), string>
 load = path -> match path == "missing" {
   true -> err(NoSuchFile { path: path }),
   false -> match path == "" {
@@ -626,7 +626,7 @@ main = match err(boom) {
 			name: "raise is a function over the error type",
 			source: `
 error Boom { why: string }
-raise : Boom -> Effect<{}, (Boom), a> = e -> err(e)
+raise : Boom -> Effect<never, (Boom), a> = e -> err(e)
 boom = Boom { why: "x" }
 main = match raise(boom) {
   Boom { why: w } -> ok(0)
@@ -721,7 +721,7 @@ func TestErrCannotBeUsedAsAValue(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 error Boom { why: string }
 raise = err
-main : Effect<{}, never, int> = raise(Boom { why: "x" })
+main : Effect<never, never, int> = raise(Boom { why: "x" })
 `)
 	for _, diagnostic := range diagnostics {
 		if strings.Contains(diagnostic.Message, "err-as-a-value") {
@@ -729,22 +729,6 @@ main : Effect<{}, never, int> = raise(Boom { why: "x" })
 		}
 	}
 	t.Fatalf("err as a value must report err-as-a-value, got %v", diagnostics)
-}
-
-func TestDefaultLayerErrorsAreRejectedAtTheDefault(t *testing.T) {
-	source, err := os.ReadFile("../../regress/service-default-tag-error-unhandled.quill")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, diagnostics := checkSource(t, string(source))
-	for _, diagnostic := range diagnostics {
-		if strings.Contains(diagnostic.Message, "S18: service logger default layer defaultLogger has errors") &&
-			strings.Contains(diagnostic.Message, "DefaultError") &&
-			strings.Contains(diagnostic.Message, "the default must handle its errors or the service must be supplied with provide") {
-			return
-		}
-	}
-	t.Fatalf("missing S18 default error diagnostic: %v", diagnostics)
 }
 
 func TestDeclaredTypeApplicationsPropagateRowParameterKinds(t *testing.T) {
@@ -755,7 +739,7 @@ func TestDeclaredTypeApplicationsPropagateRowParameterKinds(t *testing.T) {
 	}{
 		{
 			name: "nested declared type",
-			source: "type Handler<e> = H { run: Effect<{}, e, unit> }\n" +
+			source: "type Handler<e> = H { run: Effect<never, e, unit> }\n" +
 				"type Wrapper<e> = W { handler: Handler<e> }\n" +
 				"wrapped : Wrapper<never> = W { handler: H { run: ok(()) } }\n" +
 				"main = ok(())",
@@ -763,13 +747,13 @@ func TestDeclaredTypeApplicationsPropagateRowParameterKinds(t *testing.T) {
 		{
 			name: "declaration order",
 			source: "type Wrapper<e> = W { handler: Handler<e> }\n" +
-				"type Handler<e> = H { run: Effect<{}, e, unit> }\n" +
+				"type Handler<e> = H { run: Effect<never, e, unit> }\n" +
 				"wrapped : Wrapper<never> = W { handler: H { run: ok(()) } }\n" +
 				"main = ok(())",
 		},
 		{
 			name: "value type for row parameter",
-			source: "type Handler<e> = H { run: Effect<{}, e, unit> }\n" +
+			source: "type Handler<e> = H { run: Effect<never, e, unit> }\n" +
 				"wrong : Handler<int> = H { run: ok(()) }\n" +
 				"main = ok(())",
 			wantErr: "kind mismatch",

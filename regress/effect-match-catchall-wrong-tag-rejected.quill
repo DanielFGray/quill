@@ -11,6 +11,6 @@ error B { code: int }
 error C { n: int }
 describe : B -> string = b -> "b"
 need : C -> string = c -> "c"
-f : Effect<{}, (A | B), string> -> Effect<{}, never, string> = e -> match e { A { why: w } -> ok(w), rest -> ok(need(rest)) }
+f : Effect<never, (A | B), string> -> Effect<never, never, string> = e -> match e { A { why: w } -> ok(w), rest -> ok(need(rest)) }
 
 main = ok(0)

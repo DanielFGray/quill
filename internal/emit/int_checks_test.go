@@ -119,7 +119,7 @@ main = ok(sum(9007199254740991, 2))`})
 type quillModule struct{ name, source string }
 
 // emitCheckIntModules checks the modules as one program, emits each under -check-int
-// beside the others as name.js, and returns the JavaScript by module name and a run
+// and with its tests exported beside the others as name.js, and returns the JavaScript by module name and a run
 // function. run executes a script in that directory with node, so the script imports
 // a module as './name.js', and returns what it printed.
 func emitCheckIntModules(t *testing.T, modules ...quillModule) (map[string]string, func(script string) string) {
@@ -139,7 +139,7 @@ func emitCheckIntModules(t *testing.T, modules ...quillModule) (map[string]strin
 	dir := t.TempDir()
 	js := map[string]string{}
 	for _, module := range modules {
-		js[module.name] = EmitModule(programs[module.name], absRuntime(t), Origin{Name: module.name}, Options{CheckInt: true}).JS
+		js[module.name] = EmitModule(programs[module.name], absRuntime(t), Origin{Name: module.name}, Options{CheckInt: true, Tests: true}).JS
 		if err := os.WriteFile(filepath.Join(dir, strings.TrimSuffix(module.name, ".quill")+".js"), []byte(js[module.name]), 0o600); err != nil {
 			t.Fatal(err)
 		}

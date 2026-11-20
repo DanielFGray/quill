@@ -6,8 +6,8 @@
 -- role: must-compile
 -- note: an error row keeps scoped labels and carries no Distinct, so a helper that adds Boom to an action already raising Boom still checks (design.md#e-scoped-labels).
 error Boom { why: string }
-guard : Effect<{}, e, int> -> Effect<{}, (e | Boom), int>
+guard : Effect<never, e, int> -> Effect<never, (e | Boom), int>
 guard = w -> do { x <- w, if x > 0 then ok(x) else err(Boom { why: "neg" }) }
-act : Effect<{}, Boom, int> = err(Boom { why: "a" })
+act : Effect<never, Boom, int> = err(Boom { why: "a" })
 both = guard(act)
 main = match both { Boom { why: w } -> ok(0), _ -> ok(0) }

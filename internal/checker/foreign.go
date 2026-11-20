@@ -47,6 +47,9 @@ type ForeignBinding struct {
 	// `import runtime` block. Module is empty and the member is not a global.
 	Runtime bool
 	Public  bool
+	// Pure says the member is marked `pure`: it reaches no host and no state outside the
+	// call, so touching it does not make a function a member (design.md#foreign-is-authority).
+	Pure bool
 }
 
 // bindForeignDecl brings one P19d block into scope and returns what emission must
@@ -84,7 +87,9 @@ const runtimeSpecifier = "quill/runtime"
 // requireForeignHost reports S21 when the block names a host this compiler does not know.
 // It reports S28 when a block binds the runtime's exports without being a runtime block
 // in a module the compiler owns: the runtime's internals are not a host a program may
-// declare members of (design.md#runtime-block).
+// declare members of (design.md#runtime-block). It reports S30 when a user module marks a
+// member pure, since only the compiler may claim a host call holds no authority
+// (design.md#foreign-is-authority).
 func (c *Checker) requireForeignHost(decl *syntax.ForeignDecl, origin string) {
 	if decl.Host != jsHost {
 		c.report(decl.HostSpan, decl.Host, "S21: unknown foreign host; "+jsHost+" is the only host", nil, nil)
@@ -94,6 +99,13 @@ func (c *Checker) requireForeignHost(decl *syntax.ForeignDecl, origin string) {
 	}
 	if !decl.Runtime && decl.Path == runtimeSpecifier {
 		c.report(decl.Span, decl.Path, "S28: "+runtimeSpecifier+" is the compiler's runtime, which no foreign block binds", nil, nil)
+	}
+	if origin != coreModule && !syntax.EmbeddedName(origin) {
+		for _, member := range decl.Members {
+			if member.Pure {
+				c.report(member.Span, member.Name, "S30: only the core and the standard library may mark a foreign member pure; a foreign member of a user module is authority, so a function that touches it is a member of the module's service", nil, nil)
+			}
+		}
 	}
 }
 
@@ -134,7 +146,7 @@ func (c *Checker) bindForeignValues(decl *syntax.ForeignDecl, origin string) []F
 		if member.Kind == syntax.ForeignType {
 			continue
 		}
-		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName, Public: decl.Public, Runtime: decl.Runtime}
+		binding := ForeignBinding{Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module, JSName: member.JSName, Public: decl.Public, Runtime: decl.Runtime, Pure: member.Pure}
 		typ := c.expandAliases(member.Type)
 		if signature, ok := typ.(types.Func); ok {
 			// A function the host returns is a Host value (design.md#foreign-host-type).

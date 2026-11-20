@@ -5,9 +5,9 @@
 -- feature: value-unions
 -- role: must-compile
 -- note: two Effect values whose success types differ join their success types, so an if over ok(1) and ok("s") is an Effect of int | string (design.md#union-joins).
-pick : bool -> Effect<{}, never, (int | string)>
+pick : bool -> Effect<never, never, (int | string)>
 pick = flag -> if flag then ok(1) else ok("s")
 
 inferred = flag -> if flag then ok(1) else ok("s")
 
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

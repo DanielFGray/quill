@@ -7,6 +7,6 @@
 -- note: design.md#effect-rows-open-at-each-use. The Effect at the end of a function returning a function is positive, so it opens at the use of the parameter.
 
 error A { why: string }
-lift : (unit -> (unit -> Effect<{}, never, int>)) -> (unit -> (unit -> Effect<{}, (A), int>))
+lift : (unit -> (unit -> Effect<never, never, int>)) -> (unit -> (unit -> Effect<never, (A), int>))
 lift = g -> g
 main = ok(0)

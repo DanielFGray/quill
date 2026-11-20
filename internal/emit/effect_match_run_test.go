@@ -86,7 +86,7 @@ main : Effect<` + outType + `, never, unit> = do { s <- match e0 { A { why: w } 
 		},
 		{
 			name: "a failure raised by the B arm is not caught by the A arm",
-			source: header + `e0 : Effect<{}, (A), string>
+			source: header + `e0 : Effect<never, (A), string>
 e0 = match (if true then err(B { why: "b" }) else err(A { why: "a" })) { B { why: x } -> err(A { why: "from the B arm" }), A { why: y } -> ok("the A arm ran") }
 main : Effect<` + outType + `, never, unit> = match (do { v <- e0, out.putStr(v) }) { A { why: w } -> do { out.putStr("failed A "), out.putStr(w) } }
 `,

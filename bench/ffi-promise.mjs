@@ -16,7 +16,7 @@ const N = 10_000;
 const host = `export const resolved = (x) => Promise.resolve(x);\n`;
 const loop = (member, call, error) => `import "quill/prelude"
 ${member}
-loop : (int, int) -> Effect<{}, ${error}, int>
+loop : (int, int) -> Effect<never, ${error}, int>
 loop = (i, acc) -> if i == 0 then ok(acc) else do {
   v <- ${call},
   loop(i - 1, acc + v)
@@ -27,7 +27,7 @@ main = ${error === "never" ? `loop(${N}, 0)` : `match loop(${N}, 0) { JsError { 
 const sources = {
   "head-promise": loop(`import foreign js "./host.js" { resolved : int -> Promise<int> }`, "promise(() -> resolved(i))", "never"),
   "head-tryPromise": loop(`import foreign js "./host.js" { resolved : int -> Promise<int> }`, "tryPromise(() -> resolved(i))", "(JsError)"),
-  baseline: loop(`import foreign js "./host.js" { resolved : int -> Effect<{}, (JsError), int> }`, "resolved(i)", "(JsError)"),
+  baseline: loop(`import foreign js "./host.js" { resolved : int -> Effect<never, (JsError), int> }`, "resolved(i)", "(JsError)"),
   "control-never": loop("", "ok(i)", "never"),
   "control-js": loop("", "ok(i)", "(JsError)"),
 };

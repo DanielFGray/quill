@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: resource-module-fake-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#provide-a-module, design.md#label-shorthand. A capital key in a record type or a record literal is a module, keyed by identity: { Counter } in a type is the module with its surface. A provide takes a layer for a module's label, or the namespace alone, which is the module's default layer.
+import "./resource-module-counter.quill" as Counter
+
+fake : Effect<never, never, { Counter }>
+fake = ok({ Counter: { bump: u -> ok(7) } })
+
+read : unit -> Effect<Counter, never, int>
+read = u -> Counter.bump(())
+
+test "a fake replaces the default" = provide { Counter: fake } in do {
+  n <- read(()),
+  expect(n == 7)
+}
+
+test "the namespace alone is the default layer" = provide { Counter: Counter } in do {
+  n <- read(()),
+  expect(n == 1)
+}

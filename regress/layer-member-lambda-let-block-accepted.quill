@@ -8,7 +8,7 @@
 type Post = { id: int, body: string }
 type PostUpdate = { body: string }
 service store : { update: (p: Post, values: PostUpdate) -> Post }
-layer : Effect<{}, never, { store }>
+layer : Effect<never, never, { store }>
 layer = {
   let k = 1;
   ok({ store: { update: (p, values) -> { ...p, ...values } } })

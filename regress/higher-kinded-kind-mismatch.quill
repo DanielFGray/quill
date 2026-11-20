@@ -7,4 +7,4 @@
 -- role: must-reject
 -- note: The empty error row cannot be supplied as Stack's value type.
 type Stack<a> = Empty | Push { top: a, below: Stack<a> }
-wrong : Effect<{}, never, Stack<never>>
+wrong : Effect<never, never, Stack<never>>

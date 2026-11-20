@@ -95,9 +95,12 @@ type ModuleCache struct {
 
 // moduleState is one checked module and what a later check needs to reuse it.
 type moduleState struct {
-	source      string
-	program     *Program
-	exports     map[string]export
+	source  string
+	program *Program
+	exports map[string]export
+	// label is the label the module gives its importers, or nil when it is not a
+	// resource module (design.md#module-label).
+	label       *moduleLabel
 	publicRow   types.Type
 	checker     *Checker // retained only for constructor/type metadata at export time
 	diagnostics []Diagnostic
@@ -237,6 +240,14 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					c.services[label] = service
 				}
 			}
+			c.importModuleLabel(target, dep.label, imp.Span)
+			// The default of target reads the labels of the modules it imports, and this file
+			// builds that default, so it knows those labels too (design.md#build-captures).
+			for label := range dep.checker.services {
+				if inner, isModule := states[label]; isModule && label != target {
+					c.importModuleLabel(label, inner.label, imp.Span)
+				}
+			}
 			// The facts a signature of dep names may be declared in a module this one does not
 			// import by name, so the whole registry comes along (design.md#module-facts-two-kinds).
 			for key, fact := range dep.checker.allFacts {
@@ -258,7 +269,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					diagnostics = append(diagnostics, Diagnostic{File: path, Span: imp.NamespaceSpan, Name: imp.Namespace,
 						Message: "S7: namespace " + imp.Namespace + " already names " + strconv.Quote(bound.imp.Path)})
 				}
-				c.scope.bindNamespace(imp, dep.publicMembers())
+				c.scope.bindNamespace(imp, target, dep.publicMembers())
 			case !imp.Braced:
 				listed = brings[imp]
 			}
@@ -404,6 +415,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			source:      file.Source,
 			program:     program,
 			exports:     collectExports(file, program, c),
+			label:       c.labelOfModule(file, program),
 			publicRow:   publicRow,
 			checker:     c,
 			diagnostics: moduleDiagnostics,

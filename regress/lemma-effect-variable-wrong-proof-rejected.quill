@@ -7,7 +7,7 @@
 -- diagnostic: this proof must establish
 -- note: design.md#proof-values. The let-bound effect proves 0 <= n + 1, which does not entail the goal 0 <= n, so the goal fails.
 
-viaLetWrong : (n: int, e: Effect<{}, never, Proof<0 <= n + 1>>) -> Effect<{}, never, Proof<0 <= n>>
+viaLetWrong : (n: int, e: Effect<never, never, Proof<0 <= n + 1>>) -> Effect<never, never, Proof<0 <= n>>
 viaLetWrong = (n, e) -> let f = e in do {
   f,
   ok(proof)

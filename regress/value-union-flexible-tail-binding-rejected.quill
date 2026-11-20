@@ -10,4 +10,4 @@ type Color = Red | Green
 g : (string | e) -> int = v -> 1
 c : Color = Red
 n = g(c)
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

@@ -77,7 +77,7 @@ func TestOptionOrFailUnderNode(t *testing.T) {
 			program := checkSource(t, "orfail.quill", `
 import "quill/prelude"
 error Missing { what: string }
-pick : Option<int> -> Effect<{}, Missing, string>
+pick : Option<int> -> Effect<never, Missing, string>
 pick = o -> do {
   n <- Option.orFail(o, Missing { what: "gone" }),
   ok("found " ++ Int.toString(n))

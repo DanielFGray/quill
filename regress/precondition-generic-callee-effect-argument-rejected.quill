@@ -9,13 +9,13 @@
 
 apply = (f, x) -> f(x)
 
-check : int -> Effect<{}, never, bool>
+check : int -> Effect<never, never, bool>
 check = n -> ok(true)
 
 needsChecked : (n: int) -> int
   requires apply(check, n)
 needsChecked = n -> n
 
-use : (a: int, b: int) -> Effect<{}, never, int>
+use : (a: int, b: int) -> Effect<never, never, int>
   requires a == b and apply(check, a)
 use = (a, b) -> ok(needsChecked(b))

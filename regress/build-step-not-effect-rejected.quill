@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: build-step-not-effect-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: and int do not unify
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#build-steps. `name <- e` runs the Effect e when the module builds, so e must be an Effect. A plain value is written `name = e`.
+size <- 5
+
+main = ok(())

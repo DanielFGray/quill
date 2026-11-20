@@ -35,7 +35,7 @@ present : string -> int = key -> match find(key) {
   None -> 0,
   Some { value: found } -> 1
 }
-readable : string -> Effect<{}, never, string> = path -> match trySync(() -> read(path)) {
+readable : string -> Effect<never, never, string> = path -> match trySync(() -> read(path)) {
   JsError { message: why } -> ok(why)
 }
 main = do {

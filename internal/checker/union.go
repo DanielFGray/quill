@@ -286,7 +286,7 @@ func (c *Checker) joinOriginNote(sides ...types.Type) string {
 // valueSlotRows reads a row variable in a value slot as the value union over that
 // row (design.md#value-unions). The parser reads a signature variable that fills
 // a row slot anywhere as a row variable everywhere, so `(Option<a>, e) ->
-// Effect<{}, e, a>` arrives with `e` in the argument slot; the union makes it say
+// Effect<never, e, a>` arrives with `e` in the argument slot; the union makes it say
 // what the inferred type of the same unsigned helper says. A variable that fills
 // no row slot is a plain type variable and stays one.
 func (c *Checker) valueSlotRows(t types.Type) types.Type {

@@ -7,7 +7,7 @@
 -- role: must-reject
 -- note: design.md#implication item 10. A host member cannot declare an Effect result (F1), so a foreign function cannot opt out of the declared-pure contract by its type; it enters Effect at the call through sync or trySync (design.md#effect-members).
 import foreign js "./foreign-fixture.mjs" {
-  roll : unit -> Effect<{}, never, int>
+  roll : unit -> Effect<never, never, int>
 }
 f = u -> 0
 main = ok(0)

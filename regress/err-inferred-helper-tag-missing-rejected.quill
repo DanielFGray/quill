@@ -16,7 +16,7 @@ orFail = (option, failure) -> match option {
   Some { value: v } -> ok(v)
 }
 
-both : Effect<{}, (Gone), int> = do {
+both : Effect<never, (Gone), int> = do {
   a <- orFail(Some { value: 1 }, Gone {}),
   b <- orFail(Some { value: 2 }, Late {}),
   ok(a + b)

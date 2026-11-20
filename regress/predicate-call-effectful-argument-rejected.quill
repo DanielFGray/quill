@@ -8,8 +8,8 @@
 -- note: design.md#predicate-aliases. A predicate call is its body with the arguments substituted, so an argument with an effect is refused rather than run once per read.
 import "quill/prelude"
 alias big(n) = n > 10 and n < 100
-probe : (n: int) -> Effect<{}, never, int>
+probe : (n: int) -> Effect<never, never, int>
 probe = n -> ok(n)
-check : (n: int) -> Effect<{}, never, bool>
+check : (n: int) -> Effect<never, never, bool>
 check = n -> ok(big(probe(n)))
 main = ok(())

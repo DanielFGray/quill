@@ -7,6 +7,6 @@
 
 error A { why: string }
 service out : { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit }
-e0 : Effect<{}, A, int>
+e0 : Effect<never, A, int>
 e0 = err(A { why: "q" })
 main : Effect<{ out: { putInt: int -> unit, putBool: bool -> unit, putStr: string -> unit } }, never, unit> = out.putInt(1)

@@ -4,9 +4,9 @@
 -- feature: inferred-kinds
 -- role: must-compile
 -- note: A Quill type's row parameter is known from its constructor body; written value signatures that mention e only in Cell<e, a> (not also in Effect's E) still instantiate e as a row when make and awaitCell are used together. Distinct from foreign-row-parameter-constructor-only: the ValueDecl / TypeSig path, not foreign member schemes.
-type Cell<e, a> = C { await: Effect<{}, e, a> }
-make : Effect<{}, never, Cell<e, int>>
-awaitCell : Cell<e, a> -> Effect<{}, e, a>
+type Cell<e, a> = C { await: Effect<never, e, a> }
+make : Effect<never, never, Cell<e, int>>
+awaitCell : Cell<e, a> -> Effect<never, e, a>
 make = ok(C { await: ok(1) })
 awaitCell = (c) -> match c { C { await: action } -> action }
 main = do {

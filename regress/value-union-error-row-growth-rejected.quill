@@ -7,7 +7,7 @@
 -- role: must-reject
 -- note: a union tail shared with an Effect's error row grows when the error row unifies; the bind of the tail wakes the union's Distinct constraint, which refuses the colliding case (design.md#value-unions).
 type Color = Red | Green
-lift : Effect<{}, e, int> -> (string | e) = w -> "s"
+lift : Effect<never, e, int> -> (string | e) = w -> "s"
 boom = err(Red)
 x = lift(boom)
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

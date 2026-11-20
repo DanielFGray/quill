@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: resource-module-build-error-at-main-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S4: main builds a default that can fail with (Missing)
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#build-failure, grammar.md S4. main builds the default of every label left in its R, so the error of a default's build is main's, and S4 refuses a main that leaves it.
+import "./resource-module-config.quill" as Config
+
+main = do {
+  p <- Config.current(()),
+  ok(())
+}

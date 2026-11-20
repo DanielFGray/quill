@@ -37,10 +37,10 @@ import foreign js global {
 import runtime {
   type Abort,
   type AbortSignal,
-  newAbort : unit -> Effect<{}, never, Abort> as "AbortNew",
+  newAbort : unit -> Effect<never, never, Abort> as "AbortNew",
   signalOf : Abort -> AbortSignal as "AbortSignalOf",
-  abort : Abort -> Effect<{}, never, unit> as "AbortRun",
-  OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>
+  abort : Abort -> Effect<never, never, unit> as "AbortRun",
+  pure OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>
 }
 
 pub type Method = Get | Head | Post | Put | Patch | Delete | Options
@@ -60,16 +60,16 @@ pub error BodyFailed { url: string, message: string }
 pub alias Response = {
   status: int,
   headers: Array<Header>,
-  body: Effect<{}, (BodyFailed), Step<bytes>>
+  body: Effect<never, (BodyFailed), Step<bytes>>
 }
 
 pub alias HttpSurface = {
-  send: Request -> Effect<{}, (RequestFailed), Response>
+  send: Request -> Effect<never, (RequestFailed), Response>
 }
 
 pub service http : HttpSurface default hostHttp
 
-pub hostHttp : Effect<{}, never, { http: HttpSurface }>
+pub hostHttp : Effect<never, never, { http: HttpSurface }>
 hostHttp = ok({ http: { send: fetchResponse } })
 
 -- body is the response body as a stream. Like process's accessors, it binds the
@@ -96,7 +96,7 @@ pub alias Reply = { status: int, headers: Array<Header>, body: Array<bytes> }
 
 -- testHttpLayer answers each request with the reply that serve gives for it, so a
 -- test can read the request, and fail it with RequestFailed.
-pub testHttpLayer : (Request -> Effect<{}, (RequestFailed), Reply>) -> Effect<{}, never, { http: HttpSurface }>
+pub testHttpLayer : (Request -> Effect<never, (RequestFailed), Reply>) -> Effect<never, never, { http: HttpSurface }>
 testHttpLayer = serve -> ok({ http: { send: request -> do {
   reply <- serve(request),
   left <- ok(Ref.new(reply.body)),
@@ -105,7 +105,7 @@ testHttpLayer = serve -> ok({ http: { send: request -> do {
 
 -- replyPull answers one chunk per pull. The chunks left live in a Ref made by the
 -- send, because a pull is one Effect run again at each step.
-replyPull : Ref<Array<bytes>> -> Effect<{}, (BodyFailed), Step<bytes>>
+replyPull : Ref<Array<bytes>> -> Effect<never, (BodyFailed), Step<bytes>>
 replyPull = left -> do {
   rest <- ok(Ref.get(left)),
   match rest {
@@ -119,7 +119,7 @@ replyPull = left -> do {
 
 -- fetchResponse sends the request and registers the body's release on the current
 -- scope. A response with no body (a HEAD, a 204) has a pull that answers End.
-fetchResponse : Request -> Effect<{}, (RequestFailed), Response>
+fetchResponse : Request -> Effect<never, (RequestFailed), Response>
 fetchResponse = request -> do {
   answer <- match start(request) {
     JsError { message: why } -> err(RequestFailed { url: request.url, message: why })
@@ -135,14 +135,14 @@ fetchResponse = request -> do {
   ok({ status: statusOf(answer), headers: headerList(entriesOf(headersOf(answer))), body: pull })
 }
 
-start : Request -> Effect<{}, (JsError), HostResponse>
+start : Request -> Effect<never, (JsError), HostResponse>
 start = request -> do {
   control <- newAbort(()),
   OnInterrupt(fetching(request, signalOf(control)), () -> abort(control))
 }
 
 -- fetching is the host's fetch, which rejects when its signal aborts.
-fetching : (Request, AbortSignal) -> Effect<{}, (JsError), HostResponse>
+fetching : (Request, AbortSignal) -> Effect<never, (JsError), HostResponse>
 fetching = (request, signal) -> {
   let method = methodName(request.method);
   let headers = Array.map(request.headers, h -> [h.name, h.value]);
@@ -155,7 +155,7 @@ fetching = (request, signal) -> {
 -- readerPull reads the next chunk. A read that rejects is a body that broke off,
 -- which a long stream meets when its connection drops, so it is BodyFailed and
 -- not a defect.
-readerPull : (string, Reader) -> Effect<{}, (BodyFailed), Step<bytes>>
+readerPull : (string, Reader) -> Effect<never, (BodyFailed), Step<bytes>>
 readerPull = (url, reader) -> do {
   step <- match tryPromise(() -> readChunk(reader)) {
     JsError { message: why } -> err(BodyFailed { url: url, message: why })
@@ -165,7 +165,7 @@ readerPull = (url, reader) -> do {
 
 -- release cancels the reader, which ends the body and lets the host close the
 -- connection. A cancel of a body that already broke off rejects, and is ignored.
-release : Reader -> Effect<{}, never, unit>
+release : Reader -> Effect<never, never, unit>
 release = reader -> match do {
   cancelled <- tryPromise(() -> cancelReader(reader)),
   ok(())

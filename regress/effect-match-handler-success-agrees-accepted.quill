@@ -7,8 +7,8 @@
 -- note: an Effect match whose handler success matches the guarded effect's is accepted (ts-398b14).
 error Boom { why: string }
 
-e3 : Effect<{}, (Boom), int>
+e3 : Effect<never, (Boom), int>
 e3 = ok(0)
 
-e4 : Effect<{}, never, int>
+e4 : Effect<never, never, int>
 e4 = match e3 { Boom { why: w } -> ok(1) }

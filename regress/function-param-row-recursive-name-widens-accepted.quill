@@ -7,8 +7,8 @@
 -- note: design.md#effect-rows-open-at-each-use. A recursive call of a name with a signature instantiates it, so a callee with no failures stands inside a recursive body that allows (A).
 
 error A { why: string }
-quiet : int -> Effect<{}, never, int>
+quiet : int -> Effect<never, never, int>
 quiet = n -> ok(n)
-walk : int -> Effect<{}, (A), int>
+walk : int -> Effect<never, (A), int>
 walk = n -> if n <= 0 then quiet(n) else walk(n - 1)
 main = ok(0)

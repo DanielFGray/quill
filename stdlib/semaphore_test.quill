@@ -4,7 +4,7 @@ import "quill/concurrency" { forEach, race, Unbounded }
 import "quill/resource" { makeDeferred, awaitDeferred, succeedDeferred }
 
 -- note appends to a log kept in a Ref.
-note : (Ref<Array<int>>, int) -> Effect<{}, never, unit>
+note : (Ref<Array<int>>, int) -> Effect<never, never, unit>
 note = (log, entry) -> do {
   ok(Ref.set(log, [...Ref.get(log), entry])),
   ok(())

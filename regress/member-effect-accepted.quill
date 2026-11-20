@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: member-effect-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#module-members. stamp calls a foreign member through sync, so it is a member whose result is an Effect, and S31 accepts it. width touches no foreign member, so it is a pure export and S31 does not read it.
+import foreign js global {
+  isoNow : unit -> string as "Date.prototype.toISOString"
+}
+
+pub stamp : unit -> Effect<never, never, string>
+stamp = u -> sync(() -> isoNow(u))
+
+pub width : string -> int
+width = s -> String.length(s)

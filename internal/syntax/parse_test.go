@@ -231,7 +231,7 @@ var productionCases = []productionCase{
 	{"P5", "x=2.0", "value x=float(2.0)"},
 	{"P6", `x="quill"`, `value x=string("quill")`},
 	{"P7", "x=()", "value x=unit"},
-	{"P8", "x:Effect<{}, never, int>", "signature x=Effect({},never,int)"},
+	{"P8", "x:Effect<never, never, int>", "signature x=Effect({},never,int)"},
 	{"P9", "x=a->b", "value x=lambda(a,name(b))"},
 	{"P10", `x="quill\nlang"`, `value x=string("quill\nlang")`},
 	{"P11", "x=1\ny=2", "value x=int(1);value y=int(2)"},
@@ -269,6 +269,7 @@ var productionCases = []productionCase{
 	{"P17g", "let stacksafe count=n->if n==0 then 0 else 1+count(n-1)", "stacksafe count=lambda(n,if(==(name(n),int(0)),int(0),+(int(1),call(name(count),-(name(n),int(1))))))"},
 	{"P17e", `test "alerts post" = 1`, `test "alerts post"=int(1)`},
 	{"P17f", `rejects "lacks mayRead" { 1 }`, `rejects "lacks mayRead"{int(1)}`},
+	{"P17i", "cell <- ok(Ref.new(0))", "cell<-call(name(ok),call(select(name(Ref),new),int(0)))"},
 	{"P18", "type Shape=|Rect{width:float,height:float}", "adt Shape=Rect{width:float,height:float}"},
 	{"P19", "error Stop{message:string}", "error Stop{message:string}"},
 	{"P19a", "x=Rect{width:2.0}", "value x=construct(name(Rect),width:float(2.0))"},
@@ -284,6 +285,8 @@ var productionCases = []productionCase{
 	{"P19l", "import foreign js global { assume size : string -> int where n -> n >= 0 }", "foreign js global{assume size:(string -> int where n -> n >= 0)}"},
 	{"P19m", "import runtime { tick : unit -> int as \"Tick\" }", "runtime{tick:(unit -> int) as \"Tick\"}"},
 	{"P19n", "import runtime { type Scope }", "runtime{type Scope}"},
+	{"P19n", "import runtime { pure tick : unit -> int as \"Tick\" }", `runtime{pure tick:(unit -> int) as "Tick"}`},
+	{"P19q", "import foreign js global { pure floor : float -> float as \"Math.floor\", pure assume half : float -> float, pure : int }", `foreign js global{pure floor:(float -> float) as "Math.floor",pure assume half:(float -> float),pure:int}`},
 	{"P19g", "import foreign js global { type Table<a>, format : Date -> string as \"formatISO\" }", `foreign js global{type Table<a>,format:(Date -> string) as "formatISO"}`},
 	{"P19h", "import foreign js global { method stamp : Date -> Date, property epochMillis : Date -> int, default parse : string -> Date }", "foreign js global{method stamp:(Date -> Date),property epochMillis:(Date -> int),default parse:(string -> Date)}"},
 	{"P19i", "import foreign js global { method stamp : Date -> Date }", "foreign js global{method stamp:(Date -> Date)}"},
@@ -297,11 +300,11 @@ var productionCases = []productionCase{
 	{"P23a", "type Range = { start: int, end: int } where r -> r.start < r.end", "refined Range={start:int|{end:int|never}} where r -> <(select(name(r),start),select(name(r),end))"},
 	{"P23b", "x:(int, string)", "signature x=(int, string)"},
 	{"P23b", "x:(int, string, bool)", "signature x=(int, string, bool)"},
-	{"P24", "x:Effect<{}, never, int>", "signature x=Effect({},never,int)"},
+	{"P24", "x:Effect<never, never, int>", "signature x=Effect({},never,int)"},
 	{"P25", "x:{file:bytes}", "signature x={file:bytes|never}"},
 	{"P25a", "x:{sql, file:bytes}", "signature x={sql:sql|{file:bytes|never}}"},
 	{"P26", "x:(ParseError|NoSuchFile)", "signature x=union(ParseError,NoSuchFile)"},
-	{"P24a", "x:Effect<{}, ParseError|NoSuchFile, int>", "signature x=Effect({},union(ParseError,NoSuchFile),int)"},
+	{"P24a", "x:Effect<never, ParseError|NoSuchFile, int>", "signature x=Effect({},union(ParseError,NoSuchFile),int)"},
 	{"P27", "x:{file:bytes|r}", "signature x={file:bytes|row(r)}"},
 	{"P28", "x:Shape", "signature x=Shape"},
 	{"P29", "x:float", "signature x=float"},
@@ -373,8 +376,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 146 {
-		t.Fatalf("have %d cases, want 146", len(productionCases))
+	if len(productionCases) != 149 {
+		t.Fatalf("have %d cases, want 149", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {
@@ -534,7 +537,7 @@ func TestUnionQuestionDefersS13(t *testing.T) {
 }
 
 func TestSingletonUnionInEffectErrorSlotIsARow(t *testing.T) {
-	file, diagnostics := syntax.Parse("single-error.quill", "run : Effect<{}, (DecodeError), string>")
+	file, diagnostics := syntax.Parse("single-error.quill", "run : Effect<never, (DecodeError), string>")
 	if len(diagnostics) != 0 {
 		t.Fatalf("a singleton error row was rejected: %v", diagnostics)
 	}
@@ -581,7 +584,7 @@ func TestD28aAndReservedNames(t *testing.T) {
 	if got := describeFile(file); got != "value x=lambda(y,call(name(f),name(x)))" {
 		t.Fatalf("lambda call = %s", got)
 	}
-	file, diagnostics = syntax.Parse("main.quill", "main:Effect<{}, never, unit>=ok(())")
+	file, diagnostics = syntax.Parse("main.quill", "main:Effect<never, never, unit>=ok(())")
 	if len(diagnostics) != 0 {
 		t.Fatal(diagnostics)
 	}
@@ -1024,7 +1027,7 @@ func TestDelimitedLists(t *testing.T) {
 		{"x=Point{x:1,y:2,}", "value x=construct(name(Point),x:int(1),y:int(2))"},
 		{"x=match a{Point{x:n,}->n,}", "value x=match(name(a),Point{x:n}:name(n))"},
 		{"error Stop{message:string,}", "error Stop{message:string}"},
-		{"x:Effect<{},never,int,>", "signature x=Effect({},never,int)"},
+		{"x:Effect<never,never,int,>", "signature x=Effect({},never,int)"},
 		{"x:{file:bytes,|r}", "signature x={file:bytes|row(r)}"},
 	} {
 		file, diagnostics := syntax.Parse("list.quill", c.source)
@@ -1401,6 +1404,8 @@ func describeFile(file *syntax.File) string {
 			parts = append(parts, "test "+strconv.Quote(d.Name)+"="+describeExpr(d.Body))
 		case *syntax.RejectsDecl:
 			parts = append(parts, "rejects "+strconv.Quote(d.Diagnostic)+"{"+describeExpr(d.Body)+"}")
+		case *syntax.BuildStepDecl:
+			parts = append(parts, d.Name+"<-"+describeExpr(d.Body))
 		case *syntax.ServiceDecl:
 			prefix := "service "
 			if d.Public {
@@ -1553,6 +1558,9 @@ func describeParams(params []types.Param, file *syntax.File) string {
 // or the `type` head, the name, the signature, and the alias when there is one.
 func describeForeignMember(member syntax.ForeignMember, file *syntax.File) string {
 	var b strings.Builder
+	if member.Pure {
+		b.WriteString("pure ")
+	}
 	if member.Assume {
 		b.WriteString("assume ")
 	}
@@ -1847,9 +1855,9 @@ func parseSignatureType(t *testing.T, typeText string) (types.Type, []syntax.Uni
 
 func TestBareTypeArgumentSpellingsMatchParenthesised(t *testing.T) {
 	cases := [][2]string{
-		{"Effect<{}, A | B, int>", "Effect<{}, (A | B), int>"},
-		{"Effect<{}, A | B | e, int>", "Effect<{}, (A | B | e), int>"},
-		{"Effect<{}, A, int>", "Effect<{}, (A), int>"},
+		{"Effect<never, A | B, int>", "Effect<never, (A | B), int>"},
+		{"Effect<never, A | B | e, int>", "Effect<never, (A | B | e), int>"},
+		{"Effect<never, A, int>", "Effect<never, (A), int>"},
 	}
 	for _, c := range cases {
 		bare, bareUnions, bareFile := parseSignatureType(t, c[0])
@@ -1873,16 +1881,16 @@ func TestBareTypeArgumentSpellingsMatchParenthesised(t *testing.T) {
 
 func TestBareUnionInTypeArgumentRefusesArrowMixing(t *testing.T) {
 	for _, text := range []string{
-		"Effect<{}, A | B, int -> int | int>",
-		"Effect<{}, A | B, int | int -> int>",
-		"Effect<{}, A | B -> C, int>",
+		"Effect<never, A | B, int -> int | int>",
+		"Effect<never, A | B, int | int -> int>",
+		"Effect<never, A | B -> C, int>",
 	} {
 		_, diagnostics := syntax.Parse("mix.quill", "run : "+text)
 		if len(diagnostics) == 0 || !strings.Contains(diagnostics[0].Message, "add parentheses") {
 			t.Errorf("%s: want a parenthesise diagnostic, got %v", text, diagnostics)
 		}
 	}
-	if _, diagnostics := syntax.Parse("paren.quill", "run : Effect<{}, A | B, (int -> int) | int>"); len(diagnostics) != 0 {
+	if _, diagnostics := syntax.Parse("paren.quill", "run : Effect<never, A | B, (int -> int) | int>"); len(diagnostics) != 0 {
 		t.Errorf("a parenthesised function member was rejected: %v", diagnostics)
 	}
 }

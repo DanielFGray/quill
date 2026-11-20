@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: member-not-effect-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S31: stamp touches a foreign import or module state
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#module-members. stamp is an export that calls a foreign member, so it is a member of its module's service, and a member returns an Effect so its call has an R for the label. Its result is a string, so it is refused.
+import foreign js global {
+  isoNow : unit -> string as "Date.prototype.toISOString"
+}
+
+pub stamp : unit -> string
+stamp = u -> isoNow(u)

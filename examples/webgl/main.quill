@@ -22,7 +22,7 @@ failUnless = (passed, failure) -> match passed {
   false -> err(failure)
 }
 
-createContext : Canvas -> Effect<{}, NoContext, GL>
+createContext : Canvas -> Effect<never, NoContext, GL>
 -- Workaround F5: comparisons provide bool values in record expressions.
 createContext = node -> do {
   contextOption <- sync(() -> getContext(node, "webgl2", {
@@ -38,7 +38,7 @@ createContext = node -> do {
   ok(gl)
 }
 
-compileShader : (GL, int, string, string) -> Effect<{}, (ShaderCreateFailed | ShaderCompileFailed), ShaderHandle>
+compileShader : (GL, int, string, string) -> Effect<never, (ShaderCreateFailed | ShaderCompileFailed), ShaderHandle>
 compileShader = (gl, kind, stage, source) -> do {
   shaderOption <- sync(() -> createShader(gl, kind)),
   shader <- Option.orFail(shaderOption, ShaderCreateFailed { stage: stage }),
@@ -50,7 +50,7 @@ compileShader = (gl, kind, stage, source) -> do {
 
 type Shader = { program: ProgramHandle, angle: UniformHandle }
 
-createShaderProgram : (GL, string, string) -> Effect<{}, (ShaderCreateFailed | ShaderCompileFailed | ProgramCreateFailed | ProgramLinkFailed | MissingUniform), Shader>
+createShaderProgram : (GL, string, string) -> Effect<never, (ShaderCreateFailed | ShaderCompileFailed | ProgramCreateFailed | ProgramLinkFailed | MissingUniform), Shader>
 createShaderProgram = (gl, vertexSource, fragmentSource) -> do {
   vertex <- compileShader(gl, vertexShaderType(gl), "vertex", vertexSource),
   fragment <- compileShader(gl, fragmentShaderType(gl), "fragment", fragmentSource),
@@ -68,7 +68,7 @@ createShaderProgram = (gl, vertexSource, fragmentSource) -> do {
 
 type Mesh = { vao: VertexArrayHandle, vbo: BufferHandle, ibo: BufferHandle, vertices: Float32Buffer, indices: Uint32Buffer, indexCount: int }
 
-createMesh : GL -> Effect<{}, BufferCreateFailed, Mesh>
+createMesh : GL -> Effect<never, BufferCreateFailed, Mesh>
 createMesh = gl -> do {
   vaoOption <- sync(() -> createVertexArray(gl)),
   vao <- Option.orFail(vaoOption, BufferCreateFailed { resource: "vertex array" }),
@@ -103,7 +103,7 @@ createMesh = gl -> do {
   })
 }
 
-drawMesh : (GL, Shader, Mesh, float) -> Effect<{}, never, unit>
+drawMesh : (GL, Shader, Mesh, float) -> Effect<never, never, unit>
 drawMesh = (gl, shader, mesh, timestamp) -> match shader {
   Shader { program: program, angle: angle } -> match mesh {
     Mesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
@@ -115,7 +115,7 @@ drawMesh = (gl, shader, mesh, timestamp) -> match shader {
   }
 }
 
-disposeMesh : (GL, Mesh) -> Effect<{}, never, unit>
+disposeMesh : (GL, Mesh) -> Effect<never, never, unit>
 disposeMesh = (gl, mesh) -> match mesh {
   Mesh { vao: vao, vbo: vertexBuffer, ibo: indexBuffer, vertices: vertices, indices: indices, indexCount: count } -> do {
     sync(() -> deleteVertexArray(gl, vao)),
@@ -124,7 +124,7 @@ disposeMesh = (gl, mesh) -> match mesh {
   }
 }
 
-renderFrame : (GL, Shader, Mesh) -> Effect<{}, never, unit>
+renderFrame : (GL, Shader, Mesh) -> Effect<never, never, unit>
 renderFrame = (gl, shader, mesh) -> do {
   timestamp <- promise(() -> nextFrame(())),
   sync(() -> viewport(gl, 0, 0, 256, 256)),
@@ -136,7 +136,7 @@ renderFrame = (gl, shader, mesh) -> do {
 
 -- The boundary: a missing canvas, context or resource ends setup and draws nothing,
 -- as the program has always done. The error's tag says which step failed.
-start : Effect<{}, (NoCanvas | NoContext | ShaderCreateFailed | ShaderCompileFailed | ProgramCreateFailed | ProgramLinkFailed | MissingUniform | BufferCreateFailed), unit>
+start : Effect<never, (NoCanvas | NoContext | ShaderCreateFailed | ShaderCompileFailed | ProgramCreateFailed | ProgramLinkFailed | MissingUniform | BufferCreateFailed), unit>
 start = do {
   canvasOption <- ok(canvas("canvas")),
   node <- Option.orFail(canvasOption, NoCanvas { id: "canvas" }),

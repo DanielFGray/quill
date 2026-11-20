@@ -15,16 +15,16 @@ import "quill/semaphore" { make, withPermit }
 import "quill/clock" { ClockSurface }
 import "quill/resource" { Deferred, makeDeferred, awaitDeferred, succeedDeferred }
 import runtime {
-  OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>,
-  Settle : unit -> Effect<{}, never, unit>
+  pure OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>,
+  pure Settle : unit -> Effect<never, never, unit>
 }
 
 alias Sleeper = { at: int, seq: int, latch: Deferred<unit> }
 alias Schedule = { now: int, next: int, sleepers: Array<Sleeper> }
 
 pub alias TestClockSurface = {
-  adjust: int -> Effect<{}, never, unit>,
-  setTime: int -> Effect<{}, never, unit>
+  adjust: int -> Effect<never, never, unit>,
+  setTime: int -> Effect<never, never, unit>
 }
 
 pub service testClock : TestClockSurface
@@ -32,7 +32,7 @@ pub service testClock : TestClockSurface
 -- Provide it with `provide { testClockLayer } in body`. Each provide makes a new
 -- clock at time 0. One adjust or setTime runs at a time, so two concurrent calls
 -- wake the sleepers in one total order.
-pub testClockLayer : Effect<{}, never, { clock: ClockSurface, testClock: TestClockSurface }>
+pub testClockLayer : Effect<never, never, { clock: ClockSurface, testClock: TestClockSurface }>
 testClockLayer = do {
   gate <- make(1),
   state <- ok(Ref.new({ now: 0, next: 0, sleepers: [] })),
@@ -53,7 +53,7 @@ testClockLayer = do {
 
 -- A sleeper that is interrupted leaves the schedule, so a later adjust does not
 -- complete a latch nobody waits on.
-sleep : (Ref<Schedule>, int) -> Effect<{}, never, unit>
+sleep : (Ref<Schedule>, int) -> Effect<never, never, unit>
 sleep = (state, ms) -> if ms <= 0 then ok(()) else do {
   s <- ok(Ref.get(state)),
   latch <- makeDeferred(()),
@@ -71,7 +71,7 @@ let rec insert = (sleepers, entry) -> match sleepers {
     else [entry, first, ...rest]
 }
 
-forget : (Ref<Schedule>, int) -> Effect<{}, never, unit>
+forget : (Ref<Schedule>, int) -> Effect<never, never, unit>
 forget = (state, seq) -> do {
   s <- ok(Ref.get(state)),
   ok(Ref.set(state, {
@@ -81,7 +81,7 @@ forget = (state, seq) -> do {
   }))
 }
 
-runTo : (Ref<Schedule>, int) -> Effect<{}, never, unit>
+runTo : (Ref<Schedule>, int) -> Effect<never, never, unit>
 runTo = (state, target) -> do {
   Settle(),
   wake(state, target)
@@ -90,7 +90,7 @@ runTo = (state, target) -> do {
 -- wake completes the earliest sleeper due by target and waits for the fibers that
 -- wake runs, then looks again: a sleeper that one of them registered with a deadline
 -- up to target is due too.
-wake : (Ref<Schedule>, int) -> Effect<{}, never, unit>
+wake : (Ref<Schedule>, int) -> Effect<never, never, unit>
 let rec wake = (state, target) -> do {
   s <- ok(Ref.get(state)),
   match s.sleepers {
@@ -105,7 +105,7 @@ let rec wake = (state, target) -> do {
   }
 }
 
-arrive : (Ref<Schedule>, int) -> Effect<{}, never, unit>
+arrive : (Ref<Schedule>, int) -> Effect<never, never, unit>
 arrive = (state, target) -> do {
   s <- ok(Ref.get(state)),
   ok(Ref.set(state, { now: target, next: s.next, sleepers: s.sleepers }))

@@ -6,14 +6,14 @@ import "quill/resource" { makeDeferred, awaitDeferred, succeedDeferred, forkIn, 
 error Boom { reason: string }
 
 -- note appends to a log kept in a Ref.
-note : (Ref<Array<string>>, string) -> Effect<{}, never, unit>
+note : (Ref<Array<string>>, string) -> Effect<never, never, unit>
 note = (log, entry) -> do {
   ok(Ref.set(log, [...Ref.get(log), entry])),
   ok(())
 }
 
 -- counter answers 1, 2, ... one element per pull, and End after limit.
-counter : (Ref<int>, int) -> Effect<{}, never, Stream.Step<int>>
+counter : (Ref<int>, int) -> Effect<never, never, Stream.Step<int>>
 counter = (cell, limit) -> do {
   v <- ok(Ref.get(cell)),
   if v >= limit then ok(Stream.End) else do {
@@ -30,7 +30,7 @@ pieces = parts -> Array.fold(parts, Stream.fromArray([]), (stream, part) -> Stre
 -- name. It takes say, not the log, because a binding whose type holds a Ref is not
 -- generalized (grammar.md, the value restriction), and its stream must stay open in
 -- R and E.
-logged : (string -> Effect<{}, never, unit>, string, Array<int>) -> Stream<r, e, int>
+logged : (string -> Effect<never, never, unit>, string, Array<int>) -> Stream<r, e, int>
 logged = (say, name, items) -> Stream.fromReader(
   do {
     say("acquire " ++ name),

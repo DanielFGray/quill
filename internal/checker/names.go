@@ -97,17 +97,20 @@ func (s *moduleScope) spellings(id DeclarationID) []string {
 // its module by name. A service is not a member: its label stays bare, because a
 // row has one label space.
 type namespace struct {
-	imp     *syntax.ImportDecl
+	imp *syntax.ImportDecl
+	// module is the identity of the module the namespace names, its resolved path. A
+	// module label the namespace writes is keyed by it (design.md#module-label).
+	module  string
 	members map[string]DeclarationID
 }
 
 // bindNamespace makes `Ns.x` mean members[x], for the namespace Ns that imp
 // declares. A second import under the same namespace adds its members, and a
 // later member of one name wins.
-func (s *moduleScope) bindNamespace(imp *syntax.ImportDecl, members map[string]DeclarationID) {
+func (s *moduleScope) bindNamespace(imp *syntax.ImportDecl, module string, members map[string]DeclarationID) {
 	ns := s.namespaces[imp.Namespace]
 	if ns == nil {
-		ns = &namespace{members: map[string]DeclarationID{}}
+		ns = &namespace{module: module, members: map[string]DeclarationID{}}
 		s.namespaces[imp.Namespace] = ns
 	}
 	ns.imp = imp

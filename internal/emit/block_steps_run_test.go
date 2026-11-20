@@ -34,7 +34,7 @@ type Out = Result { first: int, second: int }
 	}{
 		{
 			name: "a let before the first bind is made once, so one cell counts twice",
-			source: header + `counter : unit -> Effect<{}, never, int>
+			source: header + `counter : unit -> Effect<never, never, int>
 counter = u -> {
   let n = Ref.new(0);
   do {
@@ -53,7 +53,7 @@ main = do {
 		},
 		{
 			name: "a top-level block's leading let is made once",
-			source: header + `step : Effect<{}, never, int> = {
+			source: header + `step : Effect<never, never, int> = {
   let n = Ref.new(0);
   do {
     ok(Ref.set(n, Ref.get(n) + 1)),
@@ -70,7 +70,7 @@ main = do {
 		},
 		{
 			name: "a pure statement between leading lets keeps its place",
-			source: header + `counter : unit -> Effect<{}, never, int>
+			source: header + `counter : unit -> Effect<never, never, int>
 counter = u -> {
   let n = Ref.new(0);
   Ref.set(n, 10);
@@ -108,7 +108,7 @@ main = {
 		},
 		{
 			name: "a let after a bind is made at each run",
-			source: header + `counter : unit -> Effect<{}, never, int>
+			source: header + `counter : unit -> Effect<never, never, int>
 counter = u -> {
   start <- ok(0);
   let n = Ref.new(start);
@@ -165,7 +165,7 @@ type Out = Result { first: int, second: int }
 		},
 		{
 			name: "a do step rebinds a parameter its value reads",
-			source: header + `bump : int -> Effect<{}, never, int>
+			source: header + `bump : int -> Effect<never, never, int>
 bump = x -> do {
   x <- ok(x + 1),
   ok(x * 10)
@@ -202,7 +202,7 @@ main = ok(Result { first: twice(1), second: twice(4) })
 		},
 		{
 			name: "an Effect block's leading let rebinds an earlier one",
-			source: header + `bump : int -> Effect<{}, never, int>
+			source: header + `bump : int -> Effect<never, never, int>
 bump = n -> {
   let x = n;
   let x = x + 1;

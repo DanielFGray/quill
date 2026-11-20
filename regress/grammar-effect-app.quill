@@ -4,4 +4,6 @@
 -- feature: effect-types
 -- role: must-compile
 -- note: FIX of Effect overwrite by design.md#type-parameters pre-pass — reserved Effect keeps its params
-x : Effect<{}, never, int>
+x : Effect<never, never, int>
+
+x = ok(1)

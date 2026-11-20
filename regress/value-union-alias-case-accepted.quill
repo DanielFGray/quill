@@ -12,4 +12,4 @@ g : (Num | bool) -> int = v -> 1
 a = g(1)
 b = g(true)
 alias Num = (int | string)
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

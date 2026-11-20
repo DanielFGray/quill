@@ -8,4 +8,4 @@
 import "./value-union-type-only-import-colors.quill" { Color }
 f : (Color | int) -> int = v -> 1
 n = f(1)
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

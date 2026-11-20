@@ -9,9 +9,9 @@
 -- database (design.md#time).
 import "quill/prelude"
 import runtime {
-  ZoneKnown : string -> bool,
-  ZoneOffset : (string, int) -> int,
-  LocalZone : unit -> Effect<{}, never, string>
+  pure ZoneKnown : string -> bool,
+  pure ZoneOffset : (string, int) -> int,
+  LocalZone : unit -> Effect<never, never, string>
 }
 
 -- `YYYY-MM-DD` naming a real calendar day, leap years included. The year has four
@@ -125,16 +125,16 @@ offsetAt = (zone, ms) -> ZoneOffset(zone.id, ms)
 -- ---------------------------------------------------------------------------
 -- The host's zone, as a capability
 
-pub alias TimeZoneSurface = { local: unit -> Effect<{}, never, Zone> }
+pub alias TimeZoneSurface = { local: unit -> Effect<never, never, Zone> }
 
 -- The zone the host runs in. The default reads it from the host; a test provides
 -- `fixedTimeZone(zone)`.
 pub service timeZone : TimeZoneSurface default hostTimeZone
 
-pub hostTimeZone : Effect<{}, never, { timeZone: TimeZoneSurface }>
+pub hostTimeZone : Effect<never, never, { timeZone: TimeZoneSurface }>
 hostTimeZone = ok({ timeZone: { local: ignored -> do { id <- LocalZone(()), ok(Zone { id }) } } })
 
-pub fixedTimeZone : Zone -> Effect<{}, never, { timeZone: TimeZoneSurface }>
+pub fixedTimeZone : Zone -> Effect<never, never, { timeZone: TimeZoneSurface }>
 fixedTimeZone = zone -> ok({ timeZone: { local: ignored -> ok(zone) } })
 
 -- ---------------------------------------------------------------------------

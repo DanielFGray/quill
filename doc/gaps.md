@@ -54,6 +54,7 @@ regress/foreign-value-no-parameters.quill foreign-trust=1
 regress/host-browser-io-accepted.quill foreign-trust=15
 regress/lemma-proof-lambda-branch.quill opaque-application=1
 regress/lemma-total-proof-parameter-accepted.quill opaque-application=1
+regress/member-effect-accepted.quill foreign-trust=1
 regress/stacksafe-callback-array-accepted.quill foreign-trust=2
 regress/stacksafe-sdk-callback.quill foreign-trust=2
 regress/value-param-alias-accepted.quill assume=1

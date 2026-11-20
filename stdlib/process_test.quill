@@ -15,7 +15,7 @@ limits : { timeLimit: int, outputCap: int }
 limits = { timeLimit: 1000, outputCap: 1000 }
 
 -- exits answers every command with a script that writes out and errs and exits with code.
-exits : (Array<string>, Array<string>, int) -> Command -> Effect<{}, (SpawnFailed), Script>
+exits : (Array<string>, Array<string>, int) -> Command -> Effect<never, (SpawnFailed), Script>
 exits = (out, errs, code) -> c -> ok({ stdout: out, stderr: errs, status: Some { value: Exited { code: code } } })
 
 test "run collects both outputs and the exit code" = provide { scripted: testProcessLayer(exits(["one ", "two"], ["warn"], 3)), testClockLayer } in do {

@@ -14,7 +14,7 @@ const compilers = buildCompilers(dir);
 const smallProgram = (member, call) => `import "quill/prelude"
 import foreign js "./host.js" { bump : ${member} }
 
-loop : (int, int) -> Effect<{}, never, int>
+loop : (int, int) -> Effect<never, never, int>
 loop = (i, acc) -> if i == 0 then ok(acc) else do {
   v <- ${call},
   loop(i - 1, acc + v)
@@ -24,7 +24,7 @@ main = loop(1000, 0)
 `;
 const small = {
   head: smallProgram("int -> int", "sync(() -> bump(i))"),
-  baseline: smallProgram("int -> Effect<{}, never, int>", "bump(i)"),
+  baseline: smallProgram("int -> Effect<never, never, int>", "bump(i)"),
 };
 const hostJs = "export const bump = (x) => x;\n";
 

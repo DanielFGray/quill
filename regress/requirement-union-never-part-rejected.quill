@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: requirement-union-never-part-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: a part of a union R is a module, written by the namespace name its file imports it under
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#r-is-written-as-a-union. never is the empty R, written alone; it is not a part of a union.
+import "./resource-module-counter.quill" as Counter
+
+f : unit -> Effect<never | Counter, never, int>
+f = u -> Counter.bump(())

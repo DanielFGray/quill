@@ -1,0 +1,31 @@
+-- quill-regress
+-- id: build-step-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-steps. `count <- ok(Ref.new(0))` runs when the module builds and binds the Ref. bump reads it, and main and each test build the module before their body, so each test starts from a fresh count.
+error Missed {}
+
+count <- ok(Ref.new(0))
+
+bump : unit -> Effect<never, never, int>
+bump = u -> do {
+  ok(Ref.set(count, Ref.get(count) + 1)),
+  ok(Ref.get(count))
+}
+
+test "the first test starts at zero" = do {
+  n <- bump(()),
+  if n == 1 then ok(()) else err(Missed {})
+}
+
+test "the second test builds again" = do {
+  n <- bump(()),
+  if n == 1 then ok(()) else err(Missed {})
+}
+
+main = do {
+  n <- bump(()),
+  ok(())
+}

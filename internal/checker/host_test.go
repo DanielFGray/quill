@@ -12,7 +12,7 @@ import (
 func TestBrowserBuildRefusesServerHostModules(t *testing.T) {
 	sources := map[string]string{
 		"/app/main.quill":   "import \"./lib.quill\" { f }\nmain = f(())\n",
-		"/app/lib.quill":    "import \"quill/process\" { Command }\npub f : unit -> Effect<{}, never, unit>\nf = u -> ok(())\n",
+		"/app/lib.quill":    "import \"quill/process\" { Command }\npub f : unit -> Effect<never, never, unit>\nf = u -> ok(())\n",
 		"/app/direct.quill": "import foreign js \"node:os\" { hostname : unit -> string }\npub g : unit -> string\ng = u -> hostname(())\n",
 		"/app/web.quill":    "import foreign js global { now : unit -> float as \"Date.now\" }\nimport \"quill/stream\" { fromArray }\npub h : unit -> float\nh = u -> now(())\n",
 	}

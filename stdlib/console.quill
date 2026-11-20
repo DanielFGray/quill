@@ -8,27 +8,27 @@ import foreign js global {
 }
 
 pub alias ConsoleSurface = {
-  log: string -> Effect<{}, never, unit>,
-  error: string -> Effect<{}, never, unit>
+  log: string -> Effect<never, never, unit>,
+  error: string -> Effect<never, never, unit>
 }
 
 pub service console : ConsoleSurface default hostConsole
 
-pub hostConsole : Effect<{}, never, { console: ConsoleSurface }>
+pub hostConsole : Effect<never, never, { console: ConsoleSurface }>
 hostConsole = ok({ console: { log: line -> sync(() -> writeOut(line)), error: line -> sync(() -> writeErr(line)) } })
 
 -- A Line is one line a program wrote, and the output it went to.
 pub type Line = Stdout { text: string } | Stderr { text: string }
 
 pub alias TestConsoleSurface = {
-  lines: unit -> Effect<{}, never, Array<Line>>
+  lines: unit -> Effect<never, never, Array<Line>>
 }
 
 pub service testConsole : TestConsoleSurface
 
 -- Provide it with `provide { testConsoleLayer } in body`. Each provide starts with no
 -- lines, and testConsole.lines(()) answers every line written since, in order.
-pub testConsoleLayer : Effect<{}, never, { console: ConsoleSurface, testConsole: TestConsoleSurface }>
+pub testConsoleLayer : Effect<never, never, { console: ConsoleSurface, testConsole: TestConsoleSurface }>
 testConsoleLayer = do {
   written <- ok(Ref.new([])),
   ok({
@@ -42,7 +42,7 @@ testConsoleLayer = do {
 
 -- record reads the cell inside its do block, so the line lands when the write runs,
 -- not when the call that builds it is evaluated.
-record : (Ref<Array<Line>>, Line) -> Effect<{}, never, unit>
+record : (Ref<Array<Line>>, Line) -> Effect<never, never, unit>
 record = (written, line) -> do {
   before <- ok(Ref.get(written)),
   ok(Ref.set(written, [...before, line]))

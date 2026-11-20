@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: resource-module-counter
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-steps. A module whose build step makes a Ref is a resource module, and bump, which reads that state, is a member. The cases named resource-module-* import it.
+count <- ok(Ref.new(0))
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  n <- ok(Ref.get(count)),
+  ok(Ref.set(count, n + 1)),
+  ok(n + 1)
+}

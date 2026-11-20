@@ -138,7 +138,7 @@ main = ok(())
 
 func TestFalseEffectResultGuaranteeRejected(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-bad : (ignored: unit) -> Effect<{}, never, int where result -> result >= 0>
+bad : (ignored: unit) -> Effect<never, never, int where result -> result >= 0>
 bad = ignored -> ok(-1)
 main = ok(())
 `)
@@ -149,7 +149,7 @@ main = ok(())
 
 func TestEffectResultGuaranteeStillRequiresAnEffectResult(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-invalid : (ignored: unit) -> Effect<{}, never, int where result -> result >= 0>
+invalid : (ignored: unit) -> Effect<never, never, int where result -> result >= 0>
 invalid = ignored -> 0
 main = ok(())
 `)
@@ -160,9 +160,9 @@ main = ok(())
 
 func TestEffectResultGuaranteeFlowsOnlyAfterSuccessfulBind(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-count : (n: int) -> Effect<{}, never, int where result -> result >= 0>
+count : (n: int) -> Effect<never, never, int where result -> result >= 0>
 count = n -> ok(if n >= 0 then n else 0)
-zero : (ignored: unit) -> Effect<{}, never, int where result -> result >= 0>
+zero : (ignored: unit) -> Effect<never, never, int where result -> result >= 0>
 zero = ignored -> ok(0)
 
 nonnegative : (n: int) -> unit requires n >= 0
@@ -403,10 +403,10 @@ sum = xs -> Seq.fold(0..Array.length(xs), 0, (acc, i) -> acc + get(xs, i))
 
 func TestRequiresChecksArgumentsAndBranchFacts(t *testing.T) {
 	accepted := []string{
-		`consume : (x: int) -> Effect<{}, never, unit> requires x > 0
+		`consume : (x: int) -> Effect<never, never, unit> requires x > 0
 consume = x -> ok(())
 result = consume(3)`,
-		`consume : (x: int) -> Effect<{}, never, unit> requires x > 0
+		`consume : (x: int) -> Effect<never, never, unit> requires x > 0
 consume = x -> ok(())
 run = x -> if x > 0 then consume(x) else ok(())`,
 	}
@@ -417,7 +417,7 @@ run = x -> if x > 0 then consume(x) else ok(())`,
 		}
 	}
 
-	_, diagnostics := checkSource(t, `consume : (x: int) -> Effect<{}, never, unit> requires x > 0
+	_, diagnostics := checkSource(t, `consume : (x: int) -> Effect<never, never, unit> requires x > 0
 consume = x -> ok(())
 run = y -> consume(y)`)
 	if !hasDiagnostic(diagnostics, "call", "consume requires y > 0, which is not known here") {
@@ -434,14 +434,14 @@ read = path -> if path != "" then do { value <- file.readFile(path), ok(value) }
 }
 
 func TestBranchBoundsBelongToTheirBinding(t *testing.T) {
-	_, diagnostics := checkSource(t, `consume : (n: int) -> Effect<{}, never, unit> requires n > 0
+	_, diagnostics := checkSource(t, `consume : (n: int) -> Effect<never, never, unit> requires n > 0
 consume = n -> ok(())
 run = x -> if x > 0 then (x -> consume(x))(-1) else ok(())`)
 	if !hasDiagnostic(diagnostics, "call", "consume requires x > 0, which is not known here") {
 		t.Fatalf("a shadowing lambda must not inherit the outer interval: %v", diagnostics)
 	}
 
-	_, diagnostics = checkSource(t, `consume : (n: int) -> Effect<{}, never, unit> requires n > 0
+	_, diagnostics = checkSource(t, `consume : (n: int) -> Effect<never, never, unit> requires n > 0
 consume = n -> ok(())
 run = x -> if x > 0 then consume(x) else ok(())`)
 	if len(diagnostics) != 0 {
@@ -457,7 +457,7 @@ run = x -> if x > 0 then consume(x) else ok(())`)
 func TestCheckFactNarrowsAndDischarges(t *testing.T) {
 	guarded := `
 service file : { readFile: (path: string) -> string requires isPublic(path) }
-isPublic : string -> Effect<{}, never, bool>
+isPublic : string -> Effect<never, never, bool>
 isPublic = path -> ok(true)
 read = path -> do {
   public <- isPublic(path),
@@ -472,7 +472,7 @@ main = do { text <- read("a.txt"), ok(text) }
 
 	unguarded := `
 service file : { readFile: (path: string) -> string requires isPublic(path) }
-isPublic : string -> Effect<{}, never, bool>
+isPublic : string -> Effect<never, never, bool>
 isPublic = path -> ok(true)
 read = path -> do { value <- file.readFile(path), ok(value) }
 main = do { text <- read("a.txt"), ok(text) }
@@ -484,7 +484,7 @@ main = do { text <- read("a.txt"), ok(text) }
 
 	boundUntested := `
 service file : { readFile: (path: string) -> string requires isPublic(path) }
-isPublic : string -> Effect<{}, never, bool>
+isPublic : string -> Effect<never, never, bool>
 isPublic = path -> ok(true)
 read = path -> do { ok <- isPublic(path), file.readFile(path) }
 main = do { text <- read("a.txt"), ok(text) }
@@ -501,7 +501,7 @@ main = do { text <- read("a.txt"), ok(text) }
 func TestCheckFactDoesNotLeakToShadowedArgument(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 service file : { readFile: (path: string) -> string requires isPublic(path) }
-isPublic : string -> Effect<{}, never, bool>
+isPublic : string -> Effect<never, never, bool>
 isPublic = path -> ok(true)
 read = path -> do {
   public <- isPublic(path),
@@ -915,7 +915,7 @@ func TestBoundBoolWidensInEffectRecordField(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import "quill/prelude"
 
-f : bool -> Effect<{}, never, { b: bool }>
+f : bool -> Effect<never, never, { b: bool }>
 f = c -> if c then do { v <- ok(true), ok({ b: v }) } else ok({ b: false })
 
 main = f(true)
@@ -932,7 +932,7 @@ func TestBoundBoolWidensAsMatchScrutinee(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import "quill/prelude"
 
-h : Effect<{}, never, string>
+h : Effect<never, never, string>
 h = do { v <- ok(false), match v { true -> ok("a"), false -> ok("b") } }
 
 main = h
@@ -948,10 +948,10 @@ func TestBoundBoolWidensInArrayAndTupleElement(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import "quill/prelude"
 
-asArray : Effect<{}, never, Array<bool>>
+asArray : Effect<never, never, Array<bool>>
 asArray = do { v <- ok(true), ok([v, false]) }
 
-asTuple : Effect<{}, never, (bool, int)>
+asTuple : Effect<never, never, (bool, int)>
 asTuple = do { v <- ok(false), ok((v, 1)) }
 
 main = do { a <- asArray, t <- asTuple, ok((a, t)) }
@@ -967,7 +967,7 @@ func TestBoundBoolMatchTrueArmEstablishesFact(t *testing.T) {
 	trueArm := `
 import "quill/prelude"
 service file : { readFile: (path: string) -> string requires isPublic(path) }
-isPublic : string -> Effect<{}, never, bool>
+isPublic : string -> Effect<never, never, bool>
 isPublic = path -> ok(true)
 read = path -> do {
   public <- isPublic(path),
@@ -986,7 +986,7 @@ main = do { text <- read("a.txt"), ok(text) }
 	falseArm := `
 import "quill/prelude"
 service file : { readFile: (path: string) -> string requires isPublic(path) }
-isPublic : string -> Effect<{}, never, bool>
+isPublic : string -> Effect<never, never, bool>
 isPublic = path -> ok(true)
 read = path -> do {
   public <- isPublic(path),
@@ -1009,9 +1009,9 @@ func TestStatedRefinedCellDoesNotWiden(t *testing.T) {
 	_, diagnostics := checkSource(t, `
 import "quill/prelude"
 type Pos = int where n -> n > 0
-accept : Ref<int> -> Effect<{}, never, unit>
+accept : Ref<int> -> Effect<never, never, unit>
 accept = w -> ok(())
-keep : (r: Ref<Pos>) -> Effect<{}, never, unit>
+keep : (r: Ref<Pos>) -> Effect<never, never, unit>
 keep = r -> accept(r)
 `)
 	if !hasDiagnostic(diagnostics, "call", "Pos needs n > 0, and a value without it reaches this part") {

@@ -86,14 +86,14 @@ import foreign js global {
   },
   -- Seq is a lazy range; the compiler lowers its only consumer, fold, to a loop.
   Seq : { fold: (Seq<a>, b, (b, a) -> b) -> b },
-  ok : a -> Effect<{}, never, a>,
+  ok : a -> Effect<never, never, a>,
   -- The entry forms (design.md#effect-members). Each takes a thunk, so the host call
   -- happens when the Effect runs. A throw is a defect in sync and promise, a typed
   -- JsError in trySync and tryPromise, and so is a rejection.
-  sync : (unit -> a) -> Effect<{}, never, a>,
-  trySync : (unit -> a) -> Effect<{}, (JsError), a>,
-  promise : (unit -> Promise<a>) -> Effect<{}, never, a>,
-  tryPromise : (unit -> Promise<a>) -> Effect<{}, (JsError), a>,
+  sync : (unit -> a) -> Effect<never, never, a>,
+  trySync : (unit -> a) -> Effect<never, (JsError), a>,
+  promise : (unit -> Promise<a>) -> Effect<never, never, a>,
+  tryPromise : (unit -> Promise<a>) -> Effect<never, (JsError), a>,
   -- The foreign grammar requires a signature and err has no first-class type.
   err : unit,
   -- expect has no first-class type either: a call is checked as a test assertion

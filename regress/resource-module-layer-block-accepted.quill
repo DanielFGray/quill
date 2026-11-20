@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: resource-module-layer-block-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-steps. A top-level do block is an Effect value: to bind it runs none of its steps, so a layer that makes a Ref when it builds is a constant, not a build step, and may be exported (S34 does not apply).
+pub memoryLayer : Effect<never, never, { counter: { get: unit -> int } }>
+pub memoryLayer = do {
+  cell <- ok(Ref.new(3)),
+  ok({ counter: { get: u -> Ref.get(cell) } })
+}
+
+service counter : { get: unit -> int }
+
+main = provide { memoryLayer } in do {
+  n <- counter.get(()),
+  ok(())
+}

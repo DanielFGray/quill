@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: resource-module-alias-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#module-label. A label is the module's identity, written by the namespace name each file gives it. bumpTwice's R names the counter as Counter in its own file, and this file names the same module Tick, so the two unify.
+import "./resource-module-counter.quill" as Tick
+import "./resource-module-alias-a.quill" { bumpTwice }
+
+thrice : unit -> Effect<Tick, never, int>
+thrice = u -> do {
+  a <- bumpTwice(()),
+  Tick.bump(())
+}
+
+main = do {
+  n <- thrice(()),
+  ok(())
+}

@@ -8,4 +8,4 @@
 -- note: in a type slot a plain type variable has no run-time test, so it is not a case; a row variable is the tail (design.md#one-row-variable-per-union).
 error A { why: string }
 f : (a, (A | a)) -> string = (v, w) -> "s"
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

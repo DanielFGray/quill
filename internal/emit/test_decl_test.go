@@ -75,7 +75,7 @@ func TestTestBuildRunsEachTest(t *testing.T) {
 // with no host.
 func TestTestBuildRunsWithProvidedFake(t *testing.T) {
 	source := "service clock : { now: unit -> int }\n" +
-		"fixedClock : Effect<{}, never, { clock: { now: unit -> int } }>\n" +
+		"fixedClock : Effect<never, never, { clock: { now: unit -> int } }>\n" +
 		"fixedClock = ok({ clock: { now: ignored -> 1 } })\n" +
 		"test \"reads the fake clock\" = provide { fixedClock } in do {\n" +
 		"  now <- clock.now(),\n" +
@@ -110,7 +110,7 @@ func TestTestNeedingServiceWithoutProvideIsRefused(t *testing.T) {
 	if len(diagnostics) == 0 {
 		t.Fatal("a test needing a service no provide supplies was accepted")
 	}
-	if !strings.Contains(diagnostics[0].Message, "found clock") {
+	if !strings.Contains(diagnostics[0].Message, "needs clock,") {
 		t.Fatalf("diagnostic does not name the service: %s", diagnostics[0].Message)
 	}
 }

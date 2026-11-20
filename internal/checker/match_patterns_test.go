@@ -148,7 +148,7 @@ func TestMatchGuardSeesPatternBindingsAndMustBeBool(t *testing.T) {
 }
 
 func TestMatchGuardMustBePure(t *testing.T) {
-	_, diagnostics := checkSource(t, `import foreign js global { io : unit -> Effect<{}, never, unit> as "io" }
+	_, diagnostics := checkSource(t, `import foreign js global { io : unit -> Effect<never, never, unit> as "io" }
 use : int -> int
 use = x -> match x { value if io() == ok(()) -> 1, _ -> 0 }`)
 	if !checkDiagHas(diagnostics, "a match guard must be pure") {
@@ -218,19 +218,19 @@ use = x -> match x { 1 | 2 -> needsOne(x), _ -> () }`, "requires x == 1"},
 
 func TestEffectMatchCatchAllAndPartialTagRules(t *testing.T) {
 	_, diagnostics := checkSource(t, `error Stop {message: string}
-work : Effect<{}, (Stop), int> = err(Stop {message: "stop"})
+work : Effect<never, (Stop), int> = err(Stop {message: "stop"})
 main = match work { _ -> ok(0) }`)
 	if len(diagnostics) != 0 {
 		t.Fatalf("effect catch-all should consume its remaining row: %v", diagnostics)
 	}
 	_, diagnostics = checkSource(t, `error Stop {message: string}
-work : Effect<{}, (Stop), int> = err(Stop {message: "stop"})
+work : Effect<never, (Stop), int> = err(Stop {message: "stop"})
 main = match work { Stop {message: "stop"} -> ok(0), _ -> ok(1) }`)
 	if !checkDiagHas(diagnostics, "cannot test part") {
 		t.Fatalf("want partial error-tag refusal, got %v", diagnostics)
 	}
 	_, diagnostics = checkSource(t, `error Stop {message: string}
-work : Effect<{}, (Stop), int> = err(Stop {message: "stop"})
+work : Effect<never, (Stop), int> = err(Stop {message: "stop"})
 main = match work { Stop {message: message} if true -> ok(0), _ -> ok(1) }`)
 	if !checkDiagHas(diagnostics, "Effect matches do not allow guards") {
 		t.Fatalf("want effect guard refusal, got %v", diagnostics)

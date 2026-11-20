@@ -6,6 +6,6 @@
 -- feature: calls
 -- role: must-reject
 -- note: design.md#implication item 10. A function value that returns an Effect is not a pure call, so two applications of it are not one atom and the guard proves nothing about the divisor; an Effect is also not an int, so the comparison fails first.
-f : (unit -> Effect<{}, never, int>) -> int
+f : (unit -> Effect<never, never, int>) -> int
 f = g -> if g(()) > 0 then 10 / g(()) else 0
 main = ok(0)

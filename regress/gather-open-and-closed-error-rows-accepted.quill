@@ -6,7 +6,7 @@
 -- note: Gather over a record whose fields have one open error row (ok) and one closed row (a declared Boom) reduces once and the checker terminates; reducing it again would rename its row tail without end.
 error Boom { why: string }
 
-both : Effect<{}, (Boom), string> -> Effect<{}, (Boom), { count: int, sample: string }>
+both : Effect<never, (Boom), string> -> Effect<never, (Boom), { count: int, sample: string }>
 both = p -> Gather.gather({ count: ok(1), sample: p })
 
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

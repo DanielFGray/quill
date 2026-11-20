@@ -11,4 +11,4 @@ label = v -> match v { n : int -> "int", s : string -> s }
 pub mixed : (n: int) -> string
 mixed = n -> match [n, "s"] { [a, b] -> label(a) ++ "," ++ label(b), _ -> "" }
 
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

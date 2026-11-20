@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: resource-module-host-test-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S24: test "reads the host" needs Member-effect-accepted, and a test runs with no host
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#test-is-an-effect, grammar.md S24. A test builds only a default that reaches no host. The imported module's member reads a foreign import, so its default reaches the host, and a test that calls it without a provide is refused.
+import "./member-effect-accepted.quill" as Lib
+
+test "reads the host" = do {
+  s <- Lib.stamp(()),
+  expect(Lib.width(s) > 0)
+}

@@ -5,7 +5,7 @@
 -- feature: value-unions
 -- role: must-compile
 -- note: a value match whose arms are Effect values of different success types joins them like an if does, through the one branch join (design.md#union-joins).
-pick : bool -> Effect<{}, never, (int | string)>
+pick : bool -> Effect<never, never, (int | string)>
 pick = flag -> match flag { true -> ok(1), false -> ok("s") }
 
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

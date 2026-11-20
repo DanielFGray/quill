@@ -7,7 +7,7 @@
 -- role: must-reject
 -- note: a Distinct failure met while improving a determined type is reported through the one path that marks the constraint reported, so the second take(P.use(n)) does not report it again (design.md#value-unions).
 protocol P<a,b> | a -> b { use: a -> b }
-lift : Effect<{}, e, int> -> (int | e) = w -> 1
+lift : Effect<never, e, int> -> (int | e) = w -> 1
 take : float -> int = v -> 1
 bad = n -> let v = P.use(n) in let u = lift(err(v)) in let x = take(P.use(n)) in let y = take(P.use(n)) in 1
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

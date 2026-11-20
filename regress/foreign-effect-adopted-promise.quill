@@ -10,13 +10,13 @@ import foreign js "./foreign-fixture.mjs" {
   readLater : string -> Promise<string>,
   maybeLater : int -> Promise<Option<string>>
 }
-read : string -> Effect<{}, never, string> = path -> match tryPromise(() -> readLater(path)) {
+read : string -> Effect<never, never, string> = path -> match tryPromise(() -> readLater(path)) {
   JsError { name: failure, message: why } -> ok(failure ++ ": " ++ why)
 }
-fetch : int -> Effect<{}, never, Option<string>> = count -> match tryPromise(() -> maybeLater(count)) {
+fetch : int -> Effect<never, never, Option<string>> = count -> match tryPromise(() -> maybeLater(count)) {
   JsError { message: why } -> ok(None)
 }
-describe : Option<string> -> Effect<{}, never, string> = maybe -> match maybe {
+describe : Option<string> -> Effect<never, never, string> = maybe -> match maybe {
   None -> ok("none"),
   Some { value: answer } -> ok(answer)
 }

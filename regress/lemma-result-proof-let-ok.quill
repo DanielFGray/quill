@@ -9,7 +9,7 @@
 direct : (n: int) -> Proof<0 <= n> requires 0 <= n
 direct = n -> let x = 0 in proof
 
-effectful : (n: int) -> Effect<{}, never, Proof<0 <= n>> requires 0 <= n
+effectful : (n: int) -> Effect<never, never, Proof<0 <= n>> requires 0 <= n
 effectful = n -> ok(let x = 0 in proof)
 
 main = ok(())

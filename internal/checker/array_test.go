@@ -413,7 +413,7 @@ bad : Colour -> int = xs -> match xs { Red -> 0, Green -> 1, [] -> 2, [x, ...res
 func TestArrayPatternOnAnEffect(t *testing.T) {
 	if _, diagnostics := checkSource(t, `
 error Stop { message: string }
-work : Effect<{}, (Stop), Array<int>> = ok([1])
+work : Effect<never, (Stop), Array<int>> = ok([1])
 bad : Array<int> = match work { Stop { message: m } -> [], [] -> [], [x, ...rest] -> [x] }
 `); !hasDiagnostic(diagnostics, "Array", "not array patterns") {
 		t.Fatalf("an array pattern on an Effect was accepted: %v", diagnostics)

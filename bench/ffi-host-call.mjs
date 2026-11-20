@@ -22,7 +22,7 @@ ${member}
 id : int -> int
 id = x -> x
 
-loop : (int, int) -> Effect<{}, never, int>
+loop : (int, int) -> Effect<never, never, int>
 loop = (i, acc) -> if i == 0 then ok(acc) else do {
 ${names.map((n) => `  ${n} <- ${bind},`).join("\n")}
   loop(i - 1, acc + ${names.join(" + ")})
@@ -32,7 +32,7 @@ main = loop(${ITERATIONS}, 0)
 `;
 const sources = {
   head: program(`import foreign js "./host.js" { bump : int -> int }`, "sync(() -> bump(i))"),
-  baseline: program(`import foreign js "./host.js" { bump : int -> Effect<{}, never, int> }`, "bump(i)"),
+  baseline: program(`import foreign js "./host.js" { bump : int -> Effect<never, never, int> }`, "bump(i)"),
   control: program("", "ok(id(i))"),
 };
 const expected = K * (ITERATIONS * (ITERATIONS + 1)) / 2;

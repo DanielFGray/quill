@@ -6,16 +6,16 @@ import "quill/stream" { Stream, Source, Step, Chunk, End }
 import "quill/concurrency" as Concurrency
 
 pub import foreign js global {
-  property size : bytes -> int as "length"
+  pure property size : bytes -> int as "length"
 }
 
 -- A Decoder holds the bytes of a character that a chunk cut short, so making one and
 -- feeding it are Effects.
 import runtime {
   type Decoder,
-  newDecoder : unit -> Effect<{}, never, Decoder> as "Utf8Decoder",
-  decodeChunk : (Decoder, bytes, bool) -> Effect<{}, never, string> as "Utf8Decode",
-  utf8 : string -> bytes as "Utf8Encode"
+  pure newDecoder : unit -> Effect<never, never, Decoder> as "Utf8Decoder",
+  pure decodeChunk : (Decoder, bytes, bool) -> Effect<never, never, string> as "Utf8Decode",
+  pure utf8 : string -> bytes as "Utf8Encode"
 }
 
 -- encode writes text as UTF-8. A lone surrogate is written as U+FFFD.

@@ -166,6 +166,9 @@ func (pr printer) service(name string) *Service {
 
 // row prints a requirement row: out and the services it names, each with its surface.
 func (pr printer) row(reqs []string) string {
+	if len(reqs) == 0 {
+		return "never"
+	}
 	entries := make([]string, len(reqs))
 	for i, name := range reqs {
 		entries[i] = outEntry
@@ -209,7 +212,7 @@ func (pr printer) layer(s *Service, name string, bodies []*Expr) string {
 		members[i] = m.Name + ": " + params + " -> " + pr.operand(bodies[i])
 	}
 	provided := "{ " + s.Name + ": " + surface(s) + " }"
-	return name + " : Effect<{}, never, " + provided + ">\n" +
+	return name + " : Effect<never, never, " + provided + ">\n" +
 		name + " = ok({ " + s.Name + ": { " + strings.Join(members, ", ") + " } })\n"
 }
 

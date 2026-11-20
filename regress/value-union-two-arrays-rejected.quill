@@ -9,4 +9,4 @@
 alias A = Array<int>
 alias B = Array<string>
 f : (A | B) -> int = v -> 1
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

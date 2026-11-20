@@ -7,4 +7,4 @@
 -- role: must-reject
 -- note: the second of two faults on one line is reported too: each union's constraint reports its own fault (design.md#value-unions).
 f : (int | float) -> (string | (bool -> int)) -> int = v -> w -> 1
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

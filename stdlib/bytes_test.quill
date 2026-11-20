@@ -13,7 +13,7 @@ import foreign js global {
 chunks : Array<bytes> -> Stream.Stream<r, e, bytes>
 chunks = pieces -> Array.fold(pieces, Stream.fromArray([]), (sent, piece) -> Stream.concat(sent, Stream.fromArray([piece])))
 
-decoded : Array<bytes> -> Effect<{}, never, string>
+decoded : Array<bytes> -> Effect<never, never, string>
 decoded = pieces -> do {
   texts <- Stream.collect(decodeText(chunks(pieces))),
   ok(String.join(texts, ""))

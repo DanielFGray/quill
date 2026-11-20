@@ -30,7 +30,7 @@ import foreign js "./host.js" {
   start : ((int -> unit), int) -> Promise<int>
 }
 
-tick : int -> Effect<{}, never, unit>
+tick : int -> Effect<never, never, unit>
 tick = t -> do {
   a <- ok(t),
   sync(() -> bump(a))
@@ -43,11 +43,11 @@ main = do {
 `,
   baseline: `import "quill/prelude"
 import foreign js "./host.js" {
-  bump : int -> Effect<{}, never, unit>,
-  start : ((int -> Effect<{}, never, unit>), int) -> Effect<{}, (JsError), int>
+  bump : int -> Effect<never, never, unit>,
+  start : ((int -> Effect<never, never, unit>), int) -> Effect<never, (JsError), int>
 }
 
-tick : int -> Effect<{}, never, unit>
+tick : int -> Effect<never, never, unit>
 tick = t -> do {
   a <- ok(t),
   bump(a)

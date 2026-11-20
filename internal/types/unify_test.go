@@ -1100,7 +1100,7 @@ func TestApplyVariableUnifiesWithListAndEffect(t *testing.T) {
 		want string
 	}{
 		{name: "Array", con: NewCon("Array", Param{Name: "A"}), args: []Type{Int}, want: "Array"},
-		{name: "Effect", con: Effect, args: []Type{Record(RowEmpty{}), RowEmpty{}, Int}, want: "Effect<{}, never>"},
+		{name: "Effect", con: Effect, args: []Type{Record(RowEmpty{}), RowEmpty{}, Int}, want: "Effect<never, never>"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

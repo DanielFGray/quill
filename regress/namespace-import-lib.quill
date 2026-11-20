@@ -22,5 +22,5 @@ pub size : Sized<a> => a -> int
 size = Sized.size
 hidden = 7
 pub service meter : { read: unit -> int } default fixedMeter
-pub fixedMeter : Effect<{}, never, { meter: { read: unit -> int } }>
+pub fixedMeter : Effect<never, never, { meter: { read: unit -> int } }>
 fixedMeter = ok({ meter: { read: ignored -> 5 } })

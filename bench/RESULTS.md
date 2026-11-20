@@ -800,7 +800,7 @@ What each rewritten line is for:
 | `main.quill`: a host call wrapped in `sync(() -> ...)` | 36 |
 | `main.quill`: the closing line of a wrapped multi-line call (`getContext`) | 1 |
 | `main.quill`: `nextFrame` wrapped in `promise(() -> ...)` | 1 |
-| `bindings.quill`: a signature that lost its `Effect<{}, never, ...>` wrapper | 25 |
+| `bindings.quill`: a signature that lost its `Effect<never, never, ...>` wrapper | 25 |
 
 The example adds no runner: no line uses `makeRunner`, `runWith` or `forkWith`. It never
 hands a callback to the host, because its frame loop waits on the `nextFrame` Promise.
@@ -814,7 +814,7 @@ Command: `node --expose-gc bench/ffi-host-call.mjs`
 A Quill loop binds 10 host calls per iteration, 10,000 iterations (100,000 calls). The
 host function returns `int`. At HEAD each call is `sync(() -> bump(i))`; at the baseline
 it is the marked call `bump(i)` (Perform), the member typed
-`int -> Effect<{}, never, int>`. The control is the same loop with a pure Quill call,
+`int -> Effect<never, never, int>`. The control is the same loop with a pure Quill call,
 `ok(id(i))`, in place of each host call. Each sample times call loop and control loop in
 turn; the figure is the paired difference of the same sample. A difference is resolved
 only when all 21 samples have the same sign.

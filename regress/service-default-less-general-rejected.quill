@@ -7,6 +7,6 @@
 -- role: must-reject
 -- note: A default layer is held to the same rule as a provide: its member must be at least as general as the declared one.
 service box : { wrap: a -> Array<a> } default narrowBox
-narrowBox : Effect<{}, never, { box: { wrap: int -> Array<int> } }>
+narrowBox : Effect<never, never, { box: { wrap: int -> Array<int> } }>
 narrowBox = ok({ box: { wrap: x -> [x] } })
 main = ok(())

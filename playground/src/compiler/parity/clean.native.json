@@ -585,7 +585,7 @@
                               }
                             },
                             "text": "ok",
-                            "type": "unit -\u003e Effect\u003c{}, never, unit\u003e"
+                            "type": "unit -\u003e Effect\u003cnever, never, unit\u003e"
                           },
                           {
                             "kind": "literal",
@@ -629,7 +629,7 @@
                             "offset": 479
                           }
                         },
-                        "type": "Effect\u003c{}, never, unit\u003e"
+                        "type": "Effect\u003cnever, never, unit\u003e"
                       }
                     ],
                     "kind": "step",
@@ -1319,12 +1319,12 @@
             "end": {
               "col": 64,
               "line": 18,
-              "offset": 804
+              "offset": 819
             },
             "start": {
               "col": 1,
               "line": 17,
-              "offset": 708
+              "offset": 723
             }
           },
           "type": "(Array\u003ca\u003e, a -\u003e Effect\u003cr, e, b\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003cb\u003e\u003e"
@@ -1348,12 +1348,12 @@
             "end": {
               "col": 53,
               "line": 22,
-              "offset": 989
+              "offset": 1004
             },
             "start": {
               "col": 1,
               "line": 22,
-              "offset": 937
+              "offset": 952
             }
           },
           "type": "(Effect\u003cr, e, a\u003e, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
@@ -1377,12 +1377,12 @@
             "end": {
               "col": 76,
               "line": 26,
-              "offset": 1212
+              "offset": 1227
             },
             "start": {
               "col": 1,
               "line": 26,
-              "offset": 1137
+              "offset": 1152
             }
           },
           "type": "(Concurrency, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
@@ -1406,12 +1406,12 @@
             "end": {
               "col": 63,
               "line": 31,
-              "offset": 1494
+              "offset": 1509
             },
             "start": {
               "col": 1,
               "line": 30,
-              "offset": 1404
+              "offset": 1419
             }
           },
           "type": "(input, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, a\u003e"
@@ -1435,12 +1435,12 @@
             "end": {
               "col": 48,
               "line": 36,
-              "offset": 1727
+              "offset": 1742
             },
             "start": {
               "col": 1,
               "line": 35,
-              "offset": 1647
+              "offset": 1662
             }
           },
           "type": "(Array\u003cEffect\u003cr, e, a\u003e\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003ca\u003e\u003e"
@@ -1509,12 +1509,12 @@
                           "end": {
                             "col": 10,
                             "line": 18,
-                            "offset": 750
+                            "offset": 765
                           },
                           "start": {
                             "col": 3,
                             "line": 18,
-                            "offset": 743
+                            "offset": 758
                           }
                         },
                         "text": "ForEach",
@@ -1529,12 +1529,12 @@
                               "end": {
                                 "col": 18,
                                 "line": 18,
-                                "offset": 758
+                                "offset": 773
                               },
                               "start": {
                                 "col": 11,
                                 "line": 18,
-                                "offset": 751
+                                "offset": 766
                               }
                             },
                             "text": "options",
@@ -1547,12 +1547,12 @@
                           "end": {
                             "col": 30,
                             "line": 18,
-                            "offset": 770
+                            "offset": 785
                           },
                           "start": {
                             "col": 11,
                             "line": 18,
-                            "offset": 751
+                            "offset": 766
                           }
                         },
                         "text": "concurrency",
@@ -1565,12 +1565,12 @@
                           "end": {
                             "col": 37,
                             "line": 18,
-                            "offset": 777
+                            "offset": 792
                           },
                           "start": {
                             "col": 32,
                             "line": 18,
-                            "offset": 772
+                            "offset": 787
                           }
                         },
                         "text": "items",
@@ -1619,12 +1619,12 @@
                                   "end": {
                                     "col": 57,
                                     "line": 18,
-                                    "offset": 797
+                                    "offset": 812
                                   },
                                   "start": {
                                     "col": 56,
                                     "line": 18,
-                                    "offset": 796
+                                    "offset": 811
                                   }
                                 },
                                 "text": "f",
@@ -1637,12 +1637,12 @@
                                   "end": {
                                     "col": 62,
                                     "line": 18,
-                                    "offset": 802
+                                    "offset": 817
                                   },
                                   "start": {
                                     "col": 58,
                                     "line": 18,
-                                    "offset": 798
+                                    "offset": 813
                                   }
                                 },
                                 "text": "item",
@@ -1667,12 +1667,12 @@
                               "end": {
                                 "col": 63,
                                 "line": 18,
-                                "offset": 803
+                                "offset": 818
                               },
                               "start": {
                                 "col": 56,
                                 "line": 18,
-                                "offset": 796
+                                "offset": 811
                               }
                             },
                             "type": "Effect\u003cr, e, b\u003e"
@@ -1684,12 +1684,12 @@
                           "end": {
                             "col": 63,
                             "line": 18,
-                            "offset": 803
+                            "offset": 818
                           },
                           "start": {
                             "col": 39,
                             "line": 18,
-                            "offset": 779
+                            "offset": 794
                           }
                         },
                         "type": "(a, int) -\u003e Effect\u003cr, e, b\u003e"
@@ -1713,12 +1713,12 @@
                       "end": {
                         "col": 64,
                         "line": 18,
-                        "offset": 804
+                        "offset": 819
                       },
                       "start": {
                         "col": 3,
                         "line": 18,
-                        "offset": 743
+                        "offset": 758
                       }
                     },
                     "type": "Effect\u003cr, e, Array\u003cb\u003e\u003e"
@@ -1730,12 +1730,12 @@
                   "end": {
                     "col": 64,
                     "line": 18,
-                    "offset": 804
+                    "offset": 819
                   },
                   "start": {
                     "col": 11,
                     "line": 17,
-                    "offset": 718
+                    "offset": 733
                   }
                 },
                 "type": "(Array\u003ca\u003e, a -\u003e Effect\u003cr, e, b\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003cb\u003e\u003e"
@@ -1747,12 +1747,12 @@
               "end": {
                 "col": 64,
                 "line": 18,
-                "offset": 804
+                "offset": 819
               },
               "start": {
                 "col": 1,
                 "line": 17,
-                "offset": 708
+                "offset": 723
               }
             },
             "text": "forEach",
@@ -1803,12 +1803,12 @@
                           "end": {
                             "col": 29,
                             "line": 22,
-                            "offset": 965
+                            "offset": 980
                           },
                           "start": {
                             "col": 25,
                             "line": 22,
-                            "offset": 961
+                            "offset": 976
                           }
                         },
                         "text": "Race",
@@ -1821,12 +1821,12 @@
                           "end": {
                             "col": 39,
                             "line": 22,
-                            "offset": 975
+                            "offset": 990
                           },
                           "start": {
                             "col": 30,
                             "line": 22,
-                            "offset": 966
+                            "offset": 981
                           }
                         },
                         "text": "Unbounded",
@@ -1851,12 +1851,12 @@
                           "end": {
                             "col": 45,
                             "line": 22,
-                            "offset": 981
+                            "offset": 996
                           },
                           "start": {
                             "col": 41,
                             "line": 22,
-                            "offset": 977
+                            "offset": 992
                           }
                         },
                         "text": "left",
@@ -1881,12 +1881,12 @@
                           "end": {
                             "col": 52,
                             "line": 22,
-                            "offset": 988
+                            "offset": 1003
                           },
                           "start": {
                             "col": 47,
                             "line": 22,
-                            "offset": 983
+                            "offset": 998
                           }
                         },
                         "text": "right",
@@ -1911,12 +1911,12 @@
                       "end": {
                         "col": 53,
                         "line": 22,
-                        "offset": 989
+                        "offset": 1004
                       },
                       "start": {
                         "col": 25,
                         "line": 22,
-                        "offset": 961
+                        "offset": 976
                       }
                     },
                     "type": "Effect\u003cr, e, a\u003e"
@@ -1928,12 +1928,12 @@
                   "end": {
                     "col": 53,
                     "line": 22,
-                    "offset": 989
+                    "offset": 1004
                   },
                   "start": {
                     "col": 8,
                     "line": 22,
-                    "offset": 944
+                    "offset": 959
                   }
                 },
                 "type": "(Effect\u003cr, e, a\u003e, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
@@ -1945,12 +1945,12 @@
               "end": {
                 "col": 53,
                 "line": 22,
-                "offset": 989
+                "offset": 1004
               },
               "start": {
                 "col": 1,
                 "line": 22,
-                "offset": 937
+                "offset": 952
               }
             },
             "text": "race",
@@ -2001,12 +2001,12 @@
                           "end": {
                             "col": 57,
                             "line": 26,
-                            "offset": 1193
+                            "offset": 1208
                           },
                           "start": {
                             "col": 42,
                             "line": 26,
-                            "offset": 1178
+                            "offset": 1193
                           }
                         },
                         "text": "WithConcurrency",
@@ -2019,12 +2019,12 @@
                           "end": {
                             "col": 69,
                             "line": 26,
-                            "offset": 1205
+                            "offset": 1220
                           },
                           "start": {
                             "col": 58,
                             "line": 26,
-                            "offset": 1194
+                            "offset": 1209
                           }
                         },
                         "text": "concurrency",
@@ -2049,12 +2049,12 @@
                           "end": {
                             "col": 75,
                             "line": 26,
-                            "offset": 1211
+                            "offset": 1226
                           },
                           "start": {
                             "col": 71,
                             "line": 26,
-                            "offset": 1207
+                            "offset": 1222
                           }
                         },
                         "text": "self",
@@ -2079,12 +2079,12 @@
                       "end": {
                         "col": 76,
                         "line": 26,
-                        "offset": 1212
+                        "offset": 1227
                       },
                       "start": {
                         "col": 42,
                         "line": 26,
-                        "offset": 1178
+                        "offset": 1193
                       }
                     },
                     "type": "Effect\u003cr, e, a\u003e"
@@ -2096,12 +2096,12 @@
                   "end": {
                     "col": 76,
                     "line": 26,
-                    "offset": 1212
+                    "offset": 1227
                   },
                   "start": {
                     "col": 19,
                     "line": 26,
-                    "offset": 1155
+                    "offset": 1170
                   }
                 },
                 "type": "(Concurrency, Effect\u003cr, e, a\u003e) -\u003e Effect\u003cr, e, a\u003e"
@@ -2113,12 +2113,12 @@
               "end": {
                 "col": 76,
                 "line": 26,
-                "offset": 1212
+                "offset": 1227
               },
               "start": {
                 "col": 1,
                 "line": 26,
-                "offset": 1137
+                "offset": 1152
               }
             },
             "text": "withConcurrency",
@@ -2169,12 +2169,12 @@
                           "end": {
                             "col": 18,
                             "line": 31,
-                            "offset": 1449
+                            "offset": 1464
                           },
                           "start": {
                             "col": 3,
                             "line": 31,
-                            "offset": 1434
+                            "offset": 1449
                           }
                         },
                         "text": "withConcurrency",
@@ -2189,12 +2189,12 @@
                               "end": {
                                 "col": 26,
                                 "line": 31,
-                                "offset": 1457
+                                "offset": 1472
                               },
                               "start": {
                                 "col": 19,
                                 "line": 31,
-                                "offset": 1450
+                                "offset": 1465
                               }
                             },
                             "text": "options",
@@ -2207,12 +2207,12 @@
                           "end": {
                             "col": 38,
                             "line": 31,
-                            "offset": 1469
+                            "offset": 1484
                           },
                           "start": {
                             "col": 19,
                             "line": 31,
-                            "offset": 1450
+                            "offset": 1465
                           }
                         },
                         "text": "concurrency",
@@ -2227,12 +2227,12 @@
                               "end": {
                                 "col": 53,
                                 "line": 31,
-                                "offset": 1484
+                                "offset": 1499
                               },
                               "start": {
                                 "col": 40,
                                 "line": 31,
-                                "offset": 1471
+                                "offset": 1486
                               }
                             },
                             "text": "Gather.gather",
@@ -2245,12 +2245,12 @@
                               "end": {
                                 "col": 61,
                                 "line": 31,
-                                "offset": 1492
+                                "offset": 1507
                               },
                               "start": {
                                 "col": 54,
                                 "line": 31,
-                                "offset": 1485
+                                "offset": 1500
                               }
                             },
                             "text": "effects",
@@ -2275,12 +2275,12 @@
                           "end": {
                             "col": 62,
                             "line": 31,
-                            "offset": 1493
+                            "offset": 1508
                           },
                           "start": {
                             "col": 40,
                             "line": 31,
-                            "offset": 1471
+                            "offset": 1486
                           }
                         },
                         "type": "Effect\u003cr, e, a\u003e"
@@ -2304,12 +2304,12 @@
                       "end": {
                         "col": 63,
                         "line": 31,
-                        "offset": 1494
+                        "offset": 1509
                       },
                       "start": {
                         "col": 3,
                         "line": 31,
-                        "offset": 1434
+                        "offset": 1449
                       }
                     },
                     "type": "Effect\u003cr, e, a\u003e"
@@ -2321,12 +2321,12 @@
                   "end": {
                     "col": 63,
                     "line": 31,
-                    "offset": 1494
+                    "offset": 1509
                   },
                   "start": {
                     "col": 7,
                     "line": 30,
-                    "offset": 1410
+                    "offset": 1425
                   }
                 },
                 "type": "(input, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, a\u003e"
@@ -2338,12 +2338,12 @@
               "end": {
                 "col": 63,
                 "line": 31,
-                "offset": 1494
+                "offset": 1509
               },
               "start": {
                 "col": 1,
                 "line": 30,
-                "offset": 1404
+                "offset": 1419
               }
             },
             "text": "all",
@@ -2394,12 +2394,12 @@
                           "end": {
                             "col": 10,
                             "line": 36,
-                            "offset": 1689
+                            "offset": 1704
                           },
                           "start": {
                             "col": 3,
                             "line": 36,
-                            "offset": 1682
+                            "offset": 1697
                           }
                         },
                         "text": "forEach",
@@ -2412,12 +2412,12 @@
                           "end": {
                             "col": 18,
                             "line": 36,
-                            "offset": 1697
+                            "offset": 1712
                           },
                           "start": {
                             "col": 11,
                             "line": 36,
-                            "offset": 1690
+                            "offset": 1705
                           }
                         },
                         "text": "effects",
@@ -2460,12 +2460,12 @@
                               "end": {
                                 "col": 38,
                                 "line": 36,
-                                "offset": 1717
+                                "offset": 1732
                               },
                               "start": {
                                 "col": 32,
                                 "line": 36,
-                                "offset": 1711
+                                "offset": 1726
                               }
                             },
                             "text": "effect",
@@ -2478,12 +2478,12 @@
                           "end": {
                             "col": 38,
                             "line": 36,
-                            "offset": 1717
+                            "offset": 1732
                           },
                           "start": {
                             "col": 20,
                             "line": 36,
-                            "offset": 1699
+                            "offset": 1714
                           }
                         },
                         "type": "Effect\u003cr, e, a\u003e -\u003e Effect\u003cr, e, a\u003e"
@@ -2495,12 +2495,12 @@
                           "end": {
                             "col": 47,
                             "line": 36,
-                            "offset": 1726
+                            "offset": 1741
                           },
                           "start": {
                             "col": 40,
                             "line": 36,
-                            "offset": 1719
+                            "offset": 1734
                           }
                         },
                         "text": "options",
@@ -2525,12 +2525,12 @@
                       "end": {
                         "col": 48,
                         "line": 36,
-                        "offset": 1727
+                        "offset": 1742
                       },
                       "start": {
                         "col": 3,
                         "line": 36,
-                        "offset": 1682
+                        "offset": 1697
                       }
                     },
                     "type": "Effect\u003cr, e, Array\u003ca\u003e\u003e"
@@ -2542,12 +2542,12 @@
                   "end": {
                     "col": 48,
                     "line": 36,
-                    "offset": 1727
+                    "offset": 1742
                   },
                   "start": {
                     "col": 12,
                     "line": 35,
-                    "offset": 1658
+                    "offset": 1673
                   }
                 },
                 "type": "(Array\u003cEffect\u003cr, e, a\u003e\u003e, { concurrency: Concurrency }) -\u003e Effect\u003cr, e, Array\u003ca\u003e\u003e"
@@ -2559,12 +2559,12 @@
               "end": {
                 "col": 48,
                 "line": 36,
-                "offset": 1727
+                "offset": 1742
               },
               "start": {
                 "col": 1,
                 "line": 35,
-                "offset": 1647
+                "offset": 1662
               }
             },
             "text": "allArray",
@@ -2576,12 +2576,12 @@
           "end": {
             "col": 48,
             "line": 36,
-            "offset": 1727
+            "offset": 1742
           },
           "start": {
             "col": 1,
             "line": 17,
-            "offset": 708
+            "offset": 723
           }
         },
         "text": "quill/concurrency"
@@ -2715,12 +2715,12 @@
               "end": {
                 "col": 105,
                 "line": 16,
-                "offset": 707
+                "offset": 722
               },
               "start": {
                 "col": 1,
                 "line": 16,
-                "offset": 603
+                "offset": 618
               }
             },
             "text": "forEach",
@@ -2736,12 +2736,12 @@
                       "end": {
                         "col": 17,
                         "line": 17,
-                        "offset": 724
+                        "offset": 739
                       },
                       "start": {
                         "col": 12,
                         "line": 17,
-                        "offset": 719
+                        "offset": 734
                       }
                     },
                     "text": "items"
@@ -2752,12 +2752,12 @@
                       "end": {
                         "col": 20,
                         "line": 17,
-                        "offset": 727
+                        "offset": 742
                       },
                       "start": {
                         "col": 19,
                         "line": 17,
-                        "offset": 726
+                        "offset": 741
                       }
                     },
                     "text": "f"
@@ -2768,12 +2768,12 @@
                       "end": {
                         "col": 29,
                         "line": 17,
-                        "offset": 736
+                        "offset": 751
                       },
                       "start": {
                         "col": 22,
                         "line": 17,
-                        "offset": 729
+                        "offset": 744
                       }
                     },
                     "text": "options"
@@ -2787,12 +2787,12 @@
                           "end": {
                             "col": 10,
                             "line": 18,
-                            "offset": 750
+                            "offset": 765
                           },
                           "start": {
                             "col": 3,
                             "line": 18,
-                            "offset": 743
+                            "offset": 758
                           }
                         },
                         "text": "ForEach",
@@ -2807,12 +2807,12 @@
                               "end": {
                                 "col": 18,
                                 "line": 18,
-                                "offset": 758
+                                "offset": 773
                               },
                               "start": {
                                 "col": 11,
                                 "line": 18,
-                                "offset": 751
+                                "offset": 766
                               }
                             },
                             "text": "options",
@@ -2825,12 +2825,12 @@
                           "end": {
                             "col": 30,
                             "line": 18,
-                            "offset": 770
+                            "offset": 785
                           },
                           "start": {
                             "col": 11,
                             "line": 18,
-                            "offset": 751
+                            "offset": 766
                           }
                         },
                         "text": "concurrency",
@@ -2843,12 +2843,12 @@
                           "end": {
                             "col": 37,
                             "line": 18,
-                            "offset": 777
+                            "offset": 792
                           },
                           "start": {
                             "col": 32,
                             "line": 18,
-                            "offset": 772
+                            "offset": 787
                           }
                         },
                         "text": "items",
@@ -2862,12 +2862,12 @@
                               "end": {
                                 "col": 44,
                                 "line": 18,
-                                "offset": 784
+                                "offset": 799
                               },
                               "start": {
                                 "col": 40,
                                 "line": 18,
-                                "offset": 780
+                                "offset": 795
                               }
                             },
                             "text": "item"
@@ -2878,12 +2878,12 @@
                               "end": {
                                 "col": 51,
                                 "line": 18,
-                                "offset": 791
+                                "offset": 806
                               },
                               "start": {
                                 "col": 46,
                                 "line": 18,
-                                "offset": 786
+                                "offset": 801
                               }
                             },
                             "text": "index"
@@ -2897,12 +2897,12 @@
                                   "end": {
                                     "col": 57,
                                     "line": 18,
-                                    "offset": 797
+                                    "offset": 812
                                   },
                                   "start": {
                                     "col": 56,
                                     "line": 18,
-                                    "offset": 796
+                                    "offset": 811
                                   }
                                 },
                                 "text": "f",
@@ -2915,12 +2915,12 @@
                                   "end": {
                                     "col": 62,
                                     "line": 18,
-                                    "offset": 802
+                                    "offset": 817
                                   },
                                   "start": {
                                     "col": 58,
                                     "line": 18,
-                                    "offset": 798
+                                    "offset": 813
                                   }
                                 },
                                 "text": "item",
@@ -2933,12 +2933,12 @@
                               "end": {
                                 "col": 63,
                                 "line": 18,
-                                "offset": 803
+                                "offset": 818
                               },
                               "start": {
                                 "col": 56,
                                 "line": 18,
-                                "offset": 796
+                                "offset": 811
                               }
                             },
                             "type": "a12"
@@ -2950,12 +2950,12 @@
                           "end": {
                             "col": 63,
                             "line": 18,
-                            "offset": 803
+                            "offset": 818
                           },
                           "start": {
                             "col": 39,
                             "line": 18,
-                            "offset": 779
+                            "offset": 794
                           }
                         },
                         "type": "(a8, a9) -\u003e a12"
@@ -2967,12 +2967,12 @@
                       "end": {
                         "col": 64,
                         "line": 18,
-                        "offset": 804
+                        "offset": 819
                       },
                       "start": {
                         "col": 3,
                         "line": 18,
-                        "offset": 743
+                        "offset": 758
                       }
                     },
                     "type": "a14"
@@ -2984,12 +2984,12 @@
                   "end": {
                     "col": 64,
                     "line": 18,
-                    "offset": 804
+                    "offset": 819
                   },
                   "start": {
                     "col": 11,
                     "line": 17,
-                    "offset": 718
+                    "offset": 733
                   }
                 },
                 "type": "(a1, a2, a3) -\u003e a14"
@@ -3000,12 +3000,12 @@
               "end": {
                 "col": 64,
                 "line": 18,
-                "offset": 804
+                "offset": 819
               },
               "start": {
                 "col": 1,
                 "line": 17,
-                "offset": 708
+                "offset": 723
               }
             },
             "text": "forEach",
@@ -3018,12 +3018,12 @@
               "end": {
                 "col": 65,
                 "line": 21,
-                "offset": 936
+                "offset": 951
               },
               "start": {
                 "col": 1,
                 "line": 21,
-                "offset": 872
+                "offset": 887
               }
             },
             "text": "race",
@@ -3039,12 +3039,12 @@
                       "end": {
                         "col": 13,
                         "line": 22,
-                        "offset": 949
+                        "offset": 964
                       },
                       "start": {
                         "col": 9,
                         "line": 22,
-                        "offset": 945
+                        "offset": 960
                       }
                     },
                     "text": "left"
@@ -3055,12 +3055,12 @@
                       "end": {
                         "col": 20,
                         "line": 22,
-                        "offset": 956
+                        "offset": 971
                       },
                       "start": {
                         "col": 15,
                         "line": 22,
-                        "offset": 951
+                        "offset": 966
                       }
                     },
                     "text": "right"
@@ -3074,12 +3074,12 @@
                           "end": {
                             "col": 29,
                             "line": 22,
-                            "offset": 965
+                            "offset": 980
                           },
                           "start": {
                             "col": 25,
                             "line": 22,
-                            "offset": 961
+                            "offset": 976
                           }
                         },
                         "text": "Race",
@@ -3092,12 +3092,12 @@
                           "end": {
                             "col": 39,
                             "line": 22,
-                            "offset": 975
+                            "offset": 990
                           },
                           "start": {
                             "col": 30,
                             "line": 22,
-                            "offset": 966
+                            "offset": 981
                           }
                         },
                         "text": "Unbounded",
@@ -3110,12 +3110,12 @@
                           "end": {
                             "col": 45,
                             "line": 22,
-                            "offset": 981
+                            "offset": 996
                           },
                           "start": {
                             "col": 41,
                             "line": 22,
-                            "offset": 977
+                            "offset": 992
                           }
                         },
                         "text": "left",
@@ -3128,12 +3128,12 @@
                           "end": {
                             "col": 52,
                             "line": 22,
-                            "offset": 988
+                            "offset": 1003
                           },
                           "start": {
                             "col": 47,
                             "line": 22,
-                            "offset": 983
+                            "offset": 998
                           }
                         },
                         "text": "right",
@@ -3146,12 +3146,12 @@
                       "end": {
                         "col": 53,
                         "line": 22,
-                        "offset": 989
+                        "offset": 1004
                       },
                       "start": {
                         "col": 25,
                         "line": 22,
-                        "offset": 961
+                        "offset": 976
                       }
                     },
                     "type": "a22"
@@ -3163,12 +3163,12 @@
                   "end": {
                     "col": 53,
                     "line": 22,
-                    "offset": 989
+                    "offset": 1004
                   },
                   "start": {
                     "col": 8,
                     "line": 22,
-                    "offset": 944
+                    "offset": 959
                   }
                 },
                 "type": "(a16, a17) -\u003e a22"
@@ -3179,12 +3179,12 @@
               "end": {
                 "col": 53,
                 "line": 22,
-                "offset": 989
+                "offset": 1004
               },
               "start": {
                 "col": 1,
                 "line": 22,
-                "offset": 937
+                "offset": 952
               }
             },
             "text": "race",
@@ -3197,12 +3197,12 @@
               "end": {
                 "col": 72,
                 "line": 25,
-                "offset": 1136
+                "offset": 1151
               },
               "start": {
                 "col": 1,
                 "line": 25,
-                "offset": 1065
+                "offset": 1080
               }
             },
             "text": "withConcurrency",
@@ -3218,12 +3218,12 @@
                       "end": {
                         "col": 31,
                         "line": 26,
-                        "offset": 1167
+                        "offset": 1182
                       },
                       "start": {
                         "col": 20,
                         "line": 26,
-                        "offset": 1156
+                        "offset": 1171
                       }
                     },
                     "text": "concurrency"
@@ -3234,12 +3234,12 @@
                       "end": {
                         "col": 37,
                         "line": 26,
-                        "offset": 1173
+                        "offset": 1188
                       },
                       "start": {
                         "col": 33,
                         "line": 26,
-                        "offset": 1169
+                        "offset": 1184
                       }
                     },
                     "text": "self"
@@ -3253,12 +3253,12 @@
                           "end": {
                             "col": 57,
                             "line": 26,
-                            "offset": 1193
+                            "offset": 1208
                           },
                           "start": {
                             "col": 42,
                             "line": 26,
-                            "offset": 1178
+                            "offset": 1193
                           }
                         },
                         "text": "WithConcurrency",
@@ -3271,12 +3271,12 @@
                           "end": {
                             "col": 69,
                             "line": 26,
-                            "offset": 1205
+                            "offset": 1220
                           },
                           "start": {
                             "col": 58,
                             "line": 26,
-                            "offset": 1194
+                            "offset": 1209
                           }
                         },
                         "text": "concurrency",
@@ -3289,12 +3289,12 @@
                           "end": {
                             "col": 75,
                             "line": 26,
-                            "offset": 1211
+                            "offset": 1226
                           },
                           "start": {
                             "col": 71,
                             "line": 26,
-                            "offset": 1207
+                            "offset": 1222
                           }
                         },
                         "text": "self",
@@ -3307,12 +3307,12 @@
                       "end": {
                         "col": 76,
                         "line": 26,
-                        "offset": 1212
+                        "offset": 1227
                       },
                       "start": {
                         "col": 42,
                         "line": 26,
-                        "offset": 1178
+                        "offset": 1193
                       }
                     },
                     "type": "a29"
@@ -3324,12 +3324,12 @@
                   "end": {
                     "col": 76,
                     "line": 26,
-                    "offset": 1212
+                    "offset": 1227
                   },
                   "start": {
                     "col": 19,
                     "line": 26,
-                    "offset": 1155
+                    "offset": 1170
                   }
                 },
                 "type": "(a24, a25) -\u003e a29"
@@ -3340,12 +3340,12 @@
               "end": {
                 "col": 76,
                 "line": 26,
-                "offset": 1212
+                "offset": 1227
               },
               "start": {
                 "col": 1,
                 "line": 26,
-                "offset": 1137
+                "offset": 1152
               }
             },
             "text": "withConcurrency",
@@ -3358,12 +3358,12 @@
               "end": {
                 "col": 103,
                 "line": 29,
-                "offset": 1403
+                "offset": 1418
               },
               "start": {
                 "col": 1,
                 "line": 29,
-                "offset": 1301
+                "offset": 1316
               }
             },
             "text": "all",
@@ -3379,12 +3379,12 @@
                       "end": {
                         "col": 15,
                         "line": 30,
-                        "offset": 1418
+                        "offset": 1433
                       },
                       "start": {
                         "col": 8,
                         "line": 30,
-                        "offset": 1411
+                        "offset": 1426
                       }
                     },
                     "text": "effects"
@@ -3395,12 +3395,12 @@
                       "end": {
                         "col": 24,
                         "line": 30,
-                        "offset": 1427
+                        "offset": 1442
                       },
                       "start": {
                         "col": 17,
                         "line": 30,
-                        "offset": 1420
+                        "offset": 1435
                       }
                     },
                     "text": "options"
@@ -3414,12 +3414,12 @@
                           "end": {
                             "col": 18,
                             "line": 31,
-                            "offset": 1449
+                            "offset": 1464
                           },
                           "start": {
                             "col": 3,
                             "line": 31,
-                            "offset": 1434
+                            "offset": 1449
                           }
                         },
                         "text": "withConcurrency",
@@ -3434,12 +3434,12 @@
                               "end": {
                                 "col": 26,
                                 "line": 31,
-                                "offset": 1457
+                                "offset": 1472
                               },
                               "start": {
                                 "col": 19,
                                 "line": 31,
-                                "offset": 1450
+                                "offset": 1465
                               }
                             },
                             "text": "options",
@@ -3452,12 +3452,12 @@
                           "end": {
                             "col": 38,
                             "line": 31,
-                            "offset": 1469
+                            "offset": 1484
                           },
                           "start": {
                             "col": 19,
                             "line": 31,
-                            "offset": 1450
+                            "offset": 1465
                           }
                         },
                         "text": "concurrency",
@@ -3474,12 +3474,12 @@
                                   "end": {
                                     "col": 46,
                                     "line": 31,
-                                    "offset": 1477
+                                    "offset": 1492
                                   },
                                   "start": {
                                     "col": 40,
                                     "line": 31,
-                                    "offset": 1471
+                                    "offset": 1486
                                   }
                                 },
                                 "text": "Gather",
@@ -3492,12 +3492,12 @@
                               "end": {
                                 "col": 53,
                                 "line": 31,
-                                "offset": 1484
+                                "offset": 1499
                               },
                               "start": {
                                 "col": 40,
                                 "line": 31,
-                                "offset": 1471
+                                "offset": 1486
                               }
                             },
                             "text": "gather",
@@ -3510,12 +3510,12 @@
                               "end": {
                                 "col": 61,
                                 "line": 31,
-                                "offset": 1492
+                                "offset": 1507
                               },
                               "start": {
                                 "col": 54,
                                 "line": 31,
-                                "offset": 1485
+                                "offset": 1500
                               }
                             },
                             "text": "effects",
@@ -3528,12 +3528,12 @@
                           "end": {
                             "col": 62,
                             "line": 31,
-                            "offset": 1493
+                            "offset": 1508
                           },
                           "start": {
                             "col": 40,
                             "line": 31,
-                            "offset": 1471
+                            "offset": 1486
                           }
                         },
                         "type": "a39"
@@ -3545,12 +3545,12 @@
                       "end": {
                         "col": 63,
                         "line": 31,
-                        "offset": 1494
+                        "offset": 1509
                       },
                       "start": {
                         "col": 3,
                         "line": 31,
-                        "offset": 1434
+                        "offset": 1449
                       }
                     },
                     "type": "a40"
@@ -3562,12 +3562,12 @@
                   "end": {
                     "col": 63,
                     "line": 31,
-                    "offset": 1494
+                    "offset": 1509
                   },
                   "start": {
                     "col": 7,
                     "line": 30,
-                    "offset": 1410
+                    "offset": 1425
                   }
                 },
                 "type": "(a31, a32) -\u003e a40"
@@ -3578,12 +3578,12 @@
               "end": {
                 "col": 63,
                 "line": 31,
-                "offset": 1494
+                "offset": 1509
               },
               "start": {
                 "col": 1,
                 "line": 30,
-                "offset": 1404
+                "offset": 1419
               }
             },
             "text": "all",
@@ -3596,12 +3596,12 @@
               "end": {
                 "col": 96,
                 "line": 34,
-                "offset": 1646
+                "offset": 1661
               },
               "start": {
                 "col": 1,
                 "line": 34,
-                "offset": 1551
+                "offset": 1566
               }
             },
             "text": "allArray",
@@ -3617,12 +3617,12 @@
                       "end": {
                         "col": 20,
                         "line": 35,
-                        "offset": 1666
+                        "offset": 1681
                       },
                       "start": {
                         "col": 13,
                         "line": 35,
-                        "offset": 1659
+                        "offset": 1674
                       }
                     },
                     "text": "effects"
@@ -3633,12 +3633,12 @@
                       "end": {
                         "col": 29,
                         "line": 35,
-                        "offset": 1675
+                        "offset": 1690
                       },
                       "start": {
                         "col": 22,
                         "line": 35,
-                        "offset": 1668
+                        "offset": 1683
                       }
                     },
                     "text": "options"
@@ -3652,12 +3652,12 @@
                           "end": {
                             "col": 10,
                             "line": 36,
-                            "offset": 1689
+                            "offset": 1704
                           },
                           "start": {
                             "col": 3,
                             "line": 36,
-                            "offset": 1682
+                            "offset": 1697
                           }
                         },
                         "text": "forEach",
@@ -3670,12 +3670,12 @@
                           "end": {
                             "col": 18,
                             "line": 36,
-                            "offset": 1697
+                            "offset": 1712
                           },
                           "start": {
                             "col": 11,
                             "line": 36,
-                            "offset": 1690
+                            "offset": 1705
                           }
                         },
                         "text": "effects",
@@ -3689,12 +3689,12 @@
                               "end": {
                                 "col": 27,
                                 "line": 36,
-                                "offset": 1706
+                                "offset": 1721
                               },
                               "start": {
                                 "col": 21,
                                 "line": 36,
-                                "offset": 1700
+                                "offset": 1715
                               }
                             },
                             "text": "effect"
@@ -3706,12 +3706,12 @@
                               "end": {
                                 "col": 38,
                                 "line": 36,
-                                "offset": 1717
+                                "offset": 1732
                               },
                               "start": {
                                 "col": 32,
                                 "line": 36,
-                                "offset": 1711
+                                "offset": 1726
                               }
                             },
                             "text": "effect",
@@ -3724,12 +3724,12 @@
                           "end": {
                             "col": 38,
                             "line": 36,
-                            "offset": 1717
+                            "offset": 1732
                           },
                           "start": {
                             "col": 20,
                             "line": 36,
-                            "offset": 1699
+                            "offset": 1714
                           }
                         },
                         "type": "a46 -\u003e a47"
@@ -3741,12 +3741,12 @@
                           "end": {
                             "col": 47,
                             "line": 36,
-                            "offset": 1726
+                            "offset": 1741
                           },
                           "start": {
                             "col": 40,
                             "line": 36,
-                            "offset": 1719
+                            "offset": 1734
                           }
                         },
                         "text": "options",
@@ -3759,12 +3759,12 @@
                       "end": {
                         "col": 48,
                         "line": 36,
-                        "offset": 1727
+                        "offset": 1742
                       },
                       "start": {
                         "col": 3,
                         "line": 36,
-                        "offset": 1682
+                        "offset": 1697
                       }
                     },
                     "type": "a50"
@@ -3776,12 +3776,12 @@
                   "end": {
                     "col": 48,
                     "line": 36,
-                    "offset": 1727
+                    "offset": 1742
                   },
                   "start": {
                     "col": 12,
                     "line": 35,
-                    "offset": 1658
+                    "offset": 1673
                   }
                 },
                 "type": "(a42, a43) -\u003e a50"
@@ -3792,12 +3792,12 @@
               "end": {
                 "col": 48,
                 "line": 36,
-                "offset": 1727
+                "offset": 1742
               },
               "start": {
                 "col": 1,
                 "line": 35,
-                "offset": 1647
+                "offset": 1662
               }
             },
             "text": "allArray",
@@ -3809,7 +3809,7 @@
           "end": {
             "col": 48,
             "line": 36,
-            "offset": 1727
+            "offset": 1742
           },
           "start": {
             "col": 1,
@@ -3825,7 +3825,7 @@
       "requirements": {
         "capabilities": []
       },
-      "sourceMap": "{\"version\":3,\"sources\":[\"quill/concurrency\"],\"sourcesContent\":[\"-- Concurrent combinators over the native scheduler. Concurrency values are the\\n-- ordinary Quill constructors; the runtime reads that same _tag representation.\\npub type Concurrency =\\n  | Sequential\\n  | Bounded { limit: int }\\n  | Unbounded\\n  | Inherit\\n\\nimport runtime {\\n  ForEach : (Concurrency, Array\\u003ca\\u003e, ((a, int) -\\u003e Effect\\u003cr, e, b\\u003e)) -\\u003e Effect\\u003cr, e, Array\\u003cb\\u003e\\u003e,\\n  Race : (Concurrency, Effect\\u003cr, e, a\\u003e, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e,\\n  WithConcurrency : (Concurrency, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e\\n}\\n\\n-- Options stay explicit: omitted fields are unfinished work (design.md#field-defaults).\\npub forEach : (Array\\u003ca\\u003e, (a -\\u003e Effect\\u003cr, e, b\\u003e), { concurrency: Concurrency }) -\\u003e Effect\\u003cr, e, Array\\u003cb\\u003e\\u003e\\nforEach = (items, f, options) -\\u003e\\n  ForEach(options.concurrency, items, (item, index) -\\u003e f(item))\\n\\n-- Race always races both sides under Unbounded (design.md#race).\\npub race : (Effect\\u003cr, e, a\\u003e, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e\\nrace = (left, right) -\\u003e Race(Unbounded, left, right)\\n\\n-- Fiber-scoped concurrency for Inherit (design.md#concurrency-argument).\\npub withConcurrency : (Concurrency, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e\\nwithConcurrency = (concurrency, self) -\\u003e WithConcurrency(concurrency, self)\\n\\n-- Heterogeneous record all through core Gather evidence (design.md#all-over-records).\\npub all : (Gather\\u003cinput, Effect\\u003cr, e, a\\u003e\\u003e) =\\u003e (input, { concurrency: Concurrency }) -\\u003e Effect\\u003cr, e, a\\u003e\\nall = (effects, options) -\\u003e\\n  withConcurrency(options.concurrency, Gather.gather(effects))\\n\\n-- Homogeneous array helper; distinct from record all.\\npub allArray : (Array\\u003cEffect\\u003cr, e, a\\u003e\\u003e, { concurrency: Concurrency }) -\\u003e Effect\\u003cr, e, Array\\u003ca\\u003e\\u003e\\nallArray = (effects, options) -\\u003e\\n  forEach(effects, (effect) -\\u003e effect, options)\\n\"],\"names\":[],\"mappings\":\";;AAgBA,8CACsC;;AAItC,qCAA8C;;AAI9C,sDAAsE;;AAItE,oDACqD;;AAIrD,8CACuC\"}"
+      "sourceMap": "{\"version\":3,\"sources\":[\"quill/concurrency\"],\"sourcesContent\":[\"-- Concurrent combinators over the native scheduler. Concurrency values are the\\n-- ordinary Quill constructors; the runtime reads that same _tag representation.\\npub type Concurrency =\\n  | Sequential\\n  | Bounded { limit: int }\\n  | Unbounded\\n  | Inherit\\n\\nimport runtime {\\n  pure ForEach : (Concurrency, Array\\u003ca\\u003e, ((a, int) -\\u003e Effect\\u003cr, e, b\\u003e)) -\\u003e Effect\\u003cr, e, Array\\u003cb\\u003e\\u003e,\\n  pure Race : (Concurrency, Effect\\u003cr, e, a\\u003e, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e,\\n  pure WithConcurrency : (Concurrency, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e\\n}\\n\\n-- Options stay explicit: omitted fields are unfinished work (design.md#field-defaults).\\npub forEach : (Array\\u003ca\\u003e, (a -\\u003e Effect\\u003cr, e, b\\u003e), { concurrency: Concurrency }) -\\u003e Effect\\u003cr, e, Array\\u003cb\\u003e\\u003e\\nforEach = (items, f, options) -\\u003e\\n  ForEach(options.concurrency, items, (item, index) -\\u003e f(item))\\n\\n-- Race always races both sides under Unbounded (design.md#race).\\npub race : (Effect\\u003cr, e, a\\u003e, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e\\nrace = (left, right) -\\u003e Race(Unbounded, left, right)\\n\\n-- Fiber-scoped concurrency for Inherit (design.md#concurrency-argument).\\npub withConcurrency : (Concurrency, Effect\\u003cr, e, a\\u003e) -\\u003e Effect\\u003cr, e, a\\u003e\\nwithConcurrency = (concurrency, self) -\\u003e WithConcurrency(concurrency, self)\\n\\n-- Heterogeneous record all through core Gather evidence (design.md#all-over-records).\\npub all : (Gather\\u003cinput, Effect\\u003cr, e, a\\u003e\\u003e) =\\u003e (input, { concurrency: Concurrency }) -\\u003e Effect\\u003cr, e, a\\u003e\\nall = (effects, options) -\\u003e\\n  withConcurrency(options.concurrency, Gather.gather(effects))\\n\\n-- Homogeneous array helper; distinct from record all.\\npub allArray : (Array\\u003cEffect\\u003cr, e, a\\u003e\\u003e, { concurrency: Concurrency }) -\\u003e Effect\\u003cr, e, Array\\u003ca\\u003e\\u003e\\nallArray = (effects, options) -\\u003e\\n  forEach(effects, (effect) -\\u003e effect, options)\\n\"],\"names\":[],\"mappings\":\";;AAgBA,8CACsC;;AAItC,qCAA8C;;AAI9C,sDAAsE;;AAItE,oDACqD;;AAIrD,8CACuC\"}"
     }
   ]
 }

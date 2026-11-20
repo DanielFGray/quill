@@ -8,7 +8,7 @@
 -- note: err leaves the success type unbound; ++ is an ambiguous Append. The diagnostic names the declared a, and would print a hole for an inference variable, never a unifier name.
 
 error Boom { why: string }
-f : Effect<{}, (Boom), a> = do {
+f : Effect<never, (Boom), a> = do {
   v <- err(Boom { why: "x" }),
   ok(v ++ v)
 }

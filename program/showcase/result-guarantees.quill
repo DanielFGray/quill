@@ -16,7 +16,7 @@ atLeast = (n, bound) -> ()
 box : (n: int) -> { value: int } where result -> result.value >= 0 requires n >= 0
 box = n -> { value: n }
 
-countNonnegative : (n: int) -> Effect<{}, never, int where result -> result >= 0>
+countNonnegative : (n: int) -> Effect<never, never, int where result -> result >= 0>
 countNonnegative = n -> ok(if n >= 0 then n else 0)
 
 main = ok(nonnegative(floorZero(-3)))

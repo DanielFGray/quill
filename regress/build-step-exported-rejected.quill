@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: build-step-exported-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S34: cell is a build step
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#build-steps. cell makes a Ref when the module builds, so it is a build step, and a build step is not exported: module state is reached only through members.
+pub cell = Ref.new(0)

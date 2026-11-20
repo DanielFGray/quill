@@ -277,8 +277,8 @@ func TestImportedEffectPolymorphicLibraryInstantiatesIndependently(t *testing.T)
 	app := parseModule(t, "app.quill", `
 import "quill/concurrency" { forEach, race, Unbounded }
 error StepFailed { at: int }
-step : int -> Effect<{}, never, int> = n -> ok(n * 10)
-failing : int -> Effect<{}, (StepFailed), int> = n -> err(StepFailed { at: n })
+step : int -> Effect<never, never, int> = n -> ok(n * 10)
+failing : int -> Effect<never, (StepFailed), int> = n -> err(StepFailed { at: n })
 mapped = forEach([1, 2, 3], step, { concurrency: Unbounded })
 failed = forEach([0, 1], failing, { concurrency: Unbounded })
 won = race(ok(7), ok(7))

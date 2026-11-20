@@ -7,6 +7,6 @@
 -- note: design.md#effect-rows-open-at-each-use. A parameter's use produces its Effect, so the closed error row `never` opens at the use and widens to the (E0) the result type allows.
 
 error E0 { why: string }
-f1 : (string -> Effect<{}, never, bool>) -> ((bool, int) -> Effect<{}, (E0), bool>)
+f1 : (string -> Effect<never, never, bool>) -> ((bool, int) -> Effect<never, (E0), bool>)
 f1 = p0 -> ((v1, v2) -> p0(""))
 main = ok(0)

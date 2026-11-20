@@ -9,4 +9,4 @@
 import "./value-union-local-union-module.quill" { bad }
 y = bad(1)
 x = bad(1.5)
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

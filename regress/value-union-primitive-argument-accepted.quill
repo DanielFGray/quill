@@ -8,4 +8,4 @@
 f : (int | string) -> string = v -> "s"
 y = f(1)
 z = f("s")
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

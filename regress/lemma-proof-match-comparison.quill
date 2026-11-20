@@ -10,7 +10,7 @@ error ItemFailed { index: int }
 
 abort = x -> err(ItemFailed { index: x })
 
-lemma : (n: int) -> Effect<{}, (ItemFailed), Proof<0 <= n>>
+lemma : (n: int) -> Effect<never, (ItemFailed), Proof<0 <= n>>
 lemma = n -> match 0 <= n {
   true -> ok(proof),
   false -> abort(0)

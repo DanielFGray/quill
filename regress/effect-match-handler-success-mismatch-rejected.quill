@@ -9,10 +9,10 @@
 error Boom { why: string }
 service out : { putStr: string -> unit }
 
-e3 : Effect<{}, (Boom), int>
+e3 : Effect<never, (Boom), int>
 e3 = ok(0)
 
-e4 : Effect<{}, never, string>
+e4 : Effect<never, never, string>
 e4 = match e3 { Boom { why: w } -> ok("s") }
 
 main : Effect<{ out: { putStr: string -> unit } }, never, unit> = do { v <- e4, out.putStr(v) }

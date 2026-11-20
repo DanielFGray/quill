@@ -55,6 +55,16 @@ type MainDecl struct {
 	Body        Expr
 }
 
+// BuildStepDecl is P17i: `name <- effect` at the top of a module. It runs the Effect
+// when the module builds and binds name to its value, and its error enters the E of
+// the builder. It makes its module a resource module (design.md#build-steps).
+type BuildStepDecl struct {
+	Span     Span
+	Name     string
+	NameSpan Span
+	Body     Expr
+}
+
 // TestDecl is P17e: `test "name" = body`. The body is an Effect whose requirements
 // are empty and whose value is unit (S24). The declaration binds no name, so no
 // other declaration can refer to it, and a production build emits none of it.
@@ -277,6 +287,10 @@ type ForeignMember struct {
 	// Assume marks `assume name : Type` in a foreign block: the module states the facts of
 	// the result, because the host cannot be checked (design.md#assume).
 	Assume bool
+	// Pure marks `pure name : Type`: the member reaches no host and no state outside the
+	// call, so touching it does not make a function a member of its module's service
+	// (design.md#foreign-is-authority). Only the compiler's own modules may write it (S30).
+	Pure bool
 }
 
 // TypeDecl is P14 and may declare type parameters (design.md#type-parameters). Params holds them in
@@ -384,6 +398,7 @@ func (*ValueDecl) declaration()          {}
 func (*RecDecl) declaration()            {}
 func (*MainDecl) declaration()           {}
 func (*TestDecl) declaration()           {}
+func (*BuildStepDecl) declaration()      {}
 func (*RejectsDecl) declaration()        {}
 func (*TypeSig) declaration()            {}
 func (*ServiceDecl) declaration()        {}

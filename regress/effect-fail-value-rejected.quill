@@ -8,4 +8,4 @@
 -- note: err is a language item whose error row depends on the argument. A bare err has no first-class type, so a value alias must be refused.
 error Boom { why: string }
 raise = err
-main : Effect<{}, never, int> = raise(Boom { why: "x" })
+main : Effect<never, never, int> = raise(Boom { why: "x" })

@@ -9,7 +9,7 @@
 import "quill/prelude"
 
 
-raiseIt : e -> Effect<{}, e, int>
+raiseIt : e -> Effect<never, e, int>
 raiseIt = (x) -> err(x)
 
 main = do {

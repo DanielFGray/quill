@@ -9,7 +9,7 @@ func TestSignedRowVariableIsTheInferredType(t *testing.T) {
 	const source = `import "quill/prelude"
 error Gone {}
 
-signed : (Option<a>, e) -> Effect<{}, e, a>
+signed : (Option<a>, e) -> Effect<never, e, a>
 signed = (option, failure) -> match option {
   None -> err(failure),
   Some { value: v } -> ok(v)

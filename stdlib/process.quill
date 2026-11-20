@@ -74,19 +74,19 @@ pub error SpawnFailed { program: string, message: string }
 -- A Process belongs to the scope that spawned it: when that scope closes, the group is
 -- killed and the host lets go of the pipes, so no pull may run after it.
 pub alias Process = {
-  stdout: Effect<{}, never, Step<Bytes>>,
-  stderr: Effect<{}, never, Step<Bytes>>,
-  wait: Effect<{}, never, Status>,
-  kill: Effect<{}, never, unit>
+  stdout: Effect<never, never, Step<Bytes>>,
+  stderr: Effect<never, never, Step<Bytes>>,
+  wait: Effect<never, never, Status>,
+  kill: Effect<never, never, unit>
 }
 
 pub alias ProcessSurface = {
-  spawn: Command -> Effect<{}, (SpawnFailed), Process>
+  spawn: Command -> Effect<never, (SpawnFailed), Process>
 }
 
 pub service process : ProcessSurface default hostProcess
 
-pub hostProcess : Effect<{}, never, { process: ProcessSurface }>
+pub hostProcess : Effect<never, never, { process: ProcessSurface }>
 hostProcess = ok({ process: { spawn: spawnChild } })
 
 -- What a scripted process writes and how it ends. A status of None runs until it is
@@ -96,7 +96,7 @@ pub alias Script = { stdout: Array<string>, stderr: Array<string>, status: Optio
 -- testProcessLayer answers each spawn with the script that script gives for the
 -- command, so a test can read the command and fail a spawn. Like the host's, a
 -- scripted process is killed when the scope that spawned it closes.
-pub testProcessLayer : (Command -> Effect<{}, (SpawnFailed), Script>) -> Effect<{}, never, { process: ProcessSurface }>
+pub testProcessLayer : (Command -> Effect<never, (SpawnFailed), Script>) -> Effect<never, never, { process: ProcessSurface }>
 testProcessLayer = script -> ok({ process: { spawn: command -> acquireRelease(scripted(command, script), (p, exit) -> kill(p)) } })
 
 -- The accessors below bind a field to a name before they use it: a use of a name
@@ -201,7 +201,7 @@ outputOf : Kept -> Output
 outputOf = k -> { text: decodeBytes(joinBytes(k.chunks), "utf8"), dropped: k.dropped }
 
 -- scripted runs the script for command and answers a Process that plays it.
-scripted : (Command, Command -> Effect<{}, (SpawnFailed), Script>) -> Effect<{}, (SpawnFailed), Process>
+scripted : (Command, Command -> Effect<never, (SpawnFailed), Script>) -> Effect<never, (SpawnFailed), Process>
 scripted = (command, script) -> do {
   s <- script(command),
   ended <- makeDeferred(()),
@@ -223,7 +223,7 @@ scripted = (command, script) -> do {
 -- scriptedPull answers one written chunk per pull. A pull is one Effect run again
 -- at each step, so the chunks left live in a Ref made before the block's first
 -- bind, which runs once, when the pull is made.
-scriptedPull : Array<string> -> Effect<{}, never, Step<Bytes>>
+scriptedPull : Array<string> -> Effect<never, never, Step<Bytes>>
 scriptedPull = parts -> {
   let left = Ref.new(Array.map(parts, part -> bytesOf(part, "utf8")));
   rest <- ok(Ref.get(left));
@@ -237,7 +237,7 @@ scriptedPull = parts -> {
 }
 
 -- spawnChild starts the child and registers its release on the current scope.
-spawnChild : Command -> Effect<{}, (SpawnFailed), Process>
+spawnChild : Command -> Effect<never, (SpawnFailed), Process>
 spawnChild = command -> match do {
   child <- acquireRelease(openChild(command), (child, exit) -> releaseChild(child)),
   out <- sync(() -> pullOf(stdoutOf(child))),
@@ -257,7 +257,7 @@ spawnChild = command -> match do {
 -- the start: a program that cannot run fails and has no pid. A listener on stdin's
 -- errors keeps a child that exits without reading its input from ending the host
 -- with EPIPE.
-openChild : Command -> Effect<{}, (JsError), Child>
+openChild : Command -> Effect<never, (JsError), Child>
 openChild = command -> do {
   child <- trySync(() -> spawn(command.program, command.args, {
     cwd: command.cwd,
@@ -274,7 +274,7 @@ openChild = command -> do {
 -- buffer is full is never read to its end, and a process that left the group can
 -- hold it open, so without the destroy each timed-out run would keep two descriptors.
 -- A pull after the destroy rejects, so the release runs only once nothing reads.
-releaseChild : Child -> Effect<{}, never, unit>
+releaseChild : Child -> Effect<never, never, unit>
 releaseChild = child -> do {
   killGroup(child),
   sync(() -> destroyPipe(stdoutOf(child))),
@@ -288,7 +288,7 @@ envOf = env -> match env {
   Only { vars: vars } -> envFrom(Array.map(vars, v -> [v.name, v.value]))
 }
 
-pipePull : Pull -> Effect<{}, never, Step<Bytes>>
+pipePull : Pull -> Effect<never, never, Step<Bytes>>
 pipePull = pull -> do {
   step <- promise(() -> nextChunk(pull)),
   ok(if step.done then End else Chunk { items: [step.value] })
@@ -298,7 +298,7 @@ pipePull = pull -> do {
 -- event: an exit that came first has already been emitted and would never come
 -- again. The read and the listener run in one turn of the scheduler, so no event
 -- falls between them.
-waitFor : Child -> Effect<{}, never, Status>
+waitFor : Child -> Effect<never, never, Status>
 let rec waitFor = child -> do {
   code <- sync(() -> exitCodeOf(child)),
   signal <- sync(() -> signalCodeOf(child)),
@@ -317,7 +317,7 @@ let rec waitFor = child -> do {
 -- killGroup signals the negative pid, which names the group. A pid of 1 or less is
 -- never negated: -1 would signal every process the host may signal, and 0 the host's
 -- own group. The group may be gone already, and process.kill then throws ESRCH.
-killGroup : Child -> Effect<{}, never, unit>
+killGroup : Child -> Effect<never, never, unit>
 killGroup = child -> do {
   pid <- sync(() -> pidOf(child)),
   match pid {

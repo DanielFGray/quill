@@ -587,6 +587,18 @@ func ServiceLabel(name string) Type {
 	return Apply{Con: Con{Module: ServiceLabelModule, Name: name}}
 }
 
+// ModuleLabelModule marks the placeholder the parser writes for a module in R or a
+// record type, written by the namespace name its file imports it under
+// (design.md#module-label). The parser keys the entry by that name; the checker
+// re-keys it by the module's identity and replaces the placeholder with the
+// module's surface.
+const ModuleLabelModule = "<module>"
+
+// ModuleLabel is the placeholder for the module a namespace name writes.
+func ModuleLabel(namespace string) Type {
+	return Apply{Con: Con{Module: ModuleLabelModule, Name: namespace}}
+}
+
 // Slotted is a position's qualifier slot (doc/research/subtype-inference.md, section 3.1):
 // the refinements a type carries over a base shape, outermost first. A position with no
 // refinement has no Slotted node around it. The members are a stack in slice 2, so

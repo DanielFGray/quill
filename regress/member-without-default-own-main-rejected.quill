@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: member-without-default-own-main-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S33: report reaches a member with no default
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#memoized-defaults. A pub signature with no value is a member that only a provide or the host supplies. The module's own main builds the module's default, and this module has none, so main cannot call the member, directly or through report.
+pub record : string -> Effect<never, never, unit>
+
+report = s -> record(s)
+
+main = report("x")

@@ -9,7 +9,7 @@ import "quill/stream" { Stream, Source, Step, Chunk, End, splitLines }
 -- A Quill string literal has no escape for U+FEFF or U+0000, so they come from their
 -- code points.
 import foreign js global {
-  fromCharCode : int -> string as "String.fromCharCode"
+  pure fromCharCode : int -> string as "String.fromCharCode"
 }
 
 -- An Event is one dispatched event. type is the last event field of the block, or

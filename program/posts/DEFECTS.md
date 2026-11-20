@@ -121,7 +121,7 @@ Fixed in the checker or the language:
   and `String.length` of a literal is folded (design.md#string-length-fold).
 - **P17 — `sql`'s generic members could not be total**: `call`, `callAsOwner` and
   `insert` take a decoder `Row -> Option<output>`, and every `sql` member returns
-  `Effect<{}, SqlError, T>`. A row the decoder refuses is a `SqlError`. The store
+  `Effect<never, SqlError, T>`. A row the decoder refuses is a `SqlError`. The store
   surfaces return Effects too, with their facts on the success payload.
 - **P18 — a `let` of a record literal loses the literal's field facts**.
 - **P19 — `assume` states nothing when the body is a block**.

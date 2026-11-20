@@ -5,7 +5,7 @@
 -- role: must-compile
 -- note: design.md#proof-values. A do step that runs an effect held in a record field introduces the Proof the field's effect carries, written over the parameter names.
 
-viaField : (n: int, h: { check: Effect<{}, never, Proof<0 <= n>> }) -> Effect<{}, never, Proof<0 <= n>>
+viaField : (n: int, h: { check: Effect<never, never, Proof<0 <= n>> }) -> Effect<never, never, Proof<0 <= n>>
 viaField = (n, h) -> do {
   h.check,
   ok(proof)

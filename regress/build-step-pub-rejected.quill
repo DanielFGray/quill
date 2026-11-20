@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: build-step-pub-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: P17i BuildStepDecl
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md P17i. A build step binds a value of one build; an export of it would need its caller to supply the build, so `pub` is refused on it.
+pub cell <- ok(Ref.new(0))

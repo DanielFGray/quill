@@ -5,7 +5,7 @@
 -- role: must-compile
 -- note: design.md#proof-values. A do step that runs an effect parameter introduces the Proof the effect carries, written over the parameter names.
 
-viaParam : (n: int, e: Effect<{}, never, Proof<0 <= n>>) -> Effect<{}, never, Proof<0 <= n>>
+viaParam : (n: int, e: Effect<never, never, Proof<0 <= n>>) -> Effect<never, never, Proof<0 <= n>>
 viaParam = (n, e) -> do {
   e,
   ok(proof)

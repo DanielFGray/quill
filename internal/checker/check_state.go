@@ -49,6 +49,9 @@ type checkState struct {
 	// and reads as the bool it reports (design.md#predicate-demands).
 	readingPredicate bool
 	activePredicates []types.Predicate
+	// members is which top-level values of the module belong to its service, inferred
+	// before any body (design.md#module-members).
+	members moduleMembers
 	// slotCheck is set while validateType expands a declared type (design.md#value-parameters).
 	slotCheck     *valueSlotCheck
 	solvingFields bool

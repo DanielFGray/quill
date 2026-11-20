@@ -9,4 +9,4 @@
 
 error A { why: string }
 error B { why: string }
-e0 : Effect<{}, A | B, int -> int | int>
+e0 : Effect<never, A | B, int -> int | int>

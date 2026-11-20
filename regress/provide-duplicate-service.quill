@@ -6,8 +6,8 @@
 -- feature: effect-provide-layers
 -- role: must-reject
 service db : { getDb: unit -> int }
-firstDb : Effect<{}, never, { db: { getDb: unit -> int } }>
+firstDb : Effect<never, never, { db: { getDb: unit -> int } }>
 firstDb = ok({ db: { getDb: ignored -> 1 } })
-secondDb : Effect<{}, never, { db: { getDb: unit -> int } }>
+secondDb : Effect<never, never, { db: { getDb: unit -> int } }>
 secondDb = ok({ db: { getDb: ignored -> 2 } })
 bad = provide { firstDb, secondDb } in ok(1)

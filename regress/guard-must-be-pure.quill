@@ -7,5 +7,5 @@
 -- role: must-reject
 -- note: A guard's condition becomes a fact in the arm body, and a fact is a pure equation. A guard that compares an Effect-producing call has no pure fact, so it is rejected.
 
-service clock : { now: unit -> Effect<{}, never, int> }
+service clock : { now: unit -> Effect<never, never, int> }
 use = x -> match x { value if clock.now(()) == ok(1) -> 1, _ -> 0 }

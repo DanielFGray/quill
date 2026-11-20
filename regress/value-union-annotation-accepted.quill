@@ -8,4 +8,4 @@
 error A { why: string }
 error B { code: int }
 x : (A | B) = A { why: "a" }
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

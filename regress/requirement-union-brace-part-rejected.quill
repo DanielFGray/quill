@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: requirement-union-brace-part-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: a part of a union R is a module, written by the namespace name its file imports it under
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#r-is-written-as-a-union. A service label is written in braces as the whole R; a union holds modules and a row variable, so a brace part in a union is refused.
+import "./resource-module-counter.quill" as Counter
+
+f : unit -> Effect<Counter | { clock: { now: unit -> int } }, never, int>
+f = u -> Counter.bump(())

@@ -270,6 +270,24 @@ type Program struct {
 	// Tests are the file's test declarations, in source order. They bind no name,
 	// so no binding refers to them, and Order does not hold them.
 	Tests []Test
+	// BuildSteps are the module's `name <- effect` declarations in source order. Each
+	// binding's Type is its Effect, and the name has that Effect's value. The module's
+	// own main and each of its tests run every step before their body, a test on a
+	// fresh build (design.md#build-steps, design.md#memoized-defaults).
+	BuildSteps []Binding
+	// Build is the Effect of running every build step in order: the steps' R and E
+	// composed, with no value. It is nil when the module has no `<-` step.
+	Build types.Type
+	// LayerMembers are the exported members, sorted, that the module's default layer
+	// gives, keyed by the module, each with its type in this module (design.md#module-label).
+	// It is empty when the module is not a resource module or has no default.
+	LayerMembers []types.Entry
+	// LayerCaptures are the labels, sorted, that the default layer reads once for its
+	// members to close over (design.md#build-captures).
+	LayerCaptures []string
+	// Built names the module's values that each build makes: its build steps and the
+	// members that read them. It is empty when the module has no `<-` step.
+	Built []string
 	Order [][]string
 	// BoundedGroups maps every member of a `let bounded` recursive group to true.
 	// The checker verified the promise for these groups and rejects the ones that

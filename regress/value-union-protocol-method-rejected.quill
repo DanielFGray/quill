@@ -6,7 +6,7 @@
 -- feature: value-unions
 -- role: must-reject
 -- note: a protocol method's union is copied at each use, and the copy registers its Distinct constraint, so float is refused where it reaches the method (design.md#value-unions).
-protocol P<a> { use: (a, Effect<{}, e, int>) -> (int | e) }
+protocol P<a> { use: (a, Effect<never, e, int>) -> (int | e) }
 implement P<int> { use = (n, w) -> 1 }
 x = P.use(1, err(1.5))
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

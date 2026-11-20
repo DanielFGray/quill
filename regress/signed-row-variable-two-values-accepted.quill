@@ -10,13 +10,13 @@ error Gone {}
 error Late {}
 
 
-f : (e, e) -> Effect<{}, e, int>
+f : (e, e) -> Effect<never, e, int>
 f = (x, y) -> match 1 {
   1 -> err(x),
   _ -> err(y)
 }
 
-both : Effect<{}, (Gone | Late), int> = do {
+both : Effect<never, (Gone | Late), int> = do {
   a <- f(Gone {}, Late {}),
   ok(a)
 }

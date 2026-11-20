@@ -9,4 +9,4 @@
 type Point = MkPoint { x: int }
 type Rect = MkRect { w: int }
 f : (Point | Rect) -> string = v -> "s"
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

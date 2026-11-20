@@ -7,7 +7,7 @@
 
 import "quill/prelude"
 
-f : bool -> Effect<{}, never, { b: bool }>
+f : bool -> Effect<never, never, { b: bool }>
 f = c -> if c then do { v <- ok(true), ok({ b: v }) } else ok({ b: false })
 
 main = f(true)

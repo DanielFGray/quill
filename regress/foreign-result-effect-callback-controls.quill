@@ -7,5 +7,5 @@
 import foreign js global {
   getHandler : int -> { cb: int -> int }
 }
-callbackBag : { cb: int -> Effect<{}, never, unit> } = { cb: n -> ok(()) }
+callbackBag : { cb: int -> Effect<never, never, unit> } = { cb: n -> ok(()) }
 main = ok(())

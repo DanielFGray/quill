@@ -7,14 +7,14 @@
 -- diagnostic: needsChecked requires check(b)
 -- note: design.md#refinement-decider. A call whose type is an Effect is opaque, so running check(a) does not establish check(b) when a == b.
 
-check : int -> Effect<{}, never, bool>
+check : int -> Effect<never, never, bool>
 check = n -> ok(true)
 
 needsChecked : (n: int) -> int
   requires check(n)
 needsChecked = n -> n
 
-use : (a: int, b: int) -> Effect<{}, never, int>
+use : (a: int, b: int) -> Effect<never, never, int>
   requires a == b
 use = (a, b) -> do {
   passed <- check(a),

@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: requirement-union-tail-not-last-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: a row variable is the last part of R
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#r-is-written-as-a-union. The row variable of a union R is its last part.
+import "./resource-module-counter.quill" as Counter
+
+f : unit -> Effect<r | Counter, never, int>
+f = u -> Counter.bump(())

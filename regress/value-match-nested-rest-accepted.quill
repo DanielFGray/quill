@@ -8,7 +8,7 @@
 error A { why: string }
 error B { code: int }
 error C { n: int }
-h : Effect<{}, (A | B | C), int> -> Effect<{}, never, int> = e -> match e {
+h : Effect<never, (A | B | C), int> -> Effect<never, never, int> = e -> match e {
   A { why: w } -> ok(1),
   rest -> match rest { B { code: c } -> ok(c), C { n: n } -> ok(n) }
 }

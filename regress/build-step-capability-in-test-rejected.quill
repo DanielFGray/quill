@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: build-step-capability-in-test-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S24: test "reads the build" needs console, and a test runs with no host
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#test-is-an-effect. A test builds its module before its body, so the build steps' requirements are the test's. A test runs with no host, and the console default reaches the host, so a step that needs the console is refused.
+import "quill/console" { console }
+
+greeted <- console.log("hello")
+
+test "reads the build" = ok(greeted)

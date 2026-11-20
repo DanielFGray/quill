@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: resource-module-config
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-failure. The build step can fail with Missing, so the module's default can fail. The error is the builder's, not current's: current's E is never.
+pub error Missing { key: string }
+
+pub read : string -> Effect<never, (Missing), int>
+pub read = key -> if key == "port" then ok(80) else err(Missing { key: key })
+
+port <- read("host")
+
+pub current : unit -> Effect<never, never, int>
+pub current = u -> ok(port)

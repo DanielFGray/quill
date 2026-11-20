@@ -4,6 +4,6 @@
 -- feature: inferred-kinds
 -- role: must-compile
 -- note: A Quill type declares a row parameter: e is the Effect error row in a constructor field, so the parameter is a row, and Handler<never> supplies the empty row to it.
-type Handler<e> = H { run: Effect<{}, e, unit> }
+type Handler<e> = H { run: Effect<never, e, unit> }
 handler : Handler<never> = H { run: ok(()) }
 main = ok(())

@@ -48,7 +48,7 @@ func TestProvideOrdersLayersDischargesServicesAndKeepsOtherRequirements(t *testi
 
 	residualSource := `service logLine : { logLine: string -> unit }
 service svc : { value: unit -> int }
-svcLayer : Effect<{}, never, { svc: { value: unit -> int } }>
+svcLayer : Effect<never, never, { svc: { value: unit -> int } }>
 svcLayer = ok({ svc: { value: ignored -> 1 } })
 main = provide { svcLayer } in logLine.logLine("ready")`
 	residualFile, parseDiagnostics := syntax.Parse("provide-residual.quill", residualSource)
@@ -84,7 +84,7 @@ main = do { db.getDb(()), out.printLine("ready") }`,
 		{
 			name: "a provided service is not",
 			source: `service db : { getDb: unit -> int }
-dbLayer : Effect<{}, never, { db: { getDb: unit -> int } }>
+dbLayer : Effect<never, never, { db: { getDb: unit -> int } }>
 dbLayer = ok({ db: { getDb: ignored -> 1 } })
 main = provide { dbLayer } in db.getDb(())`,
 			want: nil,
@@ -92,7 +92,7 @@ main = provide { dbLayer } in db.getDb(())`,
 		{
 			name: "a defaulted service is not",
 			source: `service clock : { now: unit -> int } default defaultClock
-defaultClock : Effect<{}, never, { clock: { now: unit -> int } }>
+defaultClock : Effect<never, never, { clock: { now: unit -> int } }>
 defaultClock = ok({ clock: { now: ignored -> 0 } })
 main = clock.now(())`,
 			want: nil,

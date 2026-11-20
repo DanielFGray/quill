@@ -4,10 +4,10 @@
 -- feature: inferred-kinds
 -- role: must-compile
 -- note: Written signatures and an alias appear before the type declarations that establish e as a row. Expansion after kind inference still promotes e in Box<e, a> / Cell<e, a> so Instantiation agrees. Distinct risk: store-then-expand ordering across alias and forward type references.
-make : Effect<{}, never, Box<e, int>>
-awaitCell : Box<e, a> -> Effect<{}, e, a>
+make : Effect<never, never, Box<e, int>>
+awaitCell : Box<e, a> -> Effect<never, e, a>
 alias Box<e, a> = Cell<e, a>
-type Cell<e, a> = C { await: Effect<{}, e, a> }
+type Cell<e, a> = C { await: Effect<never, e, a> }
 make = ok(C { await: ok(1) })
 awaitCell = (c) -> match c { C { await: action } -> action }
 main = do {

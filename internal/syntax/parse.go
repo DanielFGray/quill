@@ -201,6 +201,12 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 			}
 			return p.readRejectsDecl()
 		}
+		if p.peek(1).Kind == Bind {
+			if public {
+				return nil, p.fail("P17i BuildStepDecl", "a build step cannot be marked pub")
+			}
+			return p.readBuildStepDecl()
+		}
 		return p.readValueDecl(public, pubTok)
 	case Let:
 		return p.readRecDecl(public, pubTok)
@@ -217,6 +223,17 @@ func (p *parser) readDecl() (Decl, *Diagnostic) {
 // there, so `test "name"` cannot be a value named test.
 func isKeywordHead(word Token, keyword string, next Token) bool {
 	return word.Text == keyword && next.Kind == StringLit
+}
+
+// P17i BuildStepDecl. It is the do block's bind step at the top of a module.
+func (p *parser) readBuildStepDecl() (Decl, *Diagnostic) {
+	name := p.take()
+	p.pos++
+	body, err := p.readExpr()
+	if err != nil {
+		return nil, err
+	}
+	return &BuildStepDecl{Span: p.span(name), Name: name.Text, NameSpan: name.Span, Body: body}, nil
 }
 
 // P17f RejectsDecl. The diagnostic string is read the way P17e reads its name, and
@@ -373,6 +390,10 @@ const factKeyword = "fact"
 // stays a call the checker reads (design.md#assume).
 const assumeKeyword = "assume"
 
+// pureKeyword is the word P19q and P19n read before a foreign or runtime member. A `:` after
+// it makes it the name of a member, as for assume.
+const pureKeyword = "pure"
+
 // JSHost is the only foreign host a declaration can name; a runtime block is the
 // compiler's own and is always bound on it.
 const JSHost = "js"
@@ -455,16 +476,22 @@ func (p *parser) readRuntimeDecl(public bool, pubTok Token) (Decl, *Diagnostic) 
 // P19g. One member signature is one scope for type variables, exactly as one
 // declaration is: two members may each write `a` and mean unrelated types, so the
 // scope advances per member rather than per block. A runtime member takes no
-// marker and no assume.
+// marker and no assume; it may be marked pure.
 func (p *parser) readForeignMember(runtime bool) (ForeignMember, *Diagnostic) {
 	p.scope++
 	start := p.token()
 	if start.Kind == Type {
 		return p.readForeignTypeMember()
 	}
+	// P19q and P19n: `pure` before a member says it reaches no host. A member may still be
+	// named pure: `pure :` has no name after it.
+	pure := start.Text == pureKeyword && start.Kind == LowerName && p.peek(1).Kind != Colon
+	if pure {
+		p.pos++
+	}
 	// P19l: `assume` before a member states the facts of its result without proof. A member
 	// may still be named assume: `assume :` has no name after it.
-	assumed := start.Text == assumeKeyword && p.peek(1).Kind != Colon
+	assumed := p.token().Text == assumeKeyword && p.peek(1).Kind != Colon
 	if assumed {
 		p.pos++
 	}
@@ -474,7 +501,7 @@ func (p *parser) readForeignMember(runtime bool) (ForeignMember, *Diagnostic) {
 	}
 	if runtime {
 		if kind != ForeignValue || assumed {
-			return ForeignMember{}, p.fail("P19m RuntimeMember", "a runtime member is a function or a type with no marker and no assume")
+			return ForeignMember{}, p.fail("P19n RuntimeMember", "a runtime member is a function or a type with no marker other than pure and no assume")
 		}
 	}
 	name := p.token()
@@ -499,6 +526,7 @@ func (p *parser) readForeignMember(runtime bool) (ForeignMember, *Diagnostic) {
 		member.JSName = escapes.Replace(alias.Text[1 : len(alias.Text)-1])
 	}
 	member.Assume = assumed
+	member.Pure = pure
 	member.Span = p.span(start)
 	return member, nil
 }
@@ -1932,6 +1960,10 @@ func (p *parser) readTypeArgument(param types.Param) (types.Type, *Diagnostic) {
 	if err != nil {
 		return nil, err
 	}
+	if param.Record && p.token().Kind == Pipe {
+		p.restore(mark)
+		return p.readRequirementUnion()
+	}
 	if p.token().Kind == Pipe {
 		p.restore(mark)
 		return p.readBareUnion(start, param.Row)
@@ -1940,10 +1972,32 @@ func (p *parser) readTypeArgument(param types.Param) (types.Type, *Diagnostic) {
 		p.unions = append(p.unions, p.newUnion(start, []types.Type{arg}, true))
 		return p.unions[len(p.unions)-1].Result, nil
 	}
-	if v, bare := arg.(types.Var); param.Record && bare {
-		return types.Record(types.RowVar{Name: v.Name, Level: v.Level}), nil
+	if param.Record {
+		return p.requirementPart(start, arg)
 	}
 	return arg, nil
+}
+
+// requirementPart reads one part of Effect's R as the record it stands for
+// (design.md#r-is-written-as-a-union): `never` is the empty record and a bare
+// variable is the open record over it. `{}` is not the empty R, so it is refused
+// with the form to write.
+func (p *parser) requirementPart(start Token, part types.Type) (types.Type, *Diagnostic) {
+	switch x := part.(type) {
+	case types.Var:
+		return types.Record(types.RowVar{Name: x.Name, Level: x.Level}), nil
+	case types.RowEmpty:
+		return types.Record(x), nil
+	case types.RecordType:
+		if _, empty := x.Row().(types.RowEmpty); empty {
+			return nil, p.failAt(start, "P24 AppType", "an Effect that needs nothing writes R as never: Effect<never, e, a>")
+		}
+	case types.Apply:
+		if len(x.Args) == 0 && p.namespaces[x.Con.Name] {
+			return types.Record(types.Member(x.Con.Name, types.ModuleLabel(x.Con.Name), types.RowEmpty{})), nil
+		}
+	}
+	return part, nil
 }
 
 // readBareUnion reads `A | B | ...` in a type argument. Members are simple
@@ -1975,12 +2029,20 @@ func (p *parser) readRecordType() (types.Type, *Diagnostic) {
 		return types.Record(tail), nil
 	}
 	for p.token().Kind != Pipe {
-		label, err := p.readFieldName("P21 LabelType")
-		if err != nil {
+		var label Token
+		var err *Diagnostic
+		module := p.token().Kind == UpperName && p.namespaces[p.token().Text]
+		if module {
+			label = p.take()
+		} else if label, err = p.readFieldName("P21 LabelType"); err != nil {
 			return nil, err
 		}
 		var value types.Type
-		if kind := p.token().Kind; kind == Comma || kind == RBrace || kind == Pipe {
+		if kind := p.token().Kind; module && (kind == Comma || kind == RBrace || kind == Pipe) {
+			// A namespace name alone stands for its module with the module's surface
+			// (design.md#label-shorthand).
+			value = types.ModuleLabel(label.Text)
+		} else if kind == Comma || kind == RBrace || kind == Pipe {
 			// A bare label stands for the service of that name (design.md#label-shorthand).
 			value = types.ServiceLabel(label.Text)
 		} else {
@@ -2582,6 +2644,19 @@ func (p *parser) readPayloadField() (PayloadField, *Diagnostic) {
 }
 
 func (p *parser) readRecordField() (PayloadField, *Diagnostic) {
+	// A capital key is a module, written by its namespace name, as in a layer's
+	// record or a provide: `{ Clock: fake }` (design.md#module-label).
+	if token := p.token(); token.Kind == UpperName && p.namespaces[token.Text] {
+		p.pos++
+		if _, err := p.expect(Colon, "P45b RecordField"); err != nil {
+			return PayloadField{}, err
+		}
+		value, err := p.readExpr()
+		if err != nil {
+			return PayloadField{}, err
+		}
+		return PayloadField{Span: p.span(token), Name: token.Text, Value: value}, nil
+	}
 	name, err := p.readFieldName("P45b RecordField")
 	if err != nil {
 		return PayloadField{}, err
@@ -3291,7 +3366,7 @@ func (p *parser) declarationHead() bool {
 	case Service, Type, Error, Main, Let, Import, Pub:
 		return true
 	case LowerName:
-		return p.peek(1).Kind == Assign || p.peek(1).Kind == Colon || isKeywordHead(p.token(), testKeyword, p.peek(1)) || isKeywordHead(p.token(), rejectsKeyword, p.peek(1))
+		return p.peek(1).Kind == Assign || p.peek(1).Kind == Colon || p.peek(1).Kind == Bind || isKeywordHead(p.token(), testKeyword, p.peek(1)) || isKeywordHead(p.token(), rejectsKeyword, p.peek(1))
 	}
 	return false
 }
@@ -3441,4 +3516,39 @@ func (p *parser) readTypedPattern(start Token, binding *Binding) (Pattern, *Diag
 		pattern.Name = binding.Name
 	}
 	return pattern, nil
+}
+
+// readRequirementUnion reads R written as a union of more than one part, `Clock |
+// Console | r` (design.md#r-is-written-as-a-union). Each module is written by the
+// namespace name the file imports it under, and a row variable, if any, is the last
+// part. A service label has no place in a union: it is written in braces as the
+// whole R until `service` is deleted.
+func (p *parser) readRequirementUnion() (types.Type, *Diagnostic) {
+	var entries []types.Entry
+	var tail types.Type = types.RowEmpty{}
+	for {
+		token := p.token()
+		if token.Kind == LowerName {
+			var err *Diagnostic
+			if tail, err = p.readRowTail(entries); err != nil {
+				return nil, err
+			}
+			if p.token().Kind == Pipe {
+				return nil, p.fail("P24 AppType", "a row variable is the last part of R")
+			}
+			break
+		}
+		if token.Kind != UpperName || !p.namespaces[token.Text] {
+			return nil, p.failAt(token, "P24 AppType", "a part of a union R is a module, written by the namespace name its file imports it under, or a row variable last; a service label is written in braces as the whole R")
+		}
+		p.pos++
+		entries = append(entries, types.Entry{Label: token.Text, Type: types.ModuleLabel(token.Text)})
+		if !p.match(Pipe) {
+			break
+		}
+	}
+	for i := len(entries) - 1; i >= 0; i-- {
+		tail = types.Member(entries[i].Label, entries[i].Type, tail)
+	}
+	return types.Record(tail), nil
 }

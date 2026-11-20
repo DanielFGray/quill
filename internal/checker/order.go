@@ -254,6 +254,8 @@ func valueDeclName(d syntax.Decl) (string, syntax.Expr, bool) {
 		return d.Name, d.Body, true
 	case *syntax.RecDecl:
 		return d.Name, d.Body, true
+	case *syntax.BuildStepDecl:
+		return d.Name, d.Body, true
 	case *syntax.MainDecl:
 		return "main", d.Body, true
 	}

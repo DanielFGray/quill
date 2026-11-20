@@ -270,7 +270,7 @@ main = ok(cosh(1.0))
 // it cannot bind them, and no foreign block can name the runtime as a package.
 func TestRuntimeBlockIsLegalOnlyInCompilerOwnedModules(t *testing.T) {
 	const block = `
-import runtime { Sleep : int -> Effect<{}, never, unit> }
+import runtime { Sleep : int -> Effect<never, never, unit> }
 main = Sleep(1)
 `
 	check := func(name, source string) []Diagnostic {
@@ -358,13 +358,13 @@ func TestHostMemberTypeHoldsNoEffect(t *testing.T) {
 		{"a plain result", "log : string -> unit", false},
 		{"a Promise result", "load : string -> Promise<string>", false},
 		{"a plain callback", "onData : (int -> unit) -> unit", false},
-		{"an Effect result", "read : string -> Effect<{}, never, string>", true},
-		{"an Effect with a typed error", "read : string -> Effect<{}, (JsError), string>", true},
-		{"an Effect callback", "onData : (int -> Effect<{}, never, unit>) -> unit", true},
-		{"an Effect in a record the member returns", "getHandler : int -> { cb: int -> Effect<{}, never, unit> }", true},
-		{"an Effect returned as a function", "getHandler : int -> (int -> Effect<{}, never, int>)", true},
-		{"an Effect under a Promise", "load : string -> Promise<Effect<{}, never, int>>", true},
-		{"an Effect in a method", "method clear : (Context, int) -> Effect<{}, never, unit>", true},
+		{"an Effect result", "read : string -> Effect<never, never, string>", true},
+		{"an Effect with a typed error", "read : string -> Effect<never, (JsError), string>", true},
+		{"an Effect callback", "onData : (int -> Effect<never, never, unit>) -> unit", true},
+		{"an Effect in a record the member returns", "getHandler : int -> { cb: int -> Effect<never, never, unit> }", true},
+		{"an Effect returned as a function", "getHandler : int -> (int -> Effect<never, never, int>)", true},
+		{"an Effect under a Promise", "load : string -> Promise<Effect<never, never, int>>", true},
+		{"an Effect in a method", "method clear : (Context, int) -> Effect<never, never, unit>", true},
 		{"a bare type variable result", "identity : a -> a", true},
 		{"a bare type variable after two parameters", "pick : (a, int) -> a", true},
 		{"a type variable inside a Promise", "box : a -> Promise<a>", false},
@@ -389,8 +389,8 @@ func TestHostMemberTypeHoldsNoEffect(t *testing.T) {
 // is as much an Effect in a host member's type as one written inline.
 func TestHostMemberNamedTypeHoldsNoEffect(t *testing.T) {
 	for _, declaration := range []string{
-		"type Runner = { run: Effect<{}, never, int> }",
-		"type Runner = Wrap { run: Effect<{}, never, int> }",
+		"type Runner = { run: Effect<never, never, int> }",
+		"type Runner = Wrap { run: Effect<never, never, int> }",
 	} {
 		_, diagnostics := checkSource(t, declaration+"\nimport foreign js global { make : int -> Runner }\nmain = ok(0)")
 		if !hasDiagnosticContaining(diagnostics, "F1") {

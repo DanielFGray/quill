@@ -9,6 +9,6 @@ error A { why: string }
 error B { code: int }
 error C { n: int }
 describe : B -> string = b -> "b"
-g : Effect<{}, (A | B | C), int> -> Effect<{}, (B | C), int> = e -> match e { A { why: w } -> ok(1), rest -> err(rest) }
+g : Effect<never, (A | B | C), int> -> Effect<never, (B | C), int> = e -> match e { A { why: w } -> ok(1), rest -> err(rest) }
 
 main = ok(0)

@@ -5,9 +5,9 @@
 -- role: must-compile
 service logger : { writeLog: string -> unit }
 service clock : { now: unit -> int } default defaultClock
-defaultClock : Effect<{}, never, { clock }>
+defaultClock : Effect<never, never, { clock }>
 defaultClock = ok({ clock: { now: ignored -> 0 } })
-loggerOverride : Effect<{}, never, { logger: { writeLog: string -> unit } }>
+loggerOverride : Effect<never, never, { logger: { writeLog: string -> unit } }>
 loggerOverride = ok({ logger: { writeLog: message -> () } })
 needsBoth : Effect<{ clock, logger }, never, int>
 needsBoth = do { logger.writeLog("tick"), clock.now(()) }

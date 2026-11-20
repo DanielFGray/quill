@@ -21,6 +21,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.source = file.Source
 	c.currentDeclarations = file.Declarations
 	c.collectDeclarations(file.Declarations[len(c.core):])
+	c.declareBodilessMembers(file.Declarations[len(c.core):])
 	// An alias makes its parameters rigid inside the value unions it writes, so the
 	// unions are known before aliases are collected and bound after.
 	c.state.pendingUnions = map[string]syntax.Union{}
@@ -165,15 +166,21 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.foreign = append(c.foreign, c.bindForeignValues(fd, c.declarationOrigin(fd))...)
 	}
+	c.state.members = c.inferMembers(file.Declarations[len(c.core):])
 	c.checkAliasCycles()
 	for _, name := range signedNames(file.Declarations) {
 		own := c.own(name)
 		own.signature = c.valueSlotRows(c.expandAliases(own.signature))
-		// The scheme goes to the declaration the scope binds the name to. A
-		// signature with no value is bound to no name of its own, so its scheme
-		// lands on an imported or core declaration of that name, if one is bound.
-		if _, bound := c.scope.lookup(name); bound {
+		// Every signature the file keeps has a declaration of the file: a value, or a
+		// pub member with no body. A private signature with no value was refused, and
+		// its scheme goes nowhere, so it never retypes an imported or core name.
+		if c.scope.id(name).Module == c.file {
 			c.define(name).scheme = &types.Qualified{Type: own.signature, Predicates: own.predicates}
+		}
+	}
+	for _, signature := range bodilessSignatures(file.Declarations[len(c.core):]) {
+		if signature.Public {
+			c.define(signature.Name).typ = c.own(signature.Name).signature
 		}
 	}
 	c.validateProtocols(file.Declarations)
@@ -331,7 +338,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			predicates := own.predicates
 			typed := c.typeSignaturePredicate(types.Qualified{Type: own.signature, Predicates: predicates}, sig.Span)
 			own.signature = typed
-			if signed := c.objectOf(sig.Name); signed != nil {
+			if signed := c.objectOf(sig.Name); signed != nil && c.scope.id(sig.Name).Module == c.file {
 				signed.scheme = &types.Qualified{Type: typed, Predicates: predicates}
 				if signed.typ != nil {
 					signed.typ = c.expandAliases(typed)
@@ -451,6 +458,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		case *syntax.MainDecl:
 			b := checked[i]
 			program.Main = &b
+		case *syntax.BuildStepDecl:
+			program.BuildSteps = append(program.BuildSteps, checked[i])
 		}
 	}
 	for i := range program.Bindings {
@@ -458,6 +467,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		b.Dictionaries = normalizePredicates(c.u, b.Dictionaries)
 		c.resolveTypes(b.Value, c.u.Resolver())
 		c.elaborateDictionaries(b.Value, b.Dictionaries)
+	}
+	for i := range program.BuildSteps {
+		c.resolveTypes(program.BuildSteps[i].Value, c.u.Resolver())
+		c.elaborateDictionaries(program.BuildSteps[i].Value, nil)
 	}
 	// Implementation methods use the same finalized top-level schemes as other
 	// bodies. Checking them before values are inferred leaves constrained aliases
@@ -484,6 +497,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			program.Tests = append(program.Tests, c.checkTest(test))
 		}
 	}
+	c.composeBuild(program, file.Declarations[len(c.core):])
 	c.rangePositions(program)
 	for i := range program.Implementations {
 		for j := range program.Implementations[i].Methods {
@@ -506,6 +520,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.elaborateDictionaries(program.Tests[i].Value, nil)
 	}
 	c.auditLemmaReferences(program)
+	c.refuseNonEffectMembers(file)
+	c.refuseCallsWithoutDefault(file.Declarations[len(c.core):])
 	defaultSpecs, defaultFor := c.serviceLayerSpecs(program.Bindings)
 	mainRequirements := []string{}
 	mainSpan := syntax.Span{}
@@ -521,11 +537,13 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	program.DefaultLayers = c.checkDefaultLayers(defaultSpecs, defaultFor, mainSpan)
-	// Main's error boundary applies to effects in its body. Default layer errors
-	// are rejected separately by checkDefaultLayers.
+	c.refuseHostDefaultsInTests(program.Tests)
 	if program.Main != nil {
 		if _, errRow, _, ok := types.EffectParts(c.u.Resolve(program.Main.Type)); ok && !types.Equal(c.u.Resolve(errRow), types.RowEmpty{}) {
 			c.report(mainSpan, "main", "S4: main leaves a typed error unhandled: "+types.Print(c.u.Resolve(errRow)), c.u.Resolve(errRow), types.RowEmpty{})
+		}
+		if errors := c.defaultBuildErrors(mainSpan, mainRequirements, program.DefaultLayers); !types.Equal(errors, types.RowEmpty{}) {
+			c.report(mainSpan, "main", "S4: main builds a default that can fail with "+types.Print(errors)+"; provide the module inside a match that handles the error (design.md#build-failure)", errors, types.RowEmpty{})
 		}
 	}
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
@@ -540,12 +558,12 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	return program, c.diagnostics
 }
 
-// checkTest infers one test body against Effect<{}, E, unit> (S24). The requirement
-// record is closed and empty, so a service the body needs and no provide supplies
-// fails to unify here, where the test is written, and not when the runner runs it.
+// checkTest infers one test body against Effect<R, E, unit> (S24). The test builds the
+// defaults its R holds, so R stays open here, and refuseHostDefaultsInTests reads it
+// once every default is known.
 func (c *Checker) checkTest(d *syntax.TestDecl) Test {
 	c.state.activePredicates = nil
-	t := types.EffectOf(types.Record(types.RowEmpty{}), c.freshRow(), types.Unit)
+	t := types.EffectOf(types.Record(c.freshRow()), c.freshRow(), types.Unit)
 	c.state.currentBindingName = d.Name
 	e := c.infer(d.Body, nil, t)
 	c.state.currentBindingName = ""
@@ -612,6 +630,9 @@ func labelsOf(services []LayerService) []string {
 // signature when it has one.
 func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	c.state.activePredicates = nil
+	if step, ok := decl.(*syntax.BuildStepDecl); ok {
+		return c.checkBuildStep(step)
+	}
 	if m, ok := decl.(*syntax.MainDecl); ok {
 		mainObject := c.define("main")
 		mainObject.typ = c.expandAliases(m.Type)

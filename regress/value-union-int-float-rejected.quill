@@ -7,4 +7,4 @@
 -- role: must-reject
 -- note: int and float erase to one typeof test, so no run-time test tells the two cases apart (design.md#value-unions).
 f : (int | float) -> string = v -> "s"
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

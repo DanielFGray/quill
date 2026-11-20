@@ -6,8 +6,8 @@
 -- feature: value-unions
 -- role: must-reject
 -- note: a union made in one member of a recursion group keeps its Distinct constraint on the group's variables, so float arriving through the other member is refused (design.md#value-unions).
-lift : Effect<{}, e, int> -> (int | e) = w -> 1
+lift : Effect<never, e, int> -> (int | e) = w -> 1
 f = v -> if true then let u = lift(err(v)) in 1 else g(v)
 g = v -> f(v)
 x = g(1.5)
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

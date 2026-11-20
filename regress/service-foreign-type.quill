@@ -12,7 +12,7 @@ import foreign js global {
   property colorBit : Context -> int as "COLOR_BUFFER_BIT"
 }
 service gl : Context
-clearTo : Context -> Effect<{}, never, unit>
+clearTo : Context -> Effect<never, never, unit>
 clearTo = g -> sync(() -> g.clear(g.colorBit))
 main = do {
   g <- gl,

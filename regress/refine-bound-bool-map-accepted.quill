@@ -8,7 +8,7 @@
 
 import "quill/prelude"
 
-accept : Map<int, bool> -> Effect<{}, never, unit>
+accept : Map<int, bool> -> Effect<never, never, unit>
 accept = m -> ok(())
 
 main = do {

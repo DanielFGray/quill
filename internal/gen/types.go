@@ -72,7 +72,7 @@ func FunT(args []Type, result Type) Type {
 	return Type{Kind: KFun, Args: slices.Clone(args), Elem: &result}
 }
 
-// EffT is Effect<{}, err, elem>: it requires nothing. Needing adds the requirement row.
+// EffT is Effect<never, err, elem>: it requires nothing. Needing adds the requirement row.
 func EffT(errs []string, elem Type) Type {
 	return Type{Kind: KEff, Errs: tagSet(errs...), Elem: &elem}
 }
@@ -205,6 +205,9 @@ func (t Type) String() string {
 		}
 		return "{ " + strings.Join(parts, ", ") + " }"
 	case KEff:
+		if len(t.Reqs) == 0 {
+			return effectType("never", t)
+		}
 		return effectType("{ "+strings.Join(t.Reqs, ", ")+" }", t)
 	case KFun:
 		return funType(t, Type.String)

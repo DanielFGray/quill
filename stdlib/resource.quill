@@ -10,36 +10,36 @@ pub import runtime {
   -- A Captured holds the services in force where it was made, and its row.
   type Captured<r>,
 
-  scoped : Effect<r, e, a> -> Effect<r, e, a> as "Scoped",
+  pure scoped : Effect<r, e, a> -> Effect<r, e, a> as "Scoped",
 
   -- The scope in force, as an addFinalizer or a fork would see it.
-  currentScope : unit -> Effect<{}, never, Scope> as "CurrentScope",
-  newScope : unit -> Effect<{}, never, Scope> as "MakeScope",
+  pure currentScope : unit -> Effect<never, never, Scope> as "CurrentScope",
+  pure newScope : unit -> Effect<never, never, Scope> as "MakeScope",
   -- inScope leaves the scope open: closeScope is the caller's to call.
-  inScope : (Effect<r, e, a>, Scope) -> Effect<r, e, a> as "InScope",
-  closeScope : (Scope, Exit<a>) -> Effect<{}, never, unit> as "ScopeClose",
-  scopeAddFinalizer : (Scope, Exit<Unknown> -> Effect<{}, never, unit>) -> Effect<{}, never, unit> as "ScopeAddFinalizer",
+  pure inScope : (Effect<r, e, a>, Scope) -> Effect<r, e, a> as "InScope",
+  pure closeScope : (Scope, Exit<a>) -> Effect<never, never, unit> as "ScopeClose",
+  pure scopeAddFinalizer : (Scope, Exit<Unknown> -> Effect<never, never, unit>) -> Effect<never, never, unit> as "ScopeAddFinalizer",
   -- addFinalizer registers on the current scope and runs under the services in force
   -- where it is called.
-  addFinalizer : (Exit<Unknown> -> Effect<r, never, unit>) -> Effect<r, never, unit> as "AddFinalizer",
+  pure addFinalizer : (Exit<Unknown> -> Effect<r, never, unit>) -> Effect<r, never, unit> as "AddFinalizer",
   -- withCaptured runs an effect under the captured services, not the caller's, so an
   -- effect built under one provide reads that provide's services under another.
-  captured : unit -> Effect<r, never, Captured<r>> as "Captured",
-  withCaptured : (Captured<r>, Effect<r, e, a>) -> Effect<{}, e, a> as "WithCaptured",
-  forkIn : (Effect<r, e, a>, Scope) -> Effect<r, never, Fiber<e, a>> as "ForkIn",
-  interruptAll : Array<Fiber<e, a>> -> Effect<{}, never, unit> as "InterruptFibers",
+  pure captured : unit -> Effect<r, never, Captured<r>> as "Captured",
+  pure withCaptured : (Captured<r>, Effect<r, e, a>) -> Effect<never, e, a> as "WithCaptured",
+  pure forkIn : (Effect<r, e, a>, Scope) -> Effect<r, never, Fiber<e, a>> as "ForkIn",
+  pure interruptAll : Array<Fiber<e, a>> -> Effect<never, never, unit> as "InterruptFibers",
 
-  uninterruptibleMask : (Restore -> Effect<r, e, a>) -> Effect<r, e, a> as "UninterruptibleMask",
-  unmask : (Restore, Effect<r, e, a>) -> Effect<r, e, a> as "Unmask",
-  onExit : (Effect<r, e, a>, Exit<a> -> Effect<r, never, unit>) -> Effect<r, e, a> as "OnExit",
+  pure uninterruptibleMask : (Restore -> Effect<r, e, a>) -> Effect<r, e, a> as "UninterruptibleMask",
+  pure unmask : (Restore, Effect<r, e, a>) -> Effect<r, e, a> as "Unmask",
+  pure onExit : (Effect<r, e, a>, Exit<a> -> Effect<r, never, unit>) -> Effect<r, e, a> as "OnExit",
 
-  exitSucceed : a -> Exit<a> as "Succeeded",
-  exitHasInterrupts : Exit<a> -> bool as "ExitHasInterrupts",
+  pure exitSucceed : a -> Exit<a> as "Succeeded",
+  pure exitHasInterrupts : Exit<a> -> bool as "ExitHasInterrupts",
 
-  makeDeferred : unit -> Effect<{}, never, Deferred<a>> as "MakeDeferred",
-  awaitDeferred : Deferred<a> -> Effect<{}, never, a> as "DeferredAwait",
-  succeedDeferred : (Deferred<a>, a) -> Effect<{}, never, bool> as "DeferredSucceed",
-  doneDeferred : (Deferred<a>, Exit<a>) -> Effect<{}, never, bool> as "DeferredDone"
+  pure makeDeferred : unit -> Effect<never, never, Deferred<a>> as "MakeDeferred",
+  pure awaitDeferred : Deferred<a> -> Effect<never, never, a> as "DeferredAwait",
+  pure succeedDeferred : (Deferred<a>, a) -> Effect<never, never, bool> as "DeferredSucceed",
+  pure doneDeferred : (Deferred<a>, Exit<a>) -> Effect<never, never, bool> as "DeferredDone"
 }
 
 -- usingScope makes a scope for use, and closes it with the exit of use however use

@@ -6,7 +6,7 @@
 -- feature: value-unions
 -- role: must-reject
 -- note: bad's union holds a case that is still a type variable, so Distinct stays implied by bad's type and the caller checks it once float fills the variable (design.md#value-unions).
-lift : Effect<{}, e, int> -> (int | e) = w -> 1
+lift : Effect<never, e, int> -> (int | e) = w -> 1
 bad = v -> lift(err(v))
 x = bad(1.5)
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

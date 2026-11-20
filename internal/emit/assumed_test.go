@@ -60,7 +60,7 @@ func TestCheckedRunTestsAnAssumedForeignResult(t *testing.T) {
 const assumedBindingSource = `import "quill/prelude"
 fact positive(n) = n > 0
 
-assume stores : Effect<{}, never, { bump: (n: int) -> int where r -> r > n, name: string }>
+assume stores : Effect<never, never, { bump: (n: int) -> int where r -> r > n, name: string }>
 stores = ok({ bump: n -> n - 1, name: "x" })
 
 main = do { s <- stores, ok(s.bump(5)) }

@@ -376,7 +376,7 @@ func TestStacksafeForeignFunctionInARecordNeverReceivesTheDepth(t *testing.T) {
   parse : string -> int
 }
 type R = { p: string -> int }
-pub run : int -> int
+run : int -> int
 let stacksafe walk = (n) -> let r = R { p: parse } in if n == 0 then 0 else r.p("1") + walk(n - 1)
 run = n -> walk(n)
 `

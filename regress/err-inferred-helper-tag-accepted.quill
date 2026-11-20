@@ -14,6 +14,6 @@ orFail = (option, failure) -> match option {
   Some { value: v } -> ok(v)
 }
 
-use : Effect<{}, (Gone), int> = orFail(Some { value: 1 }, Gone {})
+use : Effect<never, (Gone), int> = orFail(Some { value: 1 }, Gone {})
 
 main = ok(0)

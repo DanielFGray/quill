@@ -137,6 +137,13 @@ type emitter struct {
 	assumed map[string]bool
 	// renamedTop maps each top-level binding renameReserved renamed to its new name.
 	renamedTop map[string]string
+	// built holds the module's values that each build makes (checker.Program.Built).
+	// They are consts of the $build generator, not of the module, and main and each
+	// test read them from a build they run first (design.md#build-steps).
+	built map[string]bool
+	// layerImports maps each module whose default layer this module builds to the
+	// local name it imports that layer under.
+	layerImports map[string]string
 	// entryChecks holds the assertions the next blockBody writes before the body.
 	// blockBody takes them when it starts, so a nested body never sees them.
 	entryChecks []string
@@ -544,6 +551,17 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		bindings["main"] = *program.Main
 		e.topLevel["main"] = true
 	}
+	e.built = map[string]bool{}
+	for _, name := range program.Built {
+		e.built[name] = true
+	}
+	if len(e.built) > 0 && program.Main != nil {
+		e.built["main"] = true
+	}
+	for _, step := range program.BuildSteps {
+		bindings[step.Name] = step
+		e.topLevel[step.Name] = true
+	}
 	// After the top-level names, because a foreign member's local must not
 	// shadow one of them.
 	e.bindForeignMembers(program)
@@ -568,6 +586,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	if len(program.Implementations) > 0 {
 		e.registerImplementations(program.Implementations)
 	}
+	var built []checker.Binding
 	for _, item := range e.initializerOrder(program, bindings) {
 		if item.implementation != nil {
 			if !first {
@@ -585,6 +604,11 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		// emitted as calls that overflow (design.md#stack-safe-recursion).
 		if plan := e.mutualDriver(program, item.bindings, bindings); plan != nil {
 			for _, name := range item.bindings {
+				if e.built[name] {
+					refuse("build: %s is in a let bounded group that reads the module's build; a driver loop inside a build is not built yet (design.md#build-steps)", name)
+				}
+			}
+			for _, name := range item.bindings {
 				if bind, ok := bindings[name]; ok {
 					e.refuseUncheckedLoop(bind)
 				}
@@ -601,6 +625,10 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		}
 		for _, name := range item.bindings {
 			if bind, ok := bindings[name]; ok && bind.Value != nil {
+				if e.built[name] {
+					built = append(built, bind)
+					continue
+				}
 				if !first {
 					e.str("\n")
 				}
@@ -611,9 +639,13 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 			}
 		}
 	}
+	e.emitBuild(program, built, withTests)
+	if len(program.LayerMembers) > 0 && len(e.built) == 0 {
+		e.str("\nexport const $layer = " + e.layerValue(program) + ";\n")
+	}
 	e.emitPublicForeignExports(program, !first)
 	if withTests {
-		e.emitTests(program.Tests)
+		e.emitTests(program.Tests, program.DefaultLayers)
 	}
 	locals := e.exportedLocals()
 	exportNames := make([]string, 0, len(locals))
@@ -623,6 +655,11 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	sort.Strings(exportNames)
 	for _, source := range exportNames {
 		local := locals[source]
+		if e.built[local] {
+			// A built value lives in a build; an importer reaches it through the
+			// module's label (design.md#module-label).
+			continue
+		}
 		if _, emitted := bindings[local]; emitted {
 			exported := local
 			if guard, guarded := e.exportGuards[local]; guarded {
@@ -641,7 +678,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		e.str("  const $services = new Map($host);\n")
 		e.emitHostContractCheck(program.HostServices)
 		e.emitHostServices(program.HostServices)
-		e.emitDefaultTable(program.DefaultLayers)
+		e.emitDefaultTable(checker.DefaultsBuilt(requirementLabels(program.Main.Type), program.DefaultLayers))
 		e.str("}\n")
 	}
 	bodyText := e.w.text.String()
@@ -672,6 +709,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		}
 		e.f("import { %s } from %s;\n", strings.Join(names, ", "), strconv.Quote(e.moduleSpecifier(imp.Path)))
 	}
+	e.emitModuleLayerImports()
 	e.emitDictionaryImports()
 	if len(e.emitterImports) > 0 {
 		locals := make([]string, 0, len(e.emitterImports))
@@ -733,7 +771,7 @@ func (e *emitter) emitHostContractCheck(services []checker.HostService) {
 	}
 	labels := make([]string, len(services))
 	for i, service := range services {
-		labels[i] = strconv.Quote(service.Label)
+		labels[i] = strconv.Quote(e.labelKey(service.Label))
 	}
 	e.f("  const $missing = [%s].filter(($label) => !$services.has($label));\n", strings.Join(labels, ", "))
 	e.str("  if ($missing.length > 0) throw new Error(`run: the host did not supply ${$missing.join(\", \")}`);\n")
@@ -742,11 +780,11 @@ func (e *emitter) emitHostContractCheck(services []checker.HostService) {
 func (e *emitter) emitHostServices(services []checker.HostService) {
 	for i, service := range services {
 		capability := fmt.Sprintf("$host%d", i)
-		e.f("  const %s = $services.get(%s);\n", capability, strconv.Quote(service.Label))
+		e.f("  const %s = $services.get(%s);\n", capability, strconv.Quote(e.labelKey(service.Label)))
 		// The contract check has already thrown unless the host passed this label,
 		// so the adaptation is unconditional: there is no undefined case left to
 		// guard, and the test would cost every run to prove nothing.
-		e.f("  $services.set(%s, { ", strconv.Quote(service.Label))
+		e.f("  $services.set(%s, { ", strconv.Quote(e.labelKey(service.Label)))
 		for methodIndex, method := range service.Methods {
 			if methodIndex > 0 {
 				e.str(", ")
@@ -793,7 +831,7 @@ func (e *emitter) emitDefaultTable(layers []checker.Layer) {
 	}
 	e.str("  const $defaults = new Map([\n")
 	for i, entry := range entries {
-		e.f("    [%s, { build: $layer%d, pick: %s }]", strconv.Quote(entry.label), entry.layerIndex, strconv.Quote(entry.label))
+		e.f("    [%s, { build: $layer%d, pick: %s }]", strconv.Quote(e.labelKey(entry.label)), entry.layerIndex, strconv.Quote(e.labelKey(entry.label)))
 		if i+1 < len(entries) {
 			e.str(",")
 		}
@@ -827,7 +865,7 @@ func (e *emitter) wireLayerServices(layers []checker.Layer, layerIndex int, laye
 	provided := layer.Provides[serviceIndex]
 	e.f("%s(", e.use("Provide"))
 	e.wireLayerServices(layers, layerIndex, layer, value, serviceIndex+1, emitLayer, continuation)
-	e.f(", %s, %s.%s)", strconv.Quote(provided.Label), value, provided.Label)
+	e.f(", %s, %s)", strconv.Quote(e.labelKey(provided.Label)), value+e.fieldAccess(provided.Label))
 }
 
 func emitterModulePath(runtimeSpecifier string) string {
@@ -862,19 +900,26 @@ func (e *emitter) bindingText(bind checker.Binding) string {
 // start with `$`, so the generated names cannot collide with program bindings.
 // A rejects form has no Value: its effect is the verdict the checker decided,
 // and its braced code is not written.
-func (e *emitter) emitTests(tests []checker.Test) {
+func (e *emitter) emitTests(tests []checker.Test, defaults []checker.Layer) {
 	entries := make([]string, len(tests))
 	for i, test := range tests {
 		name := "$test" + strconv.Itoa(i)
 		e.str("\n")
-		if test.Value == nil {
-			e.str("export const " + name + " = " + e.verdict(test.Failure) + ";\n")
-		} else {
-			e.w.at(test.Value.Info().Span)
-			testEffect := "$testEffect" + strconv.Itoa(i)
-			e.f("export const %s = %s(%s(() => %s(", name, e.use("FlatMap"), e.use("Sync"), e.use("Ok"))
-			e.str(e.eff(test.Value))
-			e.f(")), (%s) => %s);\n", testEffect, testEffect)
+		built := testDefaults(test, defaults)
+		switch {
+		case len(e.built) > 0:
+			e.f("export const %s = %s;\n", name, e.withDefaults(built, fmt.Sprintf("$build(%d)", i+2)))
+		case len(built) > 0:
+			saved := e.w
+			e.w = newWriter(nil)
+			e.testEffect(i, test)
+			body := e.w.text.String()
+			e.w = saved
+			e.str("export const " + name + " = " + e.withDefaults(built, body) + ";\n")
+		default:
+			e.str("export const " + name + " = ")
+			e.testEffect(i, test)
+			e.str(";\n")
 		}
 		entries[i] = "  { name: " + strconv.Quote(test.Name) + ", effect: " + name + " },\n"
 	}
@@ -961,6 +1006,9 @@ func (e *emitter) initializer(bind checker.Binding) {
 
 // Reserved source names are valid export names but need distinct local identifiers.
 func (e *emitter) bindingHead(name string) string {
+	if e.built[name] {
+		return "const " + name + " = "
+	}
 	if _, guarded := e.exportGuards[name]; guarded {
 		return "const " + name + " = "
 	}
@@ -2466,7 +2514,7 @@ func (e *emitter) serviceValue(n *checker.Select) (string, int) {
 	}
 	body := e.serviceBody(n, args)
 	e.w.at(n.Info().Span)
-	inner := e.use("FlatMap") + "(" + e.use("Service") + "(" + strconv.Quote(n.ServiceLabel) + "), ($cap) => " + body + ")"
+	inner := e.use("FlatMap") + "(" + e.use("Service") + "(" + strconv.Quote(e.labelKey(n.ServiceLabel)) + "), ($cap) => " + body + ")"
 	if len(args) == 0 {
 		return inner, precPostfix
 	}
@@ -2543,7 +2591,7 @@ func (e *emitter) serviceCall(selected *checker.Select, args []checker.Expr, stm
 	values := e.callArgs(args, stmts)
 	apply := func(callArgs []string) string {
 		result := e.serviceBody(selected, callArgs)
-		return e.marked(e.use("FlatMap"), selected) + "(" + e.marked(e.use("Service"), selected) + "(" + strconv.Quote(label) + "), ($cap) => " + result + ")"
+		return e.marked(e.use("FlatMap"), selected) + "(" + e.marked(e.use("Service"), selected) + "(" + strconv.Quote(e.labelKey(label)) + "), ($cap) => " + result + ")"
 	}
 	return apply(values)
 }
@@ -2551,7 +2599,7 @@ func (e *emitter) serviceCall(selected *checker.Select, args []checker.Expr, stm
 func (e *emitter) construct(n *checker.Construct, stmts *[]string) string {
 	fields := make([]string, len(n.Fields))
 	for i, field := range n.Fields {
-		fields[i] = field.Label + ": " + e.fieldValue(field.Value, n.Fields, stmts)
+		fields[i] = e.recordKey(field.Label) + ": " + e.fieldValue(field.Value, n.Fields, stmts)
 	}
 	return constructLiteral(n.Constructor, n.Representation, fields)
 }
@@ -2642,7 +2690,7 @@ func (e *emitter) record(n *checker.Record, stmts *[]string) string {
 	labels, _ := recordShape(n.Info().Type)
 	fields := make([]string, len(labels))
 	for i, label := range labels {
-		fields[i] = label + ": " + e.fieldValue(recordField(n.Fields, label).Value, n.Fields, stmts)
+		fields[i] = e.recordKey(label) + ": " + e.fieldValue(recordField(n.Fields, label).Value, n.Fields, stmts)
 	}
 	inline := "{ " + strings.Join(fields, ", ") + "}"
 	return inline
@@ -2655,7 +2703,7 @@ func (e *emitter) update(n *checker.Update, stmts *[]string) string {
 		b.WriteString("{ ...")
 		b.WriteString(e.jsWith(n.Base, stmts))
 		for _, field := range n.Fields {
-			b.WriteString(", " + field.Label + ": ")
+			b.WriteString(", " + e.recordKey(field.Label) + ": ")
 			b.WriteString(e.jsWith(field.Value, stmts))
 		}
 		b.WriteString(" }")
@@ -3186,6 +3234,9 @@ func (e *emitter) name(n *checker.Name) (string, int) {
 }
 
 func (e *emitter) referenceName(n *checker.Name) string {
+	if isModuleLayer(n.Declaration) && n.Declaration.Module != e.modulePath {
+		return e.moduleLayerLocal(n.Declaration.Module)
+	}
 	if _, imported := e.valueReferences[n.Declaration]; imported {
 		e.valueReferences[n.Declaration] = true
 	}
@@ -3698,7 +3749,7 @@ func (e *emitter) provide(n *checker.Provide) string {
 	saved := e.w
 	e.w = newWriter(nil)
 	e.wireLayers(n.Layers, 0,
-		func(layer checker.Layer, _ int) { e.f("$layers.%s", layer.Name) },
+		func(layer checker.Layer, _ int) { e.str("$layers" + e.fieldAccess(layer.Name)) },
 		func() { e.str(body) },
 	)
 	wired.WriteString(e.w.text.String())
@@ -3859,4 +3910,76 @@ func funcDomains(t types.Type) []types.Type {
 
 func arrowArity(t types.Type) int {
 	return len(funcDomains(t))
+}
+
+// testEffect writes the Effect of test i. A rejects form has no Value: its effect is
+// the verdict the checker decided. Any other test builds its Effect when the runner
+// starts it, so a throw from a pure expression becomes a runtime defect instead of
+// escaping while Node imports the module.
+func (e *emitter) testEffect(i int, test checker.Test) {
+	if test.Value == nil {
+		e.str(e.verdict(test.Failure))
+		return
+	}
+	e.w.at(test.Value.Info().Span)
+	testEffect := "$testEffect" + strconv.Itoa(i)
+	e.f("%s(%s(() => %s(", e.use("FlatMap"), e.use("Sync"), e.use("Ok"))
+	e.str(e.eff(test.Value))
+	e.f(")), (%s) => %s)", testEffect, testEffect)
+}
+
+// emitBuild writes the module's build as `$build(pick)`: an Effect that runs every
+// build step, makes the values that read them, and then gives main (pick 0), the
+// module's default layer (pick 1) or test pick-2. Each run of it is a fresh build in
+// a fresh Scope for main and each test, so each test starts from new state; the
+// layer takes the Scope of its builder, so each builder of the module's
+// label builds it once, and a release a step registers runs when its builder ends
+// (design.md#build-steps, design.md#memoized-defaults).
+func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, withTests bool) {
+	if len(e.built) == 0 {
+		return
+	}
+	steps := map[string]bool{}
+	for _, step := range program.BuildSteps {
+		steps[step.Name] = true
+	}
+	e.str("\nconst $build = (pick) => " + e.useEmitter("gen", "gen") + "(function* () {\n")
+	picks := []string{}
+	for _, bind := range built {
+		if bind.Name == "main" {
+			e.str(e.bindingText(bind))
+			continue
+		}
+		if !steps[bind.Name] {
+			e.str(e.bindingText(bind))
+			continue
+		}
+		var stmts []string
+		e.w.at(bind.Value.Info().Span)
+		value := e.effWith(bind.Value, &stmts)
+		e.writeStatements(stmts)
+		e.str("const " + bind.Name + " = yield* " + value + ";\n")
+	}
+	if program.Main != nil {
+		picks = append(picks, "main")
+	} else {
+		picks = append(picks, "null")
+	}
+	picks = append(picks, e.layerValue(program))
+	if withTests {
+		for i, test := range program.Tests {
+			name := "$testIn" + strconv.Itoa(i)
+			e.str("const " + name + " = ")
+			e.testEffect(i, test)
+			e.str(";\n")
+			picks = append(picks, name)
+		}
+	}
+	e.str("return [" + strings.Join(picks, ", ") + "][pick];\n});\n")
+	if program.Main != nil {
+		e.str("export const main = " + e.use("Scoped") + "($build(0));\n")
+	}
+	if len(program.LayerMembers) > 0 {
+		e.str("export const $layer = $build(1);\n")
+	}
 }

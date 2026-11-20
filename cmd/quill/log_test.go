@@ -88,7 +88,7 @@ func TestCheckWithQuillLogAppendsOneLinePerRun(t *testing.T) {
 	dir := t.TempDir()
 	rejected := filepath.Join(dir, "rejected.quill")
 	accepted := filepath.Join(dir, "accepted.quill")
-	if err := os.WriteFile(rejected, []byte("x : Option<int>\n"), 0o644); err != nil {
+	if err := os.WriteFile(rejected, []byte("f : Option<int> -> int = o -> 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(accepted, []byte("x : int = 1\n"), 0o644); err != nil {

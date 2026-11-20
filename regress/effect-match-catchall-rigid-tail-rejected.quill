@@ -10,6 +10,6 @@ error A { why: string }
 error B { code: int }
 error C { n: int }
 describe : B -> string = b -> "b"
-probe : Effect<{}, (A | B | e), string> -> Effect<{}, never, string> = w -> match w { A { why: x } -> ok(x), rest -> ok(describe(rest)) }
+probe : Effect<never, (A | B | e), string> -> Effect<never, never, string> = w -> match w { A { why: x } -> ok(x), rest -> ok(describe(rest)) }
 
 main = ok(0)

@@ -62,6 +62,8 @@ func declaredNames(declaration syntax.Decl) []declaredName {
 		return []declaredName{{name: d.Name, span: d.Span}}
 	case *syntax.RecDecl:
 		return []declaredName{{name: d.Name, span: d.Span}}
+	case *syntax.BuildStepDecl:
+		return []declaredName{{name: d.Name, span: d.NameSpan}}
 	case *syntax.MainDecl:
 		return []declaredName{{name: "main", span: d.Span}}
 	case *syntax.ServiceDecl:
@@ -174,4 +176,26 @@ func (c *Checker) elaborateConstraints(constraints []syntax.ProtocolConstraint) 
 		}
 	}
 	return resolved
+}
+
+// bodilessSignatures lists the first signature of each name the declarations sign
+// and bind no value to, in source order. A `pub` one is a member with no default; a
+// private one states the type of nothing and is refused (design.md#bodiless-member).
+func bodilessSignatures(declarations []syntax.Decl) []*syntax.TypeSig {
+	values := map[string]bool{}
+	for _, declaration := range declarations {
+		if name, _, ok := valueDeclName(declaration); ok {
+			values[name] = true
+		}
+	}
+	var signatures []*syntax.TypeSig
+	for _, declaration := range declarations {
+		signature, ok := declaration.(*syntax.TypeSig)
+		if !ok || values[signature.Name] {
+			continue
+		}
+		values[signature.Name] = true
+		signatures = append(signatures, signature)
+	}
+	return signatures
 }

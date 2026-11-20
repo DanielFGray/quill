@@ -7,6 +7,6 @@
 -- role: must-reject
 -- note: an error row admits a case with no tag, but lifting it into a value union registers Distinct, which refuses it (design.md#value-unions).
 type Point = { x: int }
-lift : Effect<{}, e, int> -> (string | e) = w -> "s"
+lift : Effect<never, e, int> -> (string | e) = w -> "s"
 x = lift(err(Point { x: 1 }))
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

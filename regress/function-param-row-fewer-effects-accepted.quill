@@ -8,9 +8,9 @@
 
 error A { why: string }
 error B { why: string }
-ap : (int -> Effect<{}, (A | B), int>, int) -> Effect<{}, (A | B), int>
+ap : (int -> Effect<never, (A | B), int>, int) -> Effect<never, (A | B), int>
 ap = (f, x) -> f(x)
-e0 : Effect<{}, (A | B), int>
+e0 : Effect<never, (A | B), int>
 e0 = ap(x -> err(A { why: "q" }), 5)
 main = match e0 {
   A { why: w } -> ok(0),

@@ -8,7 +8,7 @@
 -- The notice is in THIRD_PARTY_NOTICES.md.
 import "quill/resource" { Deferred, Restore, makeDeferred, awaitDeferred, succeedDeferred, uninterruptibleMask, unmask, onExit }
 import runtime {
-  OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>
+  pure OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>
 }
 
 alias Waiter = { id: int, latch: Deferred<unit> }
@@ -16,7 +16,7 @@ alias State = { free: int, next: int, waiters: Array<Waiter> }
 
 pub type Semaphore = Permits { state: Ref<State> }
 
-pub make : int -> Effect<{}, never, Semaphore>
+pub make : int -> Effect<never, never, Semaphore>
 make = permits -> ok(Permits { state: Ref.new({ free: permits, next: 0, waiters: [] }) })
 
 -- withPermit runs self while holding one permit and releases it however self

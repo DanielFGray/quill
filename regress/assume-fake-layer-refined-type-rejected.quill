@@ -7,6 +7,6 @@
 -- role: must-reject
 -- note: design.md#any-implementation-valid probe (b). A layer typed with the refined result and a body that proves nothing is refused without an assume.
 service counter : { next: unit -> int where n -> n > 0 }
-fake : Effect<{}, never, { counter: { next: unit -> int where n -> n > 0 } }>
+fake : Effect<never, never, { counter: { next: unit -> int where n -> n > 0 } }>
 fake = ok({ counter: { next: ignored -> 0 } })
 main = provide { fake } in counter.next(())

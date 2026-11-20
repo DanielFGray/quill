@@ -343,7 +343,7 @@ Functor and a Monad in A ([protocols](#protocols)), as in ZIO.
 Effect's E parameter. In an ordinary type position, one-member parentheses group
 the type. The parser uses the constructor parameter's kind to choose the meaning;
 this lets a helper declare one failure without adding a fake tag or row variable.
-A type argument also takes a union without parentheses: `Effect<{}, A | B, int>` is `Effect<{}, (A | B), int>`, and both parse to the same type. The bare `|` joins simple types only, and a `->` beside it is a parse error that asks for parentheses. Elsewhere (after `type T =`, inside braces, a refinement base, a function type) the parentheses stay. The printer writes the bare form in a type argument and the parenthesised form elsewhere.
+A type argument also takes a union without parentheses: `Effect<never, A | B, int>` is `Effect<never, (A | B), int>`, and both parse to the same type. The bare `|` joins simple types only, and a `->` beside it is a parse error that asks for parentheses. Elsewhere (after `type T =`, inside braces, a refinement base, a function type) the parentheses stay. The printer writes the bare form in a type argument and the parenthesised form elsewhere.
 The grammar records the same rule in [rows by hand](grammar.md#rows-by-hand).
 
 <a id="r-contravariant"></a>
@@ -443,10 +443,10 @@ binding, and it freshens no variable. So in `p0 -> ((v1, v2) -> p0(""))` with
 `Effect<R | r, (e), bool>`, and `never` widens to the `(E0)` that the declared result
 allows. Each use opens on its own, so one use does not widen another. The parameters of
 `p0` keep their rows closed, so a handler parameter
-`h : Effect<{}, (A), int> -> …` still refuses an action that fails with `B`.
+`h : Effect<never, (A), int> -> …` still refuses an action that fails with `B`.
 
-So `ap : (int -> Effect<{}, (A), int>, int) -> Effect<{}, (A), int>` instantiates to
-`(int -> Effect<{}, (A), int>, int) -> Effect<{}, (A | r), int>`: the parameter stays
+So `ap : (int -> Effect<never, (A), int>, int) -> Effect<never, (A), int>` instantiates to
+`(int -> Effect<never, (A), int>, int) -> Effect<never, (A | r), int>`: the parameter stays
 closed and the result opens. A type argument in an invariant or contravariant
 parameter of a constructor (for example `Sink<a>` with `run: a -> …`) likewise keeps
 a closed Effect closed, so a handler typed for `(A)` cannot be given `B` through that
@@ -525,7 +525,7 @@ already chooses it: `(A | B)` or bare `A | B` in a `*` slot is `Union((A | B))`;
 slot it is the row. A closed union of one case is that case: `Union((B))` is `B`. The
 resolver normalises it, so `(B)` never prints in a `*` slot. The same rule reads a bare
 variable: one that fills a row slot (Effect's E) is a row variable, and each of its
-occurrences in a `*` slot is `Union(e)`, so `orFail : (Option<a>, e) -> Effect<{}, e, a>`
+occurrences in a `*` slot is `Union(e)`, so `orFail : (Option<a>, e) -> Effect<never, e, a>`
 is the type the unsigned helper infers, and a union of no cases and only a tail prints as
 `e`. A variable that fills no row slot stays a plain type variable.
 
@@ -746,7 +746,7 @@ Node v24.22.1, one million values).
   declared `(B | C)` type-checks.
 - A nested `match rest { … }`: a value match on a union ([#union-narrowing](#union-narrowing)).
 - `describe(rest)` with `describe : B -> string`: [#union-joins](#union-joins). With
-  `e : Effect<{}, (A | B | f), string>` declared, `f` is rigid in the definition and the
+  `e : Effect<never, (A | B | f), string>` declared, `f` is rigid in the definition and the
   call is refused; this is the program that showed the tail-dropping fix unsound.
 - `rest` is a value union, so it is a union and carries [Distinct](#value-unions) on ρ − {A}. E admits a case
   with no run-time test, and two cases that share one; when ρ − {A} holds such a case,
@@ -791,7 +791,7 @@ refused. A declared type or alias parameter (`rigid/<owner>/<param>`) is a perma
 skolem of the same form.
 
 So `f : a -> a; f = x -> 1` is refused, because the body would fix `a` to `int`, and
-`h : Effect<{}, (A | e), int> -> Effect<{}, never, int>` with a body that handles only A
+`h : Effect<never, (A | e), int> -> Effect<never, never, int>` with a body that handles only A
 is refused, because it would bind `e` to `never`. A placeholder type of an unannotated
 declaration is not written, so its variables stay flexible.
 
@@ -988,29 +988,45 @@ In a type position, `{ x: int | r }` is a record type of value kind: the record
 constructor applied to a row, as PureScript's `Record :: Row Type -> Type` is. Only the
 tail after `|` is a bare row variable.
 
-<a id="r-is-a-record"></a>Effect's R argument is a record type:
-`Effect<{ io: Io | r }, e, a>`. The capabilities an effect needs are exactly the type
-of the record that [`provide`](#provide-over-records) supplies, so capability rows and
-record values are one concept. Source: Tang and Lindley, "Rows and Capabilities as
-Modal Effects" (POPL 2026).
+<a id="r-is-a-record"></a>Effect's R argument is a record type in the checker. The
+capabilities an effect needs are exactly the type of the record that
+[`provide`](#provide-over-records) supplies, so capability rows and record values are
+one concept. Source: Tang and Lindley, "Rows and Capabilities as Modal Effects" (POPL
+2026).
 
-A bare variable written in R reads as the open record over it: `Effect<r, e, a>` is
-`Effect<{ | r }, e, a>`. Effect's constructor marks R as a record slot, and the parser
-uses that mark to choose the reading, as it uses the row mark for a bare tag in E
-([singleton error rows](#singleton-error-row-syntax)). The kind of R stays `*`. Every
-inferred R is a record, so a declared R must be one too: a [rigid](#rigid-and-flexible)
-plain variable could never equal `{ | r13 }`, and `measure : … -> Effect<r, never, int>;
-measure = … -> ok(0)` would be refused. A signature that uses a service names it in R:
-`Effect<{ policy: … | r }, never, bool>`. The printer writes `{ | r }` in R back as the
-bare `r`, so a printed type reads as the author wrote it.
+<a id="r-is-written-as-a-union"></a>Source writes R as a union, the same shape as E:
+`Effect<Clock | Console | r, e, a>`. A capital name in R is a module, written by the
+namespace name the file imports it under ([module label](#module-label)). A lower-case
+name in R is a row variable. `never` is the empty R: `Effect<never, e, a>`, as `never`
+is the empty E. Each part of the union adds its entries to one record, so to the
+checker `Clock | r` is `{ Clock: <surface of the module> | r }`. Effect's constructor
+marks R as a record slot, and the parser uses that mark to choose the reading, as it
+uses the row mark for a bare tag in E ([singleton error
+rows](#singleton-error-row-syntax)). The kind of R stays `*`. Every inferred R is a
+record, so a declared R must be one too: a [rigid](#rigid-and-flexible) plain variable
+could never equal `{ | r13 }`, and `measure : … -> Effect<r, never, int>; measure = … ->
+ok(0)` would be refused. The printer writes an inferred R in the union form, each module
+under the namespace name of the printing file, so a printed type reads as the author
+wrote it. A module that the printing file does not import under a namespace prints as
+the capitalised base name of its file: `Effect<Clock | Console, never, int>`. No type
+names a module by its path, and Quill has no inline import form for a type, such as
+TypeScript's `import(p).T`. When two modules in one printed type have the same base
+name, the diagnostic says so, names both paths, and tells the reader to import one of
+them `as Ns`.
 
-A record type may name a module label alone: `Effect<{ sql }, never, { post_store }>` is
-`Effect<{ sql: <surface of sql> }, never, { post_store: <surface of post_store> }>`, where
-each label is the base name of a module's file and each surface is that module's members
-([module label](#module-label)). The label is bare and lower case, so the entry is the
-FieldName form that P25a already has. The shorthand adds no type form: it expands before
-checking, R stays a record type, and a surface is written once
-([layer-is-an-effect](#layer-is-an-effect), `program/posts`).
+**Limit until `service` is deleted.** The label of a `service` declaration is lower case,
+so the union form cannot write it. A requirement row that holds only services is written
+in the brace form, as the whole R: `Effect<{ io: Io | r }, e, a>`, `{ policy: … }`. R has
+no form that holds a service and a module together, so a signature that needs both
+cannot be written until ts-2b53dd deletes `service`, and the brace form of R with it.
+
+A capital key alone in a record type has the surface of the module it names:
+`Effect<Sql, never, { PostStore }>` is a layer that needs `Sql` and gives
+`{ PostStore: <surface of the module> }`. Record fields are always lower case, so a
+capital key can only mean a module, and the checker keys it by the module's identity.
+A lower-case label alone in a record type is a service label with its surface,
+`{ sql }`, under the same limit. The shorthand adds no type form: it expands before
+checking, and a surface is written once ([layer-is-an-effect](#layer-is-an-effect)).
 
 <a id="tuples"></a>
 
@@ -1974,10 +1990,10 @@ one.
    and the body `() -> 0` is refused for the same reason; (c) a member `unit -> a`,
    declared with a type variable, is chosen by the caller, so its result carries no fact
    and a later `requires n > 0` reports "not known here".
-5. <a id="label-shorthand"></a>**Signatures stay positional.** `Effect<R, E, A>` with
-   record braces, and no `Layer` alias. A label alone in a record type is the label with
-   the surface of the module whose file has that base name: `Effect<{ sql }, never,
-   { post_store }>` ([#r-is-a-record](#r-is-a-record), [module label](#module-label)).
+5. <a id="label-shorthand"></a>**Signatures stay positional.** `Effect<R, E, A>`, with R
+   written as a union, and no `Layer` alias. A module's namespace name alone in a record
+   type is that module with its surface: `Effect<Sql, never, { PostStore }>`
+   ([R is written as a union](#r-is-written-as-a-union), [module label](#module-label)).
 
 A module's checked interface also carries the *marked* bit of each [`stacksafe`
 export](#stacksafe-exports): it is a fact the importing module's checker reads, as it
@@ -2341,7 +2357,9 @@ are checked, and found that the split made both cheaper (Duffy, "The Error Model
 
 ### A layer is an effect, and its dependencies travel only in R
 
-There is no Layer type constructor. A layer is `Effect<{ needs }, e, { provides }>`.
+There is no Layer type constructor. A layer is `Effect<Needs, e, { Provides }>`: R is
+what it needs, and its value is a record keyed by the modules it gives, as
+`ok({ Clock: impl })` is.
 Everything it needs, whether a sibling service or a host capability, is in R. `provide`
 discharges what the other layers give and leaves the rest in its own R. Source:
 Effect's `Layer.effect`, and ZIO's `ZLayer` built from an effect.
@@ -2398,6 +2416,10 @@ its fields differ by case. Prior art: OCaml `{ p with f = e }`, Rust `T { f, ..p
 
 No program writes a string key, as Effect's Context makes programs do. The label is the
 module's identity ([module label](#module-label)), so the key cannot be written wrong.
+In the emitted JavaScript the key is the module's output path, relative to the output
+root, such as `store/posts.quill`: two modules with one base name in two directories get
+two keys, and the key holds no directory of the machine that built it. A service label
+is its own key.
 
 <a id="capability-record-surface"></a>
 
@@ -2414,15 +2436,17 @@ a coherent surface, and adding a function does not add a capability.
 ### A module that touches the host or holds state is its own service
 
     -- quill/clock: a resource module. Its body is the default layer.
-    import runtime { Now : unit -> Effect<{}, never, int>, Sleep : int -> Effect<{}, never, unit> }
+    import runtime { Now : unit -> Effect<never, never, int>, Sleep : int -> Effect<never, never, unit> }
     pub now = (u) -> Now(u)
     pub sleep = (ms) -> Sleep(ms)
 
     -- a caller
     import "quill/clock" as Clock
-    stamp = (u) -> Clock.now(u)          -- Effect<{ clock }, never, int>
+    stamp = (u) -> Clock.now(u)          -- Effect<Clock, never, int>
 
-**Provisional. UNVALIDATED:** no program is written in this form yet. `clock`, `process`,
+**Provisional. UNVALIDATED:** the checker and the emitter build this form, and a test
+program of four modules runs it under node (`TestResourceModulesRunUnderNode`), but no
+real program is written in it yet. `clock`, `process`,
 `http`, `env`, `console` and the time zone each write the same four parts by hand: a
 surface alias, a service with a default, a host layer and a test layer. Moving them and
 `program/posts` and `program/tasks` to module form validates this entry or changes it
@@ -2438,28 +2462,24 @@ shows in R. So the type of a program lists everything the program can reach.
    to call or read a member of an `import foreign` block, or of an `import runtime`
    block, that is not marked `pure` (item 6). The block can be the module's own or a
    `pub` block it imports ([foreign export](#foreign-export)). A module with one member
-   or more is a resource module. A member returns an Effect, and a member that calls a
+   or more is a resource module. A member returns an Effect (grammar.md S31), and a member that calls a
    host function enters Effect through `sync` or `trySync` ([entry
    forms](#effect-members)), so every member call has an R for the label to sit in. A
    pure export stays a direct call with nothing in R,
    so the emitter can inline it. Nothing in the source marks a member, because a
    written mark is a promise that the checker would then have to check against the
    body ([rows are inferred](#rows-are-inferred)).
-2. <a id="module-label"></a>**A resource module has one label, and the label is the
-   module file's base name.** The label of `quill/time` is `time`, and the label of
-   `./pg_store.quill` is `pg_store`. It is written bare and lower case, as any row label
-   is, and it is the same text in every file that does not rename the module, so a
-   file needs no import to write it: `Effect<{ clock }, never, int>`. The checker keys
-   the label by the module's identity, its resolved path ([module
-   paths](#module-paths)), and derives the text from the file name, so no module
-   declares its label. When two modules that one file uses
-   share a base name, the checker refuses the file and asks it to rename one of them
-   with `as`. In a file that imports a module `as Ns`, that module's label is `Ns` in
-   lower case, in that file only: after `import "./b/store.quill" as Replica` the file
-   writes `{ replica }`. Rows still compare labels by identity, so the renamed label
-   and the base-name label of another file are one label. A label that a file writes
-   with no import and that matches the base names of two modules of the program is an
-   error that names both paths. A call of a member from another module puts the label
+2. <a id="module-label"></a>**A resource module has one label, its identity, and a file
+   writes it by the namespace name it imports the module under.** The checker keys the
+   label by the module's resolved path ([module paths](#module-paths)), so no module
+   declares its label. After `import "quill/clock" as Clock` a file writes
+   `Effect<Clock, never, int>`, `ok({ Clock: impl })` and `provide { Clock: fake } in
+   body`; after `import "./b/store.quill" as Replica` it writes `Replica`. To write a
+   module in a signature, a file imports it `as Ns`. Rows compare labels by identity:
+   two files that import one module as `Clock` and as `C` write one label, and two
+   modules whose files are both named `store` are two labels. An inferred R prints each
+   module under the printing file's namespace name ([R is written as a
+   union](#r-is-written-as-a-union)). A call of a member from another module puts the label
    in the caller's R. The entry for the label holds the module's [record
    surface](#capability-record-surface), which is the members' signatures, facts
    included. A module calls its own members directly, with no label. A member is
@@ -2474,7 +2494,15 @@ shows in R. So the type of a program lists everything the program can reach.
    they make is module state. The build runs once per builder, and every member reads
    what it made, so `entries = Ref.make([])` gives every member one Ref.
    <a id="build-steps"></a>A build step is a top-level value of a resource module, not a
-   function, whose evaluation makes a Ref, calls a foreign member or runs an Effect.
+   function, whose evaluation makes a Ref or calls a foreign member, or a top-level
+   `name <- effect`, which runs the Effect when the module builds and binds its
+   value. The error of a `<-` step enters the E of the builder (item 4), and a `<-`
+   binding makes its module a resource module. `name = e` keeps its meaning: when `e` is
+   an Effect, the binding is that Effect value and runs nothing.
+   A build step is never exported: module state is reached only through members, which
+   close over the build. The parser refuses `pub name <- e` (grammar.md P17i), and the
+   checker refuses an exported value that member inference finds to be a build step,
+   such as `pub cell = Ref.new(0)` (grammar.md S34).
    It runs on each build, so a `fresh(M)` build makes new module state. Every other
    top-level value is a constant, evaluated once when the module loads and shared by
    every build. A top-level layer such as `hostClock`, which item 9 passes to a provide,
@@ -2484,7 +2512,10 @@ shows in R. So the type of a program lists everything the program can reach.
    once per run each label that is left in its body's R after every provide, a
    `provide` builds the modules it is given ([layer
    wiring](#layer-wiring)), and each `test` builds its own, so two tests share no state
-   ([tests](#tests)). By default a build is eager: the builder builds every default in
+   ([tests](#tests)). A module's own `main` and each of its own tests are builders of
+   that module: they build its default before their body, a test builds it fresh, and
+   their direct calls of its members read that build. A module whose members have no
+   default cannot call them from its own `main` or tests. By default a build is eager: the builder builds every default in
    its R before its body starts, in dependency order, as Effect's `provide` builds a
    layer before the effect it provides runs, and releases each build in reverse order
    when its body ends. So no read waits on an eager build, and a reader owns no part of
@@ -2525,8 +2556,8 @@ shows in R. So the type of a program lists everything the program can reach.
 6. <a id="foreign-is-authority"></a>**Every foreign import in user code is authority.**
    A user module that touches a foreign import is a resource module, so its label in R
    says that the program reaches the host through it. Only the compiler's own
-   `quill/<name>` modules may mark a foreign or runtime member `pure`; grammar.md gains
-   its production and rule with the parser change. A `pure` member reaches no host and
+   `quill/<name>` modules may mark a foreign or runtime member `pure` (grammar.md P19q,
+   S30). A `pure` member reaches no host and
    no state outside the call, so to touch it does not make a function a member: the
    operations on a Ref that a function makes for itself are `pure`. A user module cannot
    write `pure`, because the claim that a host call holds no authority is the authority
@@ -2550,8 +2581,10 @@ shows in R. So the type of a program lists everything the program can reach.
    **Unsourced:** the grant list of a build that names none; a server build that grants
    every module would keep today's programs as they are.
 8. <a id="bodiless-member"></a>**A `pub` signature with no body is a member with no
-   default.** `pub send : Request -> Effect<{}, (RequestFailed), Response>` with no
+   default.** `pub send : Request -> Effect<never, (RequestFailed), Response>` with no
    binding (grammar.md P17a) declares a member that only a provide or the host supplies.
+   A private signature with no binding is refused (grammar.md S32): no provide or host
+   can reach a private name, so nothing could supply it.
    A module with such a member has no default layer, because a label is supplied whole:
    one layer gives every member of the module. Quill has no service declaration. A
    signature already states a member's surface, and a second form for the same surface
@@ -2604,7 +2637,7 @@ hand.
 
 `now`, `sleep` and timeouts need `clock` in R. `stdlib/clock.quill` declares
 
-    pub alias ClockSurface = { now: unit -> Effect<{}, never, int>, sleep: int -> Effect<{}, never, unit> }
+    pub alias ClockSurface = { now: unit -> Effect<never, never, int>, sleep: int -> Effect<never, never, unit> }
     pub service clock : ClockSurface default hostClock
 
 with time in integer milliseconds since the epoch. A `sleep` of 0 or less completes at
@@ -2709,7 +2742,7 @@ day is it, for a person in a zone, and what is the day after it?
    ([speed and size first](#speed-and-size-first)). A browser host that lacks a zone
    answers `ZoneKnown` false, and a `Zone` can only be made by `utc`, `zoneNamed` or
    the host's own zone, so `ZoneOffset` never sees an unknown identifier.
-6. **The host zone is a capability.** `pub service timeZone : { local: unit -> Effect<{},
+6. **The host zone is a capability.** `pub service timeZone : { local: unit -> Effect<never,
    never, Zone> } default hostTimeZone`, the shape of [the clock](#clock-capability). A test
    provides `fixedTimeZone(zone)`, so a test that depends on "today" holds on every
    machine. `provide` takes a name, so a test binds the layer first
@@ -2811,7 +2844,7 @@ timeout, would validate or remove this entry
    `scopeAddFinalizer` is a runtime member of the module (design.md#runtime-block).
    `Captured<r>` works as a foreign type
    with a row parameter when the row is a variable: `captured : unit -> Effect<r, never,
-   Captured<r>>` and `withCaptured : (Captured<r>, Effect<r, e, a>) -> Effect<{}, e, a>`
+   Captured<r>>` and `withCaptured : (Captured<r>, Effect<r, e, a>) -> Effect<never, e, a>`
    check, build, and run, in the declaring module and in an importer. Two limits: a
    written closed row as the argument, `Captured<{ tag: ... }>`, is refused
    (`kind mismatch: found *, expected Row`), because a braced type in an argument
@@ -3006,7 +3039,7 @@ provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
     signature can name R and E only by variables, and a declared `e` is rigid, so a
     function whose stream fails with a named error is left unannotated: its inferred
     type works across modules, and the run that consumes it is written as an Effect,
-    `Effect<{}, (Boom), Array<a>>`. A binding whose type holds a `Ref` is not
+    `Effect<never, (Boom), Array<a>>`. A binding whose type holds a `Ref` is not
     generalised, so a helper that builds a stream from a `Ref` argument cannot keep R
     and E open. Each `concat` leaves one finalizer on the run's scope until the run
     ends.
@@ -3036,8 +3069,8 @@ first user, and it validates or changes this entry.
     pub alias Command = { program: string, args: Array<string>, env: Env, cwd: string, stdin: string }
     pub type Env = Inherit | Only { vars: Array<Var> }
     pub type Status = Exited { code: int } | Signaled { signal: string }
-    pub alias Process = { stdout: Effect<{}, never, Step<Bytes>>, stderr: …, wait: Effect<{}, never, Status>, kill: Effect<{}, never, unit> }
-    pub service process : { spawn: Command -> Effect<{}, (SpawnFailed), Process> } default hostProcess
+    pub alias Process = { stdout: Effect<never, never, Step<Bytes>>, stderr: …, wait: Effect<never, never, Status>, kill: Effect<never, never, unit> }
+    pub service process : { spawn: Command -> Effect<never, (SpawnFailed), Process> } default hostProcess
 
 1. **The surface is small, and the rest is Quill over it.** The service has one member,
    `spawn`. A Process is two pulls, a wait and a kill. `collect` and `run` are library
@@ -3127,7 +3160,7 @@ first user, and it validates or changes this entry.
    group. The descriptor test fails if the release does not destroy the pipes.
 11. **Limits.** A field read does not open the closed rows of its Effects, and a use of
     a name does ([rows open at each use](#effect-rows-open-at-each-use)). So
-    `fromPull(p.stdout)` fixes R to `{}` against a declared `Stream<r, e, Bytes>`.
+    `fromPull(p.stdout)` fixes R to `never` against a declared `Stream<r, e, Bytes>`.
     The pub accessors `stdout`, `stderr`, `wait` and `kill` therefore bind the field
     to a name first, and a caller uses them, not the fields. A caller of `run` must
     import `process` and `clock` by name, because a service default resolves only
@@ -3191,8 +3224,8 @@ own, so a body, a pipe and a file read are one type.
 `stdlib/http.quill` (`quill/http`) declares
 
     pub alias Request = { method: Method, url: string, headers: Array<Header>, body: Option<string> }
-    pub alias Response = { status: int, headers: Array<Header>, body: Effect<{}, (BodyFailed), Step<bytes>> }
-    pub service http : { send: Request -> Effect<{}, (RequestFailed), Response> } default hostHttp
+    pub alias Response = { status: int, headers: Array<Header>, body: Effect<never, (BodyFailed), Step<bytes>> }
+    pub service http : { send: Request -> Effect<never, (RequestFailed), Response> } default hostHttp
 
 1. **`send` answers at the headers.** The Response comes as soon as the status and
    headers arrive. `body(response)` is the body as a [stream](#stream) of [`bytes`](#bytes), and
@@ -3292,7 +3325,7 @@ Effect 4.0.2 (revision f9f7a5a)
 
 ### JSON text is parsed to Unknown, and a derived Decode types it
 
-`stdlib/json.quill` (`quill/json`) declares `parse : string -> Effect<{}, (InvalidJson),
+`stdlib/json.quill` (`quill/json`) declares `parse : string -> Effect<never, (InvalidJson),
 Unknown>` and `stringify : Unknown -> string`, the host's `JSON.parse` and
 `JSON.stringify`, in every host. Parsing and typing are two steps: `parse` gives the
 [Unknown](#pure-decode) a [derived Decode](#derived-decoders) checks, and `stringify`
@@ -3308,7 +3341,7 @@ This is aeson's split of `eitherDecode` into parsing to a `Value` and `fromJSON`
 ### Reading an environment variable is a server capability
 
 `stdlib/env.quill` (`quill/env`) declares `pub service env : { get: string ->
-Effect<{}, never, Option<string>> } default hostEnv`. `get` reads `process.env` at
+Effect<never, never, Option<string>> } default hostEnv`. `get` reads `process.env` at
 each call, and answers `None` for a variable the host does not set and `Some("")` for
 one set empty, as Go's [`os.LookupEnv`](https://pkg.go.dev/os@go1.27.4#LookupEnv) tells
 the two apart. `testEnvLayer(vars)` serves a fixed list. The module imports
@@ -3322,7 +3355,7 @@ has, waits for a program that needs more than a string.
 ### Writing lines for a person is a console capability
 
 `stdlib/console.quill` (`quill/console`) declares `pub service console : { log: string
--> Effect<{}, never, unit>, error: … } default hostConsole`: `log` writes a line to
+-> Effect<never, never, unit>, error: … } default hostConsole`: `log` writes a line to
 standard output and `error` to standard error, through the host's `console`, and in a
 browser both go to the developer console. `testConsoleLayer` keeps the lines, each as
 `Stdout` or `Stderr`, and `testConsole.lines(())` reads them back. A service label is
@@ -4090,16 +4123,18 @@ names its module.
    namespace's module. The scope holds one entry for the namespace, not one per
    member, so `Time.Zone` and a braced `Zone` are one identity and one object. A
    constructor's tag, a match's exhaustiveness and the label of an error row
-   (`Effect<{}, Geo.TooBig, int>`) use the name the identity was declared with, so a
+   (`Effect<never, Geo.TooBig, int>`) use the name the identity was declared with, so a
    qualified constructor matches in the declaring module and a qualified error meets
    its bare spelling. A protocol may be qualified in a constraint and an `implement`
    head (`implement Geo.Sized<Box>`, P14d), and `Geo.Sized.size` names its method.
-3. **A module label stays bare.** A resource module's label is its file's base name,
-   lower case, and it is the same text in every file, whatever namespace a file imports
-   the module under ([module label](#module-label)). A label is a key of a requirement
-   row, and a row is compared by its labels, so a label that changed with the import
-   would make two rows of one module differ. A namespace qualifies member calls
-   (`Clock.now(())`), never the label (`{ clock }`).
+3. **A namespace writes its module's label.** In R, in a record type, in a record
+   literal and in a provide, the namespace name is the module's label:
+   `Effect<Clock, never, int>`, `ok({ Clock: impl })`, `provide { Clock: fake } in body`
+   ([module label](#module-label)). The checker keys the label by the module's
+   identity, so the name an import chooses does not change the row: two files that
+   import one module under two names write one label. Record fields are always lower
+   case, so a capital key can only mean a module. A namespace also qualifies member
+   calls, `Clock.now(())`.
 4. **Errors.** A namespace alone is not a type (S11), so `f : Time -> int` is refused
    with a hint to name a member. A namespace used as a value is always its module's
    default layer ([provide a module](#provide-a-module)), so it is a value only for a
@@ -4128,9 +4163,9 @@ names its module.
    would hand both an object. **Stated cost:** a member a file reaches both bare and
    through a namespace is listed on two import lines of one module,
    `import { area as Geo$area } from "./geo.js"` and `import { area } from "./geo.js"`.
-   A label needs no import: it is the module file's base name. A builder builds the
-   module's default only when the label is in its body's R ([memoized
-   defaults](#memoized-defaults)).
+   A label erases too: the runtime key is the module's identity ([service
+   keys](#service-keys)), not the namespace text. A builder builds the module's default
+   only when the label is in its body's R ([memoized defaults](#memoized-defaults)).
 7. <a id="core-namespaces"></a>**The core namespaces are not module namespaces.**
    `String`, `Int`, `Float` and `Array` are core values the checker owns, with
    [kernels](#core-kernels) that emit in place, and `Option` and `Array.get` come from
@@ -4575,7 +4610,7 @@ the conversion.
 10. <a id="foreign-type-service"></a>**A foreign value comes from a member that returns
     it.** A member returns an Effect ([module members](#module-members)), so a module has
     no member of type GL. A module that holds a GL context has the member `pub context :
-    unit -> Effect<{}, never, GL>`, with no body when the host or a provide supplies the
+    unit -> Effect<never, never, GL>`, with no body when the host or a provide supplies the
     context ([bodiless member](#bodiless-member)). **Unvalidated:** `examples/webgl` is
     not written in this form, and it would show whether one read per frame costs what a
     service read costs.
@@ -4633,10 +4668,10 @@ in the same way.
 1. <a id="effect-members"></a>**Four entry forms bring a host call into Effect.** A host
    member describes a JavaScript value and holds no Effect (F1). A program enters Effect
    with a thunk, so the call happens when the Effect runs:
-   `sync : (unit -> a) -> Effect<{}, never, a>`,
-   `trySync : (unit -> a) -> Effect<{}, (JsError), a>`,
-   `promise : (unit -> Promise<a>) -> Effect<{}, never, a>` and
-   `tryPromise : (unit -> Promise<a>) -> Effect<{}, (JsError), a>`. They are core
+   `sync : (unit -> a) -> Effect<never, never, a>`,
+   `trySync : (unit -> a) -> Effect<never, (JsError), a>`,
+   `promise : (unit -> Promise<a>) -> Effect<never, never, a>` and
+   `tryPromise : (unit -> Promise<a>) -> Effect<never, (JsError), a>`. They are core
    items and emit the runtime's `CaptureSync` and `Perform`. `Promise<a>` is a core
    type that Quill cannot build or inspect: `promise` and `tryPromise` are its only
    consumers. A declared `Option<a>` converts at the member's own result, or at the

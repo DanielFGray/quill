@@ -8,10 +8,10 @@
 
 error A { why: string }
 error B { why: string }
-useA : Effect<{}, (A), int> -> Effect<{}, (A), int>
+useA : Effect<never, (A), int> -> Effect<never, (A), int>
 useA = x -> x
-useB : Effect<{}, (B), int> -> Effect<{}, (B), int>
+useB : Effect<never, (B), int> -> Effect<never, (B), int>
 useB = x -> x
-both : Effect<{}, never, int> -> (Effect<{}, (A), int>, Effect<{}, (B), int>)
+both : Effect<never, never, int> -> (Effect<never, (A), int>, Effect<never, (B), int>)
 both = act -> (useA(act), useB(act))
 main = ok(0)

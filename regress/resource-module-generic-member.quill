@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: resource-module-generic-member
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-steps. counted is a member, because it reads module state, and it is polymorphic in the rows of the Effect it is given. resource-module-generic-member-accepted builds its default.
+total <- ok(Ref.new(0))
+
+pub counted : Effect<r, e, int> -> Effect<r, e, int>
+pub counted = effect -> do {
+  n <- effect,
+  ok(Ref.set(total, Ref.get(total) + n)),
+  ok(Ref.get(total))
+}

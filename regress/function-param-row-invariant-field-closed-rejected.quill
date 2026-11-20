@@ -9,6 +9,6 @@
 
 error A { why: string }
 type Cell<a> = MkCell { get: unit -> a, set: a -> unit }
-widen : Cell<Effect<{}, never, int>> -> Cell<Effect<{}, (A), int>>
+widen : Cell<Effect<never, never, int>> -> Cell<Effect<never, (A), int>>
 widen = c -> c
 main = ok(0)

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: resource-module-alias-a
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#module-label. This file imports the counter as Counter; resource-module-alias-accepted imports it as Tick. Both write one label, the module's identity.
+import "./resource-module-counter.quill" as Counter
+
+pub bumpTwice : unit -> Effect<Counter, never, int>
+pub bumpTwice = u -> do {
+  a <- Counter.bump(()),
+  Counter.bump(())
+}

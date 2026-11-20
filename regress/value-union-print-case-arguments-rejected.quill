@@ -7,4 +7,4 @@
 -- role: must-reject
 -- note: the diagnostic prints each case's type, so the Array case shows its type argument rather than its bare head.
 f : (Array<int> | string) -> int = v -> v
-main : Effect<{}, never, unit> = ok(())
+main : Effect<never, never, unit> = ok(())

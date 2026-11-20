@@ -8,7 +8,7 @@
 error A { why: string }
 error B { why: string }
 
-g : Effect<{}, (A | e), int> -> Effect<{}, e, int>
+g : Effect<never, (A | e), int> -> Effect<never, e, int>
 g = w -> match w { A { why: x } -> ok(1) }
 
-main : Effect<{}, never, int> = match g(err(B { why: "b" })) { B { why: y } -> ok(2) }
+main : Effect<never, never, int> = match g(err(B { why: "b" })) { B { why: y } -> ok(2) }

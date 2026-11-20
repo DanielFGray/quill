@@ -37,16 +37,16 @@ pub alias Row = Array<string>
 -- Effect's SqlSchema, https://effect-ts.github.io/effect/sql/SqlSchema.ts.html).
 -- Every call is an Effect, because a database can fail.
 pub service sql : {
-  call: (string, string, input, Row -> Option<output>) -> Effect<{}, SqlError, output>,
-  callAsOwner: (string, input, Row -> Option<output>) -> Effect<{}, SqlError, output>,
-  select: (string, string, Where<row>) -> Effect<{}, SqlError, Array<row>>,
-  insert: (string, string, values, Row -> Option<row>) -> Effect<{}, SqlError, row>,
-  update: (string, string, Where<row>, values) -> Effect<{}, SqlError, int>,
-  delete: (string, string, Where<row>) -> Effect<{}, SqlError, int>
+  call: (string, string, input, Row -> Option<output>) -> Effect<never, SqlError, output>,
+  callAsOwner: (string, input, Row -> Option<output>) -> Effect<never, SqlError, output>,
+  select: (string, string, Where<row>) -> Effect<never, SqlError, Array<row>>,
+  insert: (string, string, values, Row -> Option<row>) -> Effect<never, SqlError, row>,
+  update: (string, string, Where<row>, values) -> Effect<never, SqlError, int>,
+  delete: (string, string, Where<row>) -> Effect<never, SqlError, int>
 }
 
 -- The stand-in has no database, so every statement fails with a SqlError.
-pub postgres : string -> Effect<{}, never, { sql }>
+pub postgres : string -> Effect<never, never, { sql }>
 postgres = url -> ok({ sql: {
   call: (session, procedure, input, decode) -> err(SqlError { message: "no database" }),
   callAsOwner: (procedure, input, decode) -> err(SqlError { message: "no database" }),

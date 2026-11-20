@@ -7,7 +7,7 @@
 
 service file : { readFile: (path: string) -> string requires isPublic(path) }
 
-isPublic : string -> Effect<{}, never, bool>
+isPublic : string -> Effect<never, never, bool>
 isPublic = path -> ok(true)
 
 read = path -> do {

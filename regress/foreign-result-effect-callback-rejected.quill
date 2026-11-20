@@ -7,6 +7,6 @@
 -- role: must-reject
 -- note: F1 reaches a function nested in the member's result too: a host record that holds a function returning Effect promises a runtime value the host does not return.
 import foreign js global {
-  getHandler : int -> { cb: int -> Effect<{}, never, unit> }
+  getHandler : int -> { cb: int -> Effect<never, never, unit> }
 }
 main = ok(())

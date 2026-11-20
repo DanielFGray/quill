@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: signature-without-value-retypes-nothing-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S32: the signature of ok has no value
+-- feature: signatures
+-- role: must-reject
+-- note: design.md#bodiless-member. A private signature with no value, named as a core value, is refused and does not retype the core's ok: main still checks as an Effect, so the one diagnostic is the signature's.
+ok : int -> int
+main = ok(1)
