@@ -37,7 +37,7 @@ MIT License — see [LICENSE](LICENSE).
 Quill stands on the shoulders of the following work. Each entry names what Quill took from it.
 
 ### [Effect-TS 4.0.0 (effect@4.0.0)](https://github.com/Effect-TS/effect)
-The semantic reference for the runtime ([concurrency](doc/design.md#concurrency), [services](doc/design.md#services), [ffi-architecture](doc/design.md#ffi-architecture)): fibers, Cause, scopes, scheduler, layered services, and the host callback model. Quill's runtime reimplements these semantics in 3.4 KB against 85 KB minified, measured at 71af592 ([runtime-performance](doc/design.md#runtime-performance)).
+The semantic reference for the runtime ([concurrency](doc/design.md#concurrency), [resource modules](doc/design.md#resource-modules), [ffi-architecture](doc/design.md#ffi-architecture)): fibers, Cause, scopes, scheduler, layered services, and the host callback model. Quill's runtime reimplements these semantics in 3.4 KB against 85 KB minified, measured at 71af592 ([runtime-performance](doc/design.md#runtime-performance)).
 
 The runtime corpus also translates service and layer tests from
 [Effect 4.0.2's Layer.test.ts](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/test/Layer.test.ts).
@@ -58,6 +58,12 @@ The notices file includes their MIT license.
 
 ### Proof-gap ledger
 - **[Silk](https://github.com/silk-lang/silk) (MIT, commit ad16f91), `compiler/borrow-check-gap.txt` and `.github/scripts/check-borrow-gap.mjs`** — a generated file counts, per corpus program, the bodies its borrow checker leaves unchecked, and the gate fails on any difference until a script records it. Quill's [proof-gap ledger](doc/design.md#proof-gap-ledger) counts the claims its checker accepts without proof in the same way.
+
+### Modules and authority ([resource-modules](doc/design.md#resource-modules))
+- **Melicher, Shi, Potanin, Aldrich, ["A Capability-Based Module System for Authority Control" (ECOOP 2017)](https://doi.org/10.4230/LIPIcs.ECOOP.2017.20)** — Wyvern's split between pure modules and resource modules, with a module's authority visible in its interface; Quill infers the split from the body and shows the authority in R ([module-members](doc/design.md#module-members), [foreign-is-authority](doc/design.md#foreign-is-authority)).
+- **Kilpatrick, Dreyer, Peyton Jones, Marlow, ["Backpack: Retrofitting Haskell with Interfaces" (POPL 2014)](https://plv.mpi-sws.org/backpack/)** — a signature with no implementation that something else fills, and an implementation checked against the signatures; Quill does not take its linking language ([bodiless-member](doc/design.md#bodiless-member), [provide-a-module](doc/design.md#provide-a-module)).
+- **Bracha et al., ["Modules as Objects in Newspeak" (ECOOP 2010)](https://bracha.org/newspeak-modules.pdf)** — a module is an object made from its definition, with no static state and no global namespace; Quill makes the module the service and its body the default layer ([memoized-defaults](doc/design.md#memoized-defaults)).
+- **Effect 4.1.4's [`Layer.ts`](https://github.com/Effect-TS/effect/blob/effect%404.1.4/packages/effect/src/Layer.ts) and [`Context.ts`](https://github.com/Effect-TS/effect/blob/effect%404.1.4/packages/effect/src/Context.ts)** — `provide` builds a layer before the effect it provides, `Layer.fresh` makes a new instance at each use, and `Layer.suspend` and `Context.Reference` defer a build to its first use; Quill builds eagerly by default and offers `fresh(M)` and `lazy(M)` as layer functions ([build-strategies](doc/design.md#build-strategies)).
 
 ### Rows and effects
 - **Leijen, ["Koka: Programming with Row-polymorphic Effect Types" (arXiv 1406.2061)](https://arxiv.org/abs/1406.2061)** — the foundational calculus for row-polymorphic effects ([effect-two-rows](doc/design.md#effect-two-rows), [r-lacks-set](doc/design.md#r-lacks-set), [r-is-a-record](doc/design.md#r-is-a-record)).

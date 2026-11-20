@@ -646,7 +646,7 @@ There is no subtyping relation in the unifier. A union forms in two places:
    (Dunfield and Krishnaswami, ["Bidirectional typing"](https://arxiv.org/abs/1908.05839)).
    Where the expected type is a variable, nothing is injected.
 2. **Join.** Where siblings meet, the result is the join: the branches of an `if`, the arms of a value match and of an Effect match, and the elements of an array literal. The siblings' shapes unify first, with their refinements left out; a union is formed only where they do not unify. When they do, the join is a fresh result with an unknown set of refinements, a qualifier variable, at each position where a sibling holds a refinement, and an edge from each sibling to the result at each position, by the variance of that position ([subtype inference](research/subtype-inference.md), sections 3.2 and 9): a function result, a closed record field, a tuple element, an Effect success type and an `Array` element are covariant, a function parameter is contravariant, and a `Ref` or `Map` argument and an entry of an open record row are invariant. The solver runs at the end of the declaration and gives each variable the refinements that every sibling reaching it has, and those that a use demands. The decider guards an edge from a sibling that is an expression: where it proves a refinement of that expression with the facts known where that sibling was typed (an `if` branch under its condition or its negation, a `match` arm under its pattern and guard), the refinement is met there. Only the edge at the top of a sibling is guarded, since the sibling is one expression: a demand at a part of it, a record field or a function's result, is met only by a sibling part that has the refinement. So a refined type (nominal or inline) and its base join to the base, two refined types over one base join to the base, `{ a: R1 }` and `{ a: int }` join to `{ a: int }`, `x -> 1` and `x -> p1` with `p1 : R1` join to a function that returns `int`, `int -> int` and `R1 -> int` join to `R1 -> int`, and `Array<R1>` and `Array<int>` join to `Array<int>`. A use of the result that needs a refinement is refused unless every sibling that reaches it has the refinement or the decider proves it for that sibling, and the message prints the path of edges from the sibling that lacks it, so `if c then 1 else p1` meets `R1` where `1` satisfies its predicate and does not where `-1` does not. The functions of two siblings that need different refinements of one base join to a function that needs a value proved to be both: a call passing such a value is accepted, and one passing a value that lacks one of them is refused. A `Ref` or `Map` argument and an open record row entry are invariant, so `Ref<R1>` and `Ref<int>` do not join: their edges run both ways, and the plain one reaches a demand for `R1` with no guard. A sibling or a part of a record or tuple that is still an unknown unifies with the other's shape and keeps a position of its own, so it takes no refinement from the sibling and a lambda that is not applied at once is typed no more strictly than its uses require. An applied lambda has no unknown parameter ([#applied-lambda](#applied-lambda)).
- Two Effects join their requirement rows by unification, with refinements kept: a service label names one declared surface ([#services](#services)), so a join never widens a refined member of that surface to its base. The elements of an array literal fold: the first non-spread element is the accumulated type, each later one joins it, and each spread then unifies with `Array<fold>`, so a spread never meets an empty fold and `[...xs, port]` and `[port, ...xs]` have one element type. The join of two other types that do not unify is the union of their case sets: a union operand contributes its cases, a plain operand one case, and the cases go into a new row, so the result does not depend on whether a branch was annotated and no branch's own row is extended. Equal labels merge and unify their entries, which is the merge [#e-scoped-labels](#e-scoped-labels) already performs (`composeRows`). The tail is an operand's open tail (two open tails unify), a fresh one when both operands are plain, and closed when every operand union is closed. Two Effect values join their success types, and compose their requirements and error rows. For an Effect match, the success type is the join of the guarded success type and each handler arm's. At generalisation the tail closes on a positive path, by the polarity walk of [#effect-rows-open-at-each-use](#effect-rows-open-at-each-use). Siblings that already unify stay that type, so every program the agree rule of ts-398b14 accepts keeps its type. A case with no run-time test (a record, a function, `unit`, a one-constructor `type`) is refused with the [Distinct](#value-unions) message where the siblings meet. So `[1, "s"]` is `Array<int | string>`, and `[A { x: 1 }, B { y: 1 }]`, with `A` and `B` declared tagged types of different declarations, is `Array<A | B>`; `[{ a: 1 }, { b: 2 }]` is refused. Source cannot write a record with a `_tag` field (field names are lower-case), so a tagged value comes only from a declared constructor, an `error` or a `type` of two or more constructors.
+ Two Effects join their requirement rows by unification, with refinements kept: a module label names one surface ([#module-label](#module-label)), so a join never widens a refined member of that surface to its base. The elements of an array literal fold: the first non-spread element is the accumulated type, each later one joins it, and each spread then unifies with `Array<fold>`, so a spread never meets an empty fold and `[...xs, port]` and `[port, ...xs]` have one element type. The join of two other types that do not unify is the union of their case sets: a union operand contributes its cases, a plain operand one case, and the cases go into a new row, so the result does not depend on whether a branch was annotated and no branch's own row is extended. Equal labels merge and unify their entries, which is the merge [#e-scoped-labels](#e-scoped-labels) already performs (`composeRows`). The tail is an operand's open tail (two open tails unify), a fresh one when both operands are plain, and closed when every operand union is closed. Two Effect values join their success types, and compose their requirements and error rows. For an Effect match, the success type is the join of the guarded success type and each handler arm's. At generalisation the tail closes on a positive path, by the polarity walk of [#effect-rows-open-at-each-use](#effect-rows-open-at-each-use). Siblings that already unify stay that type, so every program the agree rule of ts-398b14 accepts keeps its type. A case with no run-time test (a record, a function, `unit`, a one-constructor `type`) is refused with the [Distinct](#value-unions) message where the siblings meet. So `[1, "s"]` is `Array<int | string>`, and `[A { x: 1 }, B { y: 1 }]`, with `A` and `B` declared tagged types of different declarations, is `Array<A | B>`; `[{ a: 1 }, { b: 2 }]` is refused. Source cannot write a record with a `_tag` field (field names are lower-case), so a tagged value comes only from a declared constructor, an `error` or a `type` of two or more constructors.
 
 One rule joins at every branch merge, as TypeScript does. A branch mismatch is therefore
 reported at the first use of the value that refuses the union, and that diagnostic names
@@ -1004,12 +1004,13 @@ measure = … -> ok(0)` would be refused. A signature that uses a service names 
 `Effect<{ policy: … | r }, never, bool>`. The printer writes `{ | r }` in R back as the
 bare `r`, so a printed type reads as the author wrote it.
 
-A record type may name a service by its bare label: `Effect<{ sql }, never, { postStore }>`
-is `Effect<{ sql: <surface of sql> }, never, { postStore: <surface of postStore> }>`, where
-each surface is that of the service of that name in scope, found by ordinary name
-resolution. A label stays bare; it is never qualified. The shorthand adds
-no type form: it expands before checking, R stays a record type, and a service surface is
-written once ([layer-is-an-effect](#layer-is-an-effect), `program/posts`).
+A record type may name a module label alone: `Effect<{ sql }, never, { post_store }>` is
+`Effect<{ sql: <surface of sql> }, never, { post_store: <surface of post_store> }>`, where
+each label is the base name of a module's file and each surface is that module's members
+([module label](#module-label)). The label is bare and lower case, so the entry is the
+FieldName form that P25a already has. The shorthand adds no type form: it expands before
+checking, R stays a record type, and a surface is written once
+([layer-is-an-effect](#layer-is-an-effect), `program/posts`).
 
 <a id="tuples"></a>
 
@@ -1974,9 +1975,9 @@ one.
    declared with a type variable, is chosen by the caller, so its result carries no fact
    and a later `requires n > 0` reports "not known here".
 5. <a id="label-shorthand"></a>**Signatures stay positional.** `Effect<R, E, A>` with
-   record braces, and no `Layer` alias. A bare label in a record type is the label with
-   the surface of the service of that name in scope: `Effect<{ sql }, never, { postStore }>`
-   ([#r-is-a-record](#r-is-a-record)).
+   record braces, and no `Layer` alias. A label alone in a record type is the label with
+   the surface of the module whose file has that base name: `Effect<{ sql }, never,
+   { post_store }>` ([#r-is-a-record](#r-is-a-record), [module label](#module-label)).
 
 A module's checked interface also carries the *marked* bit of each [`stacksafe`
 export](#stacksafe-exports): it is a fact the importing module's checker reads, as it
@@ -2393,102 +2394,208 @@ its fields differ by case. Prior art: OCaml `{ p with f = e }`, Rust `T { f, ..p
 
 <a id="service-keys"></a>
 
-### A service's runtime key comes from its declaration
+### A module label's runtime key comes from the module's identity
 
-No program writes a string key, as Effect's Context makes programs do. A declaration
-states the label it introduces, so the key cannot be written wrong.
+No program writes a string key, as Effect's Context makes programs do. The label is the
+module's identity ([module label](#module-label)), so the key cannot be written wrong.
 
 <a id="capability-record-surface"></a>
 
 ### A capability holds a record surface
 
 A row entry's value is a record of functions:
-`{ file: { readFile: string -> bytes, sizeOf: bytes -> int } }`. A host provides a
-coherent surface, and adding a function does not add a capability.
+`{ file: { readFile: string -> bytes, sizeOf: bytes -> int } }`. For a module label the
+record holds the module's members ([resource modules](#resource-modules)). A host provides
+a coherent surface, and adding a function does not add a capability.
 
+<a id="resource-modules"></a>
 <a id="services"></a>
 
-### One service declaration, and the host or Quill may give a default
+### A module that touches the host or holds state is its own service
 
-    service clock  : { now: unit -> int }
-    service logger : { log: string -> unit } default consoleLogger
+    -- quill/clock: a resource module. Its body is the default layer.
+    import runtime { Now : unit -> Effect<{}, never, int>, Sleep : int -> Effect<{}, never, unit> }
+    pub now = (u) -> Now(u)
+    pub sleep = (ms) -> Sleep(ms)
 
-1. A service declaration states a label and its [record
-   surface](#capability-record-surface). Code reads a host service and a Quill service
-   in the same way, and a read puts the label in R.
-   A service declaration has no type parameters, so a type variable written in a member,
-   in a parameter, in an Effect's R or in its E, belongs to that member alone: the member
-   is polymorphic, as a top-level function is. A call instantiates only the member it
-   selects, so one program may call `box.wrap` at `int` and at `string`, and a member
-   whose result is `Effect<r, ...>` puts its own requirement beside the label in the
-   caller's R ([js-error](#js-error)). The R entry for the label is the declared surface,
-   with each variable held rigid, the same type for every read, so two reads of one label
-   agree. A signature names it with the label alone, `{ box }`. A surface written out in
-   a signature is a different type when the declared one has variables, and the checker
-   refuses it and says to write `{ box }`: a member's variables have no written binder.
-   A layer that provides the service must supply members at least as general as declared,
-   so a `wrap` of `int -> Array<int>` does not provide `a -> Array<a>`.
-2. <a id="host-contract"></a>A service is supplied by the first of these that exists: a
-   provide around the code, the declaration's default, or the host. What `main` still
-   needs is the _host contract_, which the embedding program passes when it runs
-   `main`. The contract comes from the R of `main` and is never declared on a service,
-   because a declaration cannot know which program it ends up in. Each contract label
-   takes its surface from its service declaration, so a label that nothing supplies and
-   no declaration names is a compile error. Running `main` without a contract service
-   fails at start, and the failure names every missing label.
-3. <a id="service-defaults"></a>A default is a Quill [layer](#layer-is-an-effect) and
-   may depend on other services. A default whose implementation comes from the host is
-   a layer over a foreign value, which [names its host](#foreign-names-its-host).
-4. <a id="defaults-stay-in-r"></a>A defaulted service stays visible in R, as the
-   [clock](#clock-capability) does. Effect's `Context.Reference` never appears in R;
-   Quill's type says that the code reads the clock.
-5. <a id="memoized-defaults"></a>**A Quill default is a memoized layer, built on the
-   first read.** It is built once per run, the first time a fiber reads the service,
-   and released when `main` ends. Concurrent first reads wait on one Deferred, as the
-   MemoMap in Effect 4.0.0's Layer.ts does. A default has no borrowers: a reader is a
-   fiber that owns nothing, so interrupting a reader neither releases nor rebuilds the
-   build, which belongs to the run root. Effect's MemoMap also counts the observers of an
-   entry, to release it and build it again across scopes; a default does not. Dependents
-   share a default's build when they sit inside the `provide` that made it, as in
-   `program/posts` and `program/tasks`. A build shared by scopes that do not nest, with a
-   count of borrowers, is a [cache entry](#layer-resources), not a default.
-   Effect's `Context.Reference` default is a synchronous `() => Shape`, which cannot
-   read services, fail or hold a resource.
-6. <a id="defaults-cannot-fail"></a>**A service default cannot fail.** The
-   checker rejects a default whose error row is not empty. The author handles the error
-   inside the default, makes it a defect with `orDie`, or supplies the service with
-   `provide`, where the layer's error enters the type of the provide. Typing a lazy
-   default's failure on every read would charge reads that a provide never routes to
-   the default. **Unsourced.** No program yet has a default that can fail; one would
-   show whether `orDie` or a provide is what its author wants.
-7. <a id="pub-service-default"></a>**A `pub` service's default layer is `pub`.** An
-   importer builds the default from the layer's own binding, so importing a service
-   imports its default layer with it, and the layer's name enters the importer's scope
-   (a local declaration of that name is S7). A default that is not `pub` makes the
-   service impossible to import, and the import reports S15 at the service name. The
-   service and its default are one interface, so the module exports both or neither.
-   **Unsourced.** A hidden alias would keep the name out of scope but needs a second
-   naming scheme in emission; the first library with two services that share a default
-   name shows whether that is worth it.
-8. <a id="service-read-as-value"></a>**A service label used as an expression reads the
-   whole surface once.** `db <- sql` has type `Effect<{ sql: S }, never, S>`, where `S` is
-   the declared surface, and reads the service from the fiber's context when the Effect
-   runs. In a layer body that is build time, so the layer's methods close over `db` and
-   the service the layer provides names no dependency: `serverLayer : Effect<{ config },
-   never, { server }>` builds `server` from `cfg <- config`, and every caller of
-   `server.describe` needs only `server`. The emitted code is `Service("<label>")`, the
-   op a member read uses. A member selected from the read value is instantiated at each
-   use, as `sql.m(...)` is, and a call of it is a plain call of the member's function
-   type: its Effect result, if declared, is the member's own, and the call adds nothing
-   to R because the read already did. A label that no service declares stays an unbound
-   name. **Limit:** a signature cannot name the read value's type, so a helper that takes
-   `db` as a parameter has no written type for it; the type is inferred. No written form
-   for a service's surface type has been chosen (the `{ sql }` shorthand names a label
-   in R, not a value type). **Limit:** a member of a host-supplied service answers with
-   the host's raw value, because only the `label.member(...)` form lifts a Promise or a
-   plain answer into an Effect; a member read from the value is not lifted. **Unsourced.**
-   Effect's `yield* Sql` and ZIO's `ZIO.service` are the same shape; no Quill program
-   other than the regress cases reads a service this way yet.
+    -- a caller
+    import "quill/clock" as Clock
+    stamp = (u) -> Clock.now(u)          -- Effect<{ clock }, never, int>
+
+**Provisional. UNVALIDATED:** no program is written in this form yet. `clock`, `process`,
+`http`, `env`, `console` and the time zone each write the same four parts by hand: a
+surface alias, a service with a default, a host layer and a test layer. Moving them and
+`program/posts` and `program/tasks` to module form validates this entry or changes it
+([a requirement is provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
+
+A function that touches the host or reads module state is a member of its module's
+service. The module is the service, its body is the default layer, and host authority
+shows in R. So the type of a program lists everything the program can reach.
+
+1. <a id="module-members"></a>**The checker infers which exports are members.** An
+   export is a member when it touches a foreign import or reads module state (item 3),
+   directly or through a private function of its module. To touch a foreign import is
+   to call or read a member of an `import foreign` block, or of an `import runtime`
+   block, that is not marked `pure` (item 6). The block can be the module's own or a
+   `pub` block it imports ([foreign export](#foreign-export)). A module with one member
+   or more is a resource module. A member returns an Effect, and a member that calls a
+   host function enters Effect through `sync` or `trySync` ([entry
+   forms](#effect-members)), so every member call has an R for the label to sit in. A
+   pure export stays a direct call with nothing in R,
+   so the emitter can inline it. Nothing in the source marks a member, because a
+   written mark is a promise that the checker would then have to check against the
+   body ([rows are inferred](#rows-are-inferred)).
+2. <a id="module-label"></a>**A resource module has one label, and the label is the
+   module file's base name.** The label of `quill/time` is `time`, and the label of
+   `./pg_store.quill` is `pg_store`. It is written bare and lower case, as any row label
+   is, and it is the same text in every file that does not rename the module, so a
+   file needs no import to write it: `Effect<{ clock }, never, int>`. The checker keys
+   the label by the module's identity, its resolved path ([module
+   paths](#module-paths)), and derives the text from the file name, so no module
+   declares its label. When two modules that one file uses
+   share a base name, the checker refuses the file and asks it to rename one of them
+   with `as`. In a file that imports a module `as Ns`, that module's label is `Ns` in
+   lower case, in that file only: after `import "./b/store.quill" as Replica` the file
+   writes `{ replica }`. Rows still compare labels by identity, so the renamed label
+   and the base-name label of another file are one label. A label that a file writes
+   with no import and that matches the base names of two modules of the program is an
+   error that names both paths. A call of a member from another module puts the label
+   in the caller's R. The entry for the label holds the module's [record
+   surface](#capability-record-surface), which is the members' signatures, facts
+   included. A module calls its own members directly, with no label. A member is
+   polymorphic as a top-level function is: a type variable in its signature belongs to
+   that member alone, and a call instantiates only the member it selects. A member whose
+   result is `Effect<r, …>` puts its own requirement beside the label in the caller's R
+   ([js-error](#js-error)). A layer that supplies the module supplies members at least as
+   general as the signatures, so a `wrap` of `int -> Array<int>` does not supply
+   `a -> Array<a>`.
+3. <a id="memoized-defaults"></a>**The module body is the default layer, and a builder
+   builds it once, before its body.** A module's build steps are its build, and what
+   they make is module state. The build runs once per builder, and every member reads
+   what it made, so `entries = Ref.make([])` gives every member one Ref.
+   <a id="build-steps"></a>A build step is a top-level value of a resource module, not a
+   function, whose evaluation makes a Ref, calls a foreign member or runs an Effect.
+   It runs on each build, so a `fresh(M)` build makes new module state. Every other
+   top-level value is a constant, evaluated once when the module loads and shared by
+   every build. A top-level layer such as `hostClock`, which item 9 passes to a provide,
+   is a constant: to bind a layer makes an Effect value and runs nothing. This is the
+   split that member inference (item 1) already makes, since module state is what a
+   build step made. A builder builds the defaults that its body needs: `main` builds
+   once per run each label that is left in its body's R after every provide, a
+   `provide` builds the modules it is given ([layer
+   wiring](#layer-wiring)), and each `test` builds its own, so two tests share no state
+   ([tests](#tests)). By default a build is eager: the builder builds every default in
+   its R before its body starts, in dependency order, as Effect's `provide` builds a
+   layer before the effect it provides runs, and releases each build in reverse order
+   when its body ends. So no read waits on an eager build, and a reader owns no part of
+   one: to interrupt a reader neither releases nor rebuilds the build. Code inside the
+   builder shares its builds, as the handlers of `program/posts` share one store; the
+   MemoMap in Effect's Layer.ts builds a layer once in the same way, however many
+   dependents share it. **Stated cost:** an eager default is built when its label is
+   in the builder's R, also when the branch that reads it does not run.
+   <a id="build-strategies"></a>Another strategy is a layer function over a module,
+   given to a provide: `fresh(M)` makes a new instance of `M` at each use, as Effect's
+   `Layer.fresh` does, and `lazy(M)` builds `M` at its first read, as Effect's
+   `Layer.suspend` defers a layer's build and a `Context.Reference` computes its
+   default "lazily and cached on the reference". A keyed `LayerMap` waits for a program
+   that needs one ([layer resources](#layer-resources)). Sources:
+   [`Layer.ts`](https://github.com/Effect-TS/effect/blob/effect%404.1.4/packages/effect/src/Layer.ts)
+   and [`Context.ts`](https://github.com/Effect-TS/effect/blob/effect%404.1.4/packages/effect/src/Context.ts),
+   Effect 4.1.4.
+4. <a id="build-failure"></a>**A build may hold a resource and may fail, and its error
+   belongs to the builder.** A build step may call `acquireRelease`, and the release
+   runs when the builder's body ends. A build step may fail, and its error enters the E
+   of the builder: `main`, the `provide` that builds the module, or the test. It never
+   enters the E of a member call. This holds under every strategy: an eager build fails
+   before the body starts, and a `lazy(M)` build that fails at a read in the middle of
+   the body is still a failure of the `provide` that holds it, not of the read. A
+   default that can fail under `main` puts its error in main's E, so
+   [S4](#main-error-row-empty) makes the author handle it: the author provides the
+   module inside a `match` that handles the error. A test's E is any row (grammar.md
+   S24). Effect's `Layer.effect` types a layer's failure at the same place, in the
+   error of the effect that provides the layer.
+5. <a id="build-captures"></a>**The build captures the module's own dependencies.** A
+   build step, or a member, that calls a member of another module needs that module's
+   label. The build reads each label it needs once, from its builder, and the members
+   close over what the build read. So a dependency's label stays in the R of the build,
+   and a caller of a member sees only the member's own module label. A layer gets the
+   same shape when it calls a dependency's members while it builds and its members
+   close over the answers: `serverLayer` reads `config`'s port when it builds, and a
+   caller of `server.describe` needs only `server`.
+6. <a id="foreign-is-authority"></a>**Every foreign import in user code is authority.**
+   A user module that touches a foreign import is a resource module, so its label in R
+   says that the program reaches the host through it. Only the compiler's own
+   `quill/<name>` modules may mark a foreign or runtime member `pure` (grammar.md P19q,
+   S30). A `pure` member reaches no host and no state outside the call, so to touch it
+   does not make a function a member: the operations on a Ref that a function makes for
+   itself are `pure`. A user module cannot write `pure`, because the claim that a host
+   call holds no authority is the authority that the mark would hide. **Stated cost:** a
+   user module that binds `Math.cosh` is a resource module too, and a program that calls
+   it needs a grant for that module. Wyvern makes the same split between pure modules and
+   resource modules, and has its type system identify "which objects provide
+   capabilities to sensitive resources" (Melicher et al.); Quill infers the split from
+   the body instead of a declaration.
+7. <a id="host-contract"></a>**The host contract is a grant list, one entry for each
+   module.** A module takes its authority from the host when its default touches a
+   foreign import, or when it has a member with no body (item 8). The label of such a
+   module that is left in main's R is a contract entry. The embedding program passes a
+   grant list that names each module it allows, by identity, with an implementation for
+   each module that has no default. The checker reads a grant list too, and refuses a
+   program whose contract names a module that the list does not grant. So an embedder
+   that allows only `quill/console` refuses a snippet that needs more, before the
+   snippet runs. A run whose grant list lacks a contract module fails at start, and the
+   failure names every missing module. The contract comes from the R of `main` alone,
+   and no module declares it, because a module cannot know which program it ends up in.
+   **Unsourced:** the grant list of a build that names none; a server build that grants
+   every module would keep today's programs as they are.
+8. <a id="bodiless-member"></a>**A `pub` signature with no body is a member with no
+   default.** `pub send : Request -> Effect<{}, (RequestFailed), Response>` with no
+   binding (grammar.md P17a) declares a member that only a provide or the host supplies.
+   A module with such a member has no default layer, because a label is supplied whole:
+   one layer gives every member of the module. Quill has no service declaration. A
+   signature already states a member's surface, and a second form for the same surface
+   is a second concept with nothing of its own to say. Backpack's signatures are the
+   same idea: a module that states types and no implementations, which linking fills.
+9. <a id="provide-a-module"></a>**A provide takes a layer, or a module whose default is
+   the layer.** A layer supplies a module's label as it supplies any label
+   ([a layer is an effect](#layer-is-an-effect)). In place of a layer, a provide may
+   name another module: that module's default is the layer, and it supplies the label
+   whose signatures it matches. A namespace used as a value is always its module's
+   default layer, as in `provide { testClock: TestClock } in body`, and code reads a
+   provided module only through its members: no form reads a module's whole surface as
+   one value. The checker checks a layer and a module the same way,
+   against the signatures, facts included, so a test module that breaks a member's
+   result fact is refused. An implementation that takes arguments is a layer function,
+   `memoryStore(fixture)`. Two instances of one implementation, such as two pools, are
+   two thin modules, each a file whose body builds one instance. Quill has no functors:
+   a module is not a function of other modules. Backpack fills a signature by linking
+   packages, with "explicit interfaces and recursive linking", which is a second
+   language over modules; a layer function is an
+   ordinary function, and a thin file covers each fixed instance.
+10. <a id="defaults-stay-in-r"></a>**A label stays in R when a default supplies it.**
+    Quill's type says that the code reads the clock. Effect's `Context.Reference` never
+    appears in R.
+11. <a id="provided-default-calls"></a>**A member call is a service call until a
+    measurement says otherwise.** When `main` builds a module's own default, each call
+    of its members could be a direct call. [Speed and size first](#speed-and-size-first)
+    asks for that, so the cost of the service call against a direct call is measured
+    on `bench/` and `program/posts` before the emitter specialises it. **Unsourced**
+    until that measurement exists.
+
+Prior art. Wyvern's modules are "first-class, statically typed capabilities", and a
+module's authority shows in its interface, so a reader can examine "the capabilities
+passed into and out of a module based only on the module's interface" (Melicher, Shi,
+Potanin, Aldrich, ["A Capability-Based Module System for Authority
+Control"](https://doi.org/10.4230/LIPIcs.ECOOP.2017.20), ECOOP 2017). Backpack gives
+Haskell signatures with no implementation that a package fills, and checks each module
+against its interfaces (Kilpatrick, Dreyer, Peyton Jones, Marlow, ["Backpack:
+Retrofitting Haskell with Interfaces"](https://plv.mpi-sws.org/backpack/), POPL 2014).
+Newspeak has "no static state … nor is there a global namespace": a module is an object
+made from its definition, and it can hold state ([Bracha et al., "Modules as Objects in
+Newspeak"](https://bracha.org/newspeak-modules.pdf), ECOOP 2010). Effect's
+[`Effect.Service`](https://github.com/Effect-TS/effect) declares a service and its
+default layer in one definition, which is the four parts Quill's capabilities write by
+hand.
 
 <a id="clock-capability"></a>
 
@@ -2500,10 +2607,10 @@ coherent surface, and adding a function does not add a capability.
     pub service clock : ClockSurface default hostClock
 
 with time in integer milliseconds since the epoch. A `sleep` of 0 or less completes at
-once. A program imports `clock` from that module, and the [default](#pub-service-default)
-comes with it.
+once. A program imports `clock` from that module, and the
+[default](#memoized-defaults) comes with it.
 
-1. **The real clock is a Quill default** ([services](#services) item 3): `hostClock`, a
+1. **The real clock is a Quill default** ([resource modules](#resource-modules)): `hostClock`, a
    layer over two runtime members, `Now` and `Sleep`. `Sleep` is a runtime effect member
    that sets a timer in its registration and clears it in its cleanup, so an interrupt
    cancels the timer. A Promise returned from a plain service member cannot cancel its
@@ -2683,14 +2790,14 @@ timeout, would validate or remove this entry
    on the make-time ones.
 5. **A layer is an effect, so a `LayerMap` is an `RcMap` of layer results.** Effect's
    `get(key)` (a layer) and `contextEffect(key)` (an effect) are one Quill value, `use`.
-   A service declaration takes no type parameters, so a program declares a concrete
-   service whose surface is `use`, `useOption` and `invalidate`, and `surface(map)`
-   builds the value. A layer makes the map and provides it; the map closes with the
-   `provide` that built it. `LayerRef` is the same over `RcRef`.
-6. **A cache build that can fail is supplied with `provide`.** `make` cannot fail.
-   Preloading is a second step, `preload(map, keys)`, whose error is the lookup's, so a
-   failed preload fails the layer that calls it and enters the type of the `provide`
-   ([defaults cannot fail](#defaults-cannot-fail)). Quill has no conditional error
+   A module takes no type parameters, so a program writes a thin module whose members
+   are `use`, `useOption` and `invalidate` over one map, and `surface(map)` builds the
+   value. A layer makes the map and provides it; the map closes with the `provide` that
+   built it. `LayerRef` is the same over `RcRef`.
+6. **A preload is a second step, and its error belongs to the builder.** `make` cannot
+   fail. `preload(map, keys)` fails with the lookup's error, so a failed preload fails
+   the build that calls it, and the error enters the E of that build's builder
+   ([build failure](#build-failure)). Quill has no conditional error
    type, so Effect's `preloadKeys` option, which types `make`'s error by its presence,
    becomes the second step. A keyed lookup over a union of cases is a `match`; a
    `fromRecord` that indexes a record by a key variable does not exist, since
@@ -2819,7 +2926,7 @@ registration may return a cleanup Effect that runs on interruption), Ref, masks,
 Scope and Deferred, the clock members `Now` and `Sleep`, `YieldNow` (which orders two
 ready fibers), `Settle` (which parks a fiber until the queue is empty; one settler wakes per pass) and `Captured`
 (which copies a fiber's services so that an effect can run under them later).
-Deferred is native because the lowering of [lazy defaults](#memoized-defaults) needs
+Deferred is native because the lowering of [lazy builds](#build-strategies) needs
 it before a standard library exists. Semaphore, Latch, Queue, the test clock and the
 [resource caches](#layer-resources) are written in Quill, as a standard library that
 the Go compiler compiles. The tests and conformance cases of the native versions are their
@@ -3225,15 +3332,19 @@ module under test or in a sibling file. A production build emits neither
 
 1. <a id="test-is-an-effect"></a>**A test is an Effect.** `test "name" = body` has the
    type `Effect<R, E, unit>`. A failed `expect` is an error in E. The services the test
-   needs are the services in R, and `provide` ([provide works over
-   records](#provide-over-records)) supplies a fake for each, as in Effect's TestClock
-   and ZIO's `provide`. A test needs no mock library: a service is a record of
+   needs are the labels in R. The test is their builder, so it builds a fresh default
+   for each one that has a default and holds no host authority ([memoized
+   defaults](#memoized-defaults)), and `provide` ([provide works over
+   records](#provide-over-records)) supplies a fake for the rest, as in Effect's TestClock
+   and ZIO's `provide`. A test runs with no host and so grants no module ([host
+   contract](#host-contract)). A test needs no mock library: a service is a record of
    functions.
-2. <a id="determinism-by-type"></a>**A run is deterministic when R is empty.** Time,
-   randomness, the file system and the network are services ([clock
-   capability](#clock-capability)). A test that provides every service in R leaves no
-   source of nondeterminism, so a simulator with a seeded scheduler replays it exactly.
-   The compiler reports "this test is deterministic" or lists the services still free.
+2. <a id="determinism-by-type"></a>**A run is deterministic when its host contract is
+   empty.** Time, randomness, the file system and the network are services that take
+   their authority from the host ([clock capability](#clock-capability)). A test that
+   provides each of them leaves no source of nondeterminism, so a simulator with a
+   seeded scheduler replays it exactly. The compiler reports "this test is
+   deterministic" or lists the services still free.
    Deterministic simulation testing in practice relies on a convention that all input
    goes through the simulator; here the checker enforces it.
 3. <a id="property"></a>**A property has a proof status and a runtime result.**
@@ -3527,7 +3638,7 @@ job"](https://discourse.purescript.org/t/what-is-the-state-of-the-art-minificati
 
 ### Grammar rules found by derivation
 
-- Member names in protocol and service declarations are lower-case names. A function
+- Member names in protocol declarations and module signatures are lower-case names. A function
   type's result is the whole type, so `a -> b -> c` is right-associative, and `:` stays
   the loosest type operator. A type signature is the standalone annotation, written
   once.
@@ -3974,12 +4085,17 @@ names its module.
    qualified constructor matches in the declaring module and a qualified error meets
    its bare spelling. A protocol may be qualified in a constraint and an `implement`
    head (`implement Geo.Sized<Box>`, P14d), and `Geo.Sized.size` names its method.
-3. **A service label stays bare.** A namespace import binds a module's service under
-   its declared label, and the default layer comes with it (user decision 2026-10-29,
-   `ts-c1ccb8`). A label is a key of a requirement row, and a row is compared by its
-   labels, so a qualified label would make two rows of one service differ by import.
-4. **Errors.** A namespace alone is not a value or a type (S11), so `x = Time` and
-   `f : Time -> int` are refused with a hint to name a member. `Time.nope` names a
+3. **A module label stays bare.** A resource module's label is its file's base name,
+   lower case, and it is the same text in every file, whatever namespace a file imports
+   the module under ([module label](#module-label)). A label is a key of a requirement
+   row, and a row is compared by its labels, so a label that changed with the import
+   would make two rows of one module differ. A namespace qualifies member calls
+   (`Clock.now(())`), never the label (`{ clock }`).
+4. **Errors.** A namespace alone is not a type (S11), so `f : Time -> int` is refused
+   with a hint to name a member. A namespace used as a value is always its module's
+   default layer ([provide a module](#provide-a-module)), so it is a value only for a
+   module that has a default. Any other namespace as a value, such as `x = Time` for a
+   module with no members, is refused with the same hint (S15). `Time.nope` names a
    public member of the module or nothing (S15), and the report quotes the path as the
    import wrote it; a member that is not `pub` is refused the same way. `Geo.Dot` with
    no `as Geo` import is refused (S11). One namespace for two modules is refused at the
@@ -4003,8 +4119,9 @@ names its module.
    would hand both an object. **Stated cost:** a member a file reaches both bare and
    through a namespace is listed on two import lines of one module,
    `import { area as Geo$area } from "./geo.js"` and `import { area } from "./geo.js"`.
-   A namespace import brings every service of the module, as an import without braces
-   does, so `main` builds each one's default layer.
+   A label needs no import: it is the module file's base name. A builder builds the
+   module's default only when the label is in its body's R ([memoized
+   defaults](#memoized-defaults)).
 7. <a id="core-namespaces"></a>**The core namespaces are not module namespaces.**
    `String`, `Int`, `Float` and `Array` are core values the checker owns, with
    [kernels](#core-kernels) that emit in place, and `Option` and `Array.get` come from
@@ -4224,7 +4341,10 @@ Sources: fibrae (`~/build/fibrae`, its `doc/design/`), [Solid's compiler](https:
 A module's public row is the union of the R rows in the types of its public bindings. A
 capability that a public function uses reaches every caller through that function's
 type, and a private helper's use reaches callers through the public function that calls
-it. So no capability that a caller runs is hidden. A module's requirement summary is its
+it. So no capability that a caller runs is hidden. A [resource
+module](#resource-modules) is the one case where a use does not reach callers: its build
+captures its dependencies, so a caller's row holds the module's label, and the
+dependencies reach the R of the builder ([build captures](#build-captures)). A module's requirement summary is its
 public row, plus the public row of each module it imports, plus the R of `main`. Tools
 show the summary. The [host contract](#host-contract) comes from the R of `main` alone.
 Module rows are inferred, not declared, because a declared row is a promise that the
@@ -4268,8 +4388,9 @@ values take precedence over core foreign bindings of the same name.
 
 The checker answers "what does this name mean?" in one place. A module's scope maps
 each name to the identity of a declaration (`DeclarationID`, its module and declared
-name). An object, one per identity, holds the facts about that declaration that a
-name from another module can reach. The state of the check in progress is a third
+name). An object, one per identity, holds the facts about that declaration: those
+a name from another module can reach, and for a declaration of the file, what it
+states beside them. The state of the check in progress is a third
 thing, kept apart from both.
 
 1. **The scope.** It holds the bare names of the module: its own declarations, the
@@ -4290,14 +4411,22 @@ thing, kept apart from both.
    declaration's type variables, and the object keeps the last; localizing once per
    declaration would renumber fresh type variables, which reach diagnostics.
 
-   The facts only the file's own declarations have stay in tables keyed by name:
-   signatures and their predicates, written aliases, `pub` signatures, `assume`d
-   names, foreign members and unfold bodies. A declaration of the file has one name,
-   and a signature can exist with no value, so it can name no declaration. Two more
-   tables stay outside the object because they are not keyed by a name in scope: a
-   service is keyed by its row label, which stays bare under a namespace, and the
-   [module facts](#module-facts-two-kinds) and declared refinements are registries of
-   every module the check reaches.
+   The facts that only the file's own declarations have, and that no import carries,
+   are on the object as its `own` part: the signature and its predicates, whether
+   the signature is `pub` or `assume`d, the aliases the written types name, and the
+   body that a proof may unfold. A signature with no value also has an object, at
+   the identity `DeclarationID{file, name}` that its value would have. No name in the
+   scope means that object, so the checker checks the signature's type and reads
+   nothing else from it. Its scheme still goes to whatever declaration the scope
+   binds the name to (`ts-cbcd7d` asks whether to refuse such a signature).
+
+   Three tables stay outside the object. The foreign members are keyed by the name
+   as written, and the core's members are among them, so a file's own `ok` reads as
+   a host function. Reading them through the object would change that answer, which
+   makes the move a behaviour change (`ts-6907d7`). A service is keyed by its row
+   label, which stays bare under a namespace. The
+   [module facts](#module-facts-two-kinds) and the declared refinements are
+   registries of every module the check reaches.
 3. **The state of one check.** The members of the group being inferred, the unions
    not yet bound, the placeholders of written unions, where each case of a join came
    from, and the context of the expression being inferred (the facts known at this
@@ -4340,10 +4469,10 @@ at their definition arity. The compiler converts only where the declared type de
 the conversion.
 
 1. <a id="foreign-binding-time"></a>**Binding time.** A library is bound at build time
-   with `import foreign js "pkg" { ... }`: a static import, called directly, with no
-   row entry. A [service](#services) is bound at run time, so it can be tested and
-   swapped. The binding time is chosen where a value is provided, not where its type is
-   declared. The compiler's own runtime is bound by an
+   with `import foreign js "pkg" { ... }`: a static import, called directly inside the
+   module that declares it. That module is a [resource module](#resource-modules), so
+   its members put its label in their callers' R, and a provide may swap the whole
+   module at run time for a test. The compiler's own runtime is bound by an
    [`import runtime` block](#runtime-block), never by a foreign path.
 2. <a id="foreign-syntax"></a>**Syntax:** `import foreign js "date-fns" { type Date,
    format : (Date, string) -> string }`. Opaque JavaScript types are `type Name`
@@ -4423,19 +4552,28 @@ the conversion.
 9. <a id="foreign-export"></a>**Export.** `pub import foreign js ... { ... }` exports
    its members and its foreign types, and importers name them in an ordinary import
    list (Gleam, PureScript). The JavaScript import is emitted in the declaring module.
-10. <a id="foreign-type-service"></a>**A service of foreign type.** `service gl : GL` is
-    legal when GL is a foreign type. The service's members are the method and property
-    declarations of GL, without the receiver. Libraries carry the declaration, with
-    `pub service gl : GL` beside the bindings.
-11. <a id="foreign-value-dot"></a>**Two forms of use.** `gl.clear(x)` calls through the
-    service. `g <- gl` reads the service as a value of type GL, and a dot on a foreign
-    value calls its members: `g.clear(g.colorBufferBit)`. Two contexts at once are two
-    values (Bluefin's argument).
+   A function that calls an exported member touches a foreign import, so it is a member
+   of the caller's module, and the authority shows where the host is called
+   ([module members](#module-members)).
+10. <a id="foreign-type-service"></a>**A foreign value comes from a member that returns
+    it.** A member returns an Effect ([module members](#module-members)), so a module has
+    no member of type GL. A module that holds a GL context has the member `pub context :
+    unit -> Effect<{}, never, GL>`, with no body when the host or a provide supplies the
+    context ([bodiless member](#bodiless-member)). **Unvalidated:** `examples/webgl` is
+    not written in this form, and it would show whether one read per frame costs what a
+    service read costs.
+11. <a id="foreign-value-dot"></a>**A dot on a foreign value calls its members.**
+    `g <- Gl.context(())` gives a value of type GL, and `g.clear(g.colorBufferBit)` calls
+    a method of GL inside `sync`. The function that makes that call touches a foreign
+    import, so it is a member of its own module. Two contexts at once are two values
+    (Bluefin's argument).
 12. <a id="value-provide"></a>**Value provide.** A provide form supplies a value with no
-    layer, sketched as `provide gl = context in e` (Effect's `provideService`, and
+    layer, sketched as `provide Gl = context in e` (Effect's `provideService`, and
     Haskell's `let ?gl = v in`).
-13. <a id="services-are-declared"></a>**Service declarations are not inferred.** The
-    declaration is what makes `gl.clear` a service read rather than a misspelled name.
+13. <a id="member-names-checked"></a>**Members are inferred, and a misspelled member is
+    still refused.** `Gl.clear` is a qualified name, and S15 refuses a name that the
+    module does not export, so inferring members gives up no check that a declaration
+    gave.
 14. <a id="foreign-host-type"></a>**A function a foreign call returns is a `Host` value.**
     A foreign import whose declared result type contains a function type has the type
     `Host (a -> b)`. A `Host` value is a JavaScript function whose real arity the
@@ -4620,7 +4758,7 @@ error ([Gleam externals](https://gleam.run/documentation/externals/)).
 
 ### The host interface is target-neutral in shape
 
-A service's [record surface](#capability-record-surface) is almost exactly a WIT
+A module's [record surface](#capability-record-surface) is almost exactly a WIT
 interface, and a JavaScript module is a plain object of functions, so one
 representation could serve a JavaScript binding and a WIT binding.
 
