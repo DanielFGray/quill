@@ -267,10 +267,10 @@ already known.
 
 ### Types are values, not syntax waiting to be converted
 
-A `Type` in this grammar is a type value. `pub readFile : string ->
-Effect<{}, never, bytes>` parses to a type, not to a syntax node that a later pass
+A `Type` in this grammar is a type value. `service fileOps : { readFile:
+string -> bytes }` parses to a type, not to a syntax node that a later pass
 turns into one. So the grammar has no separate category for a written type:
-P20 is the only type nonterminal, and P17, P17a, P17c and P19 all hand a P20 to
+P20 is the only type nonterminal, and P13, P17, P17c and P19 all hand a P20 to
 the same consumer. An annotation is not a distinct syntactic thing that gets
 converted; it is a type, written where a type goes.
 
@@ -290,10 +290,11 @@ Two consequences, and both shrink the grammar instead of growing it:
 
 ```
 P11  File          ::= { Decl }
-P12  Decl          ::= ImportDecl | ForeignDecl | TypeDecl | AliasDecl | ErrorDecl
+P12  Decl          ::= ImportDecl | ForeignDecl | ServiceDecl | TypeDecl | AliasDecl | ErrorDecl
                     | TypeSig | ProtocolDecl | ImplementDecl | MainDecl | ValueDecl
                     | FactDecl | RecDecl | BoundedDecl | StackSafeDecl | TestDecl
                     | RejectsDecl
+P13  ServiceDecl   ::= [ "pub" ] "service" LowerName ":" Type [ "default" LowerName ]
 P13a Annotation   ::= ":" [ ConstraintPrefix ] Type
 P14  TypeDecl      ::= [ "pub" ] [ "opaque"~ ] "type" UpperName [ TypeParams ] "="
                     ( ( BracedFields | "|" Constructor { "|" Constructor }
@@ -351,16 +352,14 @@ P19d ForeignDecl   ::= [ "pub" ] "import" "foreign" ForeignHost ForeignTarget
 P19e ForeignHost   ::= LowerName
 P19f ForeignTarget ::= StringLit | "global"
 P19g ForeignMember ::= "type" UpperName [ TypeParams ] | ForeignValueMember | AssumedMember
-                    | PureMember
 P19l AssumedMember ::= "assume"~ ForeignValueMember
-P19q PureMember    ::= "pure"~ ( ForeignValueMember | AssumedMember )
 P19h ForeignValueMember ::= [ ForeignKind ] ( LowerName | UpperName ) ":" Type [ ForeignAlias ]
 P19i ForeignKind   ::= "method" | "property" | "default"
 P19j ForeignAlias  ::= "as" StringLit
 P19m RuntimeDecl   ::= [ "pub" ] "import" "runtime"
                     "{" [ RuntimeMember { "," RuntimeMember } [ "," ] ] "}"
 P19n RuntimeMember ::= "type" UpperName [ TypeParams ]
-                    | [ "pure"~ ] ( LowerName | UpperName ) ":" Type [ ForeignAlias ]
+                    | ( LowerName | UpperName ) ":" Type [ ForeignAlias ]
 ```
 
 A function is a value binding whose right side is a lambda (P17, P31). There is
@@ -387,14 +386,6 @@ result facts of `T` that the body does not prove, in the module that owns each f
 (design.md#assume). It is a LowerName elsewhere: a name and a `:` after it make it the
 modifier, so a value may still be named `assume`. `assume(value, P)` is an ordinary call
 whose callee the checker reads when no declaration named `assume` is in scope.
-
-**`pure`** (P19q, P19n) is a word before a foreign member, before `assume` on one, or
-before a runtime member: `pure floor : float -> float as "Math.floor"`. It says that the
-member reaches no host and no state outside the call, so a function that calls it is
-not a member of its module's service on that account (design.md#foreign-is-authority).
-Only the compiler's own modules may write it (S30). It is a LowerName elsewhere: a `:`
-after it makes it a member named `pure`, and a name, a marker word or `assume` after it
-makes it the modifier, as for `assume`.
 
 ### Modules: import brings names, and brings a row
 
@@ -424,9 +415,8 @@ protocol of a constraint (P14d).
 `Ns.lower` parses as a name followed by field access (P44, P43); when the file
 imports a namespace `Ns`, the parser reads it as one qualified name instead. A core
 member such as `String.length` stays field access on a core value
-(design.md#core-namespaces). A resource module's label is its file's base name, bare and lower case,
-never qualified by a namespace, and rows compare it by the module's identity
-(design.md#module-label).
+(design.md#core-namespaces). A service label is never
+qualified: a namespace import binds a module's service under its label (S9).
 
 `pub` marks the public surface of a module. Only a `pub` declaration may appear
 in another file's import list (S15). A declaration without `pub` is private to
@@ -435,15 +425,9 @@ also appear on a `pub` binding's type stays out of the module's public
 requirements row.
 
 The module's requirements row is INFERRED from its `pub` bindings after checking
-(design.md#modules-are-rows). Importing a module adds that public row to the
+(see the epic's MODULES ARE ROWS). Importing a module adds that public row to the
 importer's requirements, whether or not the importer mentions those capabilities
 in its own signatures. That is row addition, not mere name binding.
-
-A `pub` signature (P17a) with no ValueDecl after it declares a member with no
-default (design.md#bodiless-member). It is not an error: it states a member's surface,
-which a provide or the host supplies. A module with one is a resource module with no
-default layer. Which exports are members the checker infers from their bodies, so no
-production marks one (design.md#module-members).
 
 `main` is never `pub`: it is the program boundary (P17b), not an export.
 
@@ -463,10 +447,8 @@ import foreign js global { cosh : float -> float as "Math.cosh" }
 P19b imports names from another Quill module, and its path is a file this
 compiler resolves. P19d imports names from another HOST, and its target is not a
 file: a StringLit names a package on that host, and `global` says the global
-object. So P19d takes no part in the module graph and imports nothing from it. It
-adds no row entry of its own: a function that calls one of its members is a member
-of its module's service, and that module's label is the entry
-(design.md#foreign-is-authority). Marked `pub`, it exports its members and
+object. So P19d takes no part in the module graph, imports nothing from it, and
+adds no requirements row of its own. Marked `pub`, it exports its members and
 foreign types through an ordinary import of the declaring module
 (design.md#foreign-export); without `pub` the block stays private. P19b still
 cannot be marked `pub`.
@@ -708,13 +690,12 @@ already works is true only when the constructor is the declared one.
 
 A type annotation is optional on a value binding and is a check, not a
 requirement (design.md#rows-are-inferred). When it is absent the binding's type is a variable from the
-start, so "optional" does not mean "filled in later" (design.md#parser-produces-types). With the fields
-of a constructor or an error, it is the only place a type is written by hand.
+start, so "optional" does not mean "filled in later" (design.md#parser-produces-types). With `service` and
+the fields of a constructor or an error, it is the only place a type is written
+by hand.
 
 A standalone `TypeSig` checks the associated binding, whose `ValueDecl` then
-has no annotation. A `pub` TypeSig with no binding is a member with no default
-(design.md#bodiless-member); a TypeSig with no binding and no `pub` is an error,
-because nothing can supply a private member. Writing both a standalone signature and an inline annotation
+has no annotation. Writing both a standalone signature and an inline annotation
 for the same binding is an error. A signature and its binding name one value,
 not two declarations of different values.
 
@@ -753,64 +734,61 @@ grammar one - section 14 records the derivation that settled it.
 
 ## 4. Services and layers
 
-A module is its own service (design.md#resource-modules). There is no service
-declaration: the grammar has no production for one. A module whose exports touch a
-foreign import or read module state is a resource module, and the checker infers
-which exports are its members. For example:
+A service declaration names a label and its record surface. An optional `default
+name` suffix names a Quill layer that supplies the service when nothing around it
+does. The declaration itself says nothing about the host: what the host must pass
+is derived from main's R, not written here. For example:
 
 ```
--- log.quill: its body is its default
-import foreign js global { write : string -> unit as "console.log" }
-pub log = (s) -> sync(() -> write(s))         -- a member
-
--- db.quill: a member with no body, so no default
-pub query : string -> Effect<{}, (DbFailed), Rows>
-
--- main.quill
-import "./log.quill" as Log
-main = Log.log("hi")                          -- R holds log
+service file : { readFile: string -> bytes, sizeOf: bytes -> int }
+service logger : { writeLog: string -> unit } default consoleLogger
 ```
 
-A module's label is its file's base name, bare and lower case: `log`, `db`
-(design.md#module-label). A row entry writes it as any FieldName (P25a), and a file
-needs no import to write it. A member is called through a namespace, such as
-`Log.log(s)`, or by a name a braced import brings, and the call puts the module's
-label in Effect R. P2a and P43 already parse `Log.log` as a qualified name, so member
-calls need no second selection grammar. A module calls its own members by their bare
-names, with no label.
+The declaration name is the service label; the record type contains only the
+surface, so the label is not written twice. A surface method is read through its
+service label, such as `file.readFile(path)`, and the read puts `file` in Effect
+R. P43 already parses this as a field selection. During checking, a local value
+shadows a service label as it shadows any top-level name; otherwise a declared
+service label identifies a service read. This gives service reads an explicit
+qualifier without adding a second selection grammar.
 
-A module's default layer is its body. Supply is decided in this order: an enclosing
-`provide` first, then the module's default, then the host. A builder (`main`, a
-`provide` or a `test`) builds the default of each label its body needs before the
-body starts, once, and releases it when the body ends. The layer functions `fresh(M)`
-and `lazy(M)` give a provide the other strategies (design.md#build-strategies). A
-build may fail, and its error enters the builder's E, not the E of a member call,
-under every strategy (design.md#build-failure).
-A module with a member that has no body has no default. A `provide` layer has the
-design.md#layer-is-an-effect shape, `Effect<{ needs }, e, { provides }>`; it is not a
-function. A provide also takes a module in place of a layer: a namespace used as a
-value is always its module's default layer (design.md#provide-a-module). The checker wires layer
-requirements to matching output labels, orders those layers, and leaves other
-requirements in R. Explicitly provided labels take precedence over defaults.
+A Quill default is an Effect whose R record lists its dependencies and whose A
+record provides one or more services. Supply is decided in this order: an enclosing
+`provide` first, then the declaration's default, then the host. The default is
+built the first time any fiber reads the service, once per run, and released when
+main ends. An untaken branch that never reads it builds nothing. Its dependencies
+can come from host services or other defaults, built on demand the same way. A
+`provide` layer has the same design.md#layer-is-an-effect shape, `Effect<{ needs }, e, { provides }>`; it is
+not a function. The checker wires layer requirements to matching output labels,
+orders those layers, and leaves other requirements in R. Explicitly provided
+services take precedence over declaration defaults.
 
-What is left in main's R after every `provide` and every default, and needs the
-host, is the HOST CONTRACT (design.md#host-contract): the modules the embedding
-program grants when it runs main. A module needs the host when its default touches a
-foreign import, or when it has a member with no body. The grant list names each
-module by identity, with an implementation for each module that has no default. The
-contract is derived, never declared, because a module cannot know which program it
-ends up in: a library's `db` is host-supplied in one application and provided in
-Quill in another. The emitter adapts every member of every contract module that has
-no default, and the emitted `$run` checks before main runs that the grant list holds
-them all; a module the host missed is the embedder's mistake, so the check throws
-naming every missing module rather than failing the program in the typed channel
-(design.md#emitted-compiler-names).
+What is left in main's R after every `provide` and every default is the HOST
+CONTRACT (design.md#host-contract): the labels the embedding program passes when it runs main, each
+with the surface its service declaration states. The contract is derived, never
+declared, because a declaration cannot know which program it ends up in: a
+library's `db` is host-supplied in one application and provided in Quill in
+another. The emitter adapts every method of every contract label, and the emitted
+`$run` checks before main runs that the host passed them all; a label the host
+missed is the embedder's mistake, so the check throws naming every missing label
+rather than failing the program in the typed channel (design.md#emitted-compiler-names).
+A label nothing supplies and no declaration names is rejected (S18): it has no
+surface for the host to pass.
+
+A default layer must have an empty error row. Handle its errors inside the layer
+before it becomes a default; otherwise S18 reports the service, layer and error
+row and asks that the default handle its errors or the service be supplied with
+`provide`. Service method types stay the same whether the service uses a default
+or is supplied explicitly.
 
 Inside a scoped `provide` or program `main`, `acquireRelease(acquire, release)`
-registers `release(resource, exit)` with the current Scope. A layer or a build step
-can use it; the release runs when the enclosing scope ends, in reverse registration
-order. The release callback accepts both the resource and the runtime Exit.
+registers `release(resource, exit)` with the current Scope. A layer can use it while
+building its output; the release runs when the enclosing scope ends, in reverse
+registration order. The release callback accepts both the resource and the runtime Exit.
 `acquireRelease` is an ordinary function and may be passed as a value.
+
+The `default` keyword separates the layer name from the service record, and
+omission means no declared default.
 
 ## 5. Expressions
 
@@ -1250,7 +1228,7 @@ main = do {
 ```
 
 Now `main : Effect<{ file: { readFile: (string -> string) }, out: { printLine: (string -> unit) } }, never, unit>`. Each requirement is supplied
-by an enclosing provide, by the module's own default, or by the host contract. The error row is the
+by an enclosing provide, by the service's own default, or by the host contract. The error row is the
 programmer's, and in this grammar there is exactly one way to empty it: handle every tag. A builtin that
 moved a tag to the defect channel would also satisfy S4, and section 13 says why
 this grammar does not have one.
@@ -1488,16 +1466,15 @@ S3   A value match scrutinee has a closed ADT type, bool, int, float, string, Ar
      tuple or value union type. An Effect match scrutinee has an Effect type. A record is not
      matchable.
 S4   If a file declares main, its type is an Effect whose error row is empty. Each
-     requirement is supplied by a surrounding provide, by the module's own
-     default, or by the host contract. A default's build error is in this E
-     (design.md#build-failure).
+     requirement is supplied by a surrounding provide, by the service's own
+     default, or by the host contract.
 S5   Every pattern is an inhabitant of the scrutinee's type. An Effect arm must
      handle whole error tags. A binding name or `_` handles every remaining tag;
      nested field tests, literals, and guards are invalid.
 S6   A field pattern may contain another pattern and may match any subset of a
      constructor's fields. The rest are ignored. Every or-pattern alternative
      binds the same names at the same types.
-S7   Types, constructors and values share one flat namespace per
+S7   Types, constructors, values, and service names share one flat namespace per
      file. A type and a constructor of its own may share a name; no other pair
      may. A duplicate name is an error; local values shadow top-level names.
      A namespace (P19p) may share a name with a type, an alias, a constructor
@@ -1508,6 +1485,8 @@ S7   Types, constructors and values share one flat namespace per
      qualified names (P2a) are keys of their own and shadow nothing.
 S8   Field access applies to a record value and to a single-constructor ADT
      value. Not to a multi-constructor ADT.
+S9   A service declaration's type is a closed record of function methods. Its
+     declaration name is the service label; service labels are unique.
 S10  Every step expression in a do block is a Monad value.
 S10a In a semicolon block, `let` binds a pure value, `<-` binds a Monad value, and a
      bare step discards either a pure value or a Monad value. The final
@@ -1544,10 +1523,8 @@ S15  Every name in a braced ImportDecl refers to a `pub` declaration of the targ
      imports bring at different identities is unbound, and a use of it is
      rejected. A qualified name `Ns.name` refers to a `pub` declaration of the
      module imported as `Ns`; a member that is missing or not `pub` is rejected,
-     and the report quotes the import's path. A namespace alone as a type is
-     rejected (S11). A namespace alone as a value is its module's default layer, so
-     it is accepted only for a module that has a default (design.md#namespace-imports
-     item 4); any other is rejected.
+     and the report quotes the import's path. A namespace alone, as a value or a
+     type, is rejected (S11).
 S16  An import path is a StringLit resolved relative to the directory of the
      importing file's path. The module's identity is that resolved path. There
      is no declared module name distinct from the path.
@@ -1557,11 +1534,8 @@ S18  `provide` requires a closed record of layers. Each layer is an Effect with
      of provided services. Dependencies on services in the layer record create
      graph edges; the graph must be acyclic and layers build in dependency order.
      Matching services are removed from the provided Effect's R after types
-     unify. Other R requirements remain, and what remains in main's R and needs
-     the host is the host contract (section 4). A record entry may be a module in place of a layer: its default is
-     the layer, and the checker checks it against the signatures of the module
-     whose label it supplies, facts included. A build that can fail adds its
-     error to the provide's E.
+     unify. Other R requirements remain, and what remains in main's R is the host
+     contract; a remaining label no service declaration names is an error.
 F1   A host member's type holds no Effect, at any position: a result, a parameter, a
      callback, a record field, a returned function, the value of a Promise, or a named
      type's fields. A host member describes a JavaScript value, and Effect is a Quill
@@ -1582,27 +1556,8 @@ S20  A `method` or a `property` member's type is a function, and its domain is
 S28  `import runtime` (P19m) binds the compiler's runtime, so only the core and the
      embedded `quill/<name>` modules may write it; a disk copy of a standard library
      file is an ordinary module and is refused. A foreign block cannot name
-     `quill/runtime` either. Its members take no marker other than `pure` and no
-     `assume`, nothing converts, and a callback is passed unchanged
-     (design.md#runtime-block).
-S30  `pure` (P19q, P19n) may be written only in the core and the embedded
-     `quill/<name>` modules, on the same terms as S28: a disk copy of a standard
-     library file is an ordinary module and is refused. Every foreign member a user
-     module declares is authority, and a function that touches one is a member of
-     its module's service (S31, design.md#foreign-is-authority).
-S31  A member of a resource module is an export that touches a foreign or runtime
-     member not marked `pure`, or reads module state, directly or through a
-     private function of its module. The checker infers it. A member's result is
-     an Effect; an export the checker infers to be a member with another result is
-     refused. A module has one label, keyed by its identity (S16) and written as
-     its file's base name, bare and lower case. A file that uses two modules with
-     one base name is refused until it renames one with `as`. In a file that
-     imports a module `as Ns`, that module's label is `Ns` in lower case, in that
-     file only. A label written with no import that matches the base names of two
-     modules of the program is rejected, and the report names both paths. A build
-     step is a top-level value of a resource module, not a function, whose
-     evaluation makes a Ref, calls a foreign member or runs an Effect; every other
-     top-level value is a constant (design.md#module-label, design.md#build-steps).
+     `quill/runtime` either. Its members take no marker and no `assume`, nothing
+     converts, and a callback is passed unchanged (design.md#runtime-block).
 S21  A foreign declaration's host is `js`. A host the compiler does not know is
      refused, whatever its members say: the compiler has to know which world a
      declaration is talking about before it can read anything the declaration
@@ -1620,12 +1575,10 @@ S23  An Option in a foreign member's signature is allowed only as the member's o
      A NESTED `Option<Option<a>>` is refused by the same rule, because a host
      answer cannot distinguish "absent" from "a value that is itself absent". That
      is the reason design.md#nullable-option keeps Option tagged rather than a nullable value.
-S24  A test declaration's body is an Effect whose value is unit. Its error row E is
-     any row, and holds the errors of the builds the test makes. The test is a
-     builder: it builds a fresh default for each label in its R whose default needs
-     no host. `quill test` runs each test with no host and grants no module, so a
-     label that needs the host and that no `provide` supplies is refused at the
-     test, not left to fail when it runs (design.md#host-contract).
+S24  A test declaration's body is an Effect whose requirements R are the empty
+     record and whose value is unit. Its error row E is any row. `quill test`
+     runs each test with no host, so a service the body needs and no `provide`
+     supplies is refused at the test, not left to fail when it runs.
 S25  `expect(c)` takes one argument, a bool. Its type is Effect<{}, ExpectFailed,
      unit>, where ExpectFailed is a core error with one field, `message: string`.
      The message is the source text of c, written `expect(<text>) failed`, so a
@@ -1664,7 +1617,7 @@ language can satisfy it by erasing `E`.
 | `;` | separates steps and result in P35a | only a semicolon at the current brace level selects a block; nested groups retain their own delimiters |
 | `|` | constructor separator (P14), row tail (P25), union separator (P26, P24a) | P14 sits at declaration level, P25 inside braces, P26 inside parens, P24a only as a type argument, where `,` and `>` delimit it. A `|` beside a `->` in one argument is an error that asks for parentheses |
 | `->` | type arrow (P22), lambda (P31), match arm (P34) | by position: inside a type, after a parameter, after a pattern |
-| `:` | labelled type (P21), annotation (P17, P17a, P17b, P17c), field pattern (P57) | P21 is the only one inside a type, and a record entry *is* a P21 |
+| `:` | labelled type (P21), annotation (P13, P17, P17b, P17c), field pattern (P57) | P21 is the only one inside a type, and a record entry *is* a P21 |
 | `-` | binary (P37), unary (P38) | by position: at the start of an operand it prefixes |
 | `()` | unit literal (P7), empty argument list (P41) | `f()` is one call of one `unit` argument; the bare `()` is a unit value |
 | `{` | BracedFields (P18), BracedType (P25), match/do bodies, semicolon Block (P35a), BracedPayload (P42), BracedPattern (P56), import names (P19o), foreign members (P19d) | a semicolon at the current brace level selects Block; otherwise the expression braces form a record. Other braces are selected by the token that opened their declaration or expression |
@@ -1730,15 +1683,15 @@ exists.
 
 ### Services expose a record surface
 
-**The shape derives.** A module's surface is the record of its members'
-signatures, so the entry for its label,
+**The new shape already derives.** Checked against the shipped parser with no
+amendment applied:
 
-    { fileOps: { readFile: string -> bytes, sizeOf: bytes -> int } }
+    service fileOps : { readFile: string -> bytes, sizeOf: bytes -> int }
 
-is a P21 entry whose value is a P25 record of methods. The label is the module's
-identity and is not repeated inside the record (design.md#capability-record-surface).
-The service declaration that this record first checked is deleted, and a module's
-signatures state the surface instead (design.md#bodiless-member).
+parses directly to a record of methods. `fileOps` is the service label supplied
+by this declaration; it is not repeated as a record key. This follows design.md#capability-record-surface's
+record surface while avoiding the duplicate key in the Effect API that design.md#capability-record-surface
+removed.
 
 **Reachability survives the nesting.** `{ file: { a: int } | r }` keeps `r` as the
 OUTER row's tail. P21 takes a whole `Type` as a label's value, so the nested
@@ -1969,7 +1922,7 @@ expects `:` or `=`, and finds LowerName `load`. Does not derive.
 Post-amendment: P17 → `[ "pub" ]` LowerName `=` Expr. The optional `pub` is
 consumed as the reserved word; `load` is the binding name; `1` is P4.
 
-`pub` on TypeDecl, ErrorDecl, TypeSig and RecDecl is the same
+`pub` on ServiceDecl, TypeDecl, ErrorDecl, TypeSig and RecDecl is the same
 optional prefix on each production. MainDecl has no `pub`: the program boundary
 is not an export.
 
@@ -2033,13 +1986,15 @@ as `Map<string>` is accepted as an argument to `Functor`.
 `=>` separates constraints from signature types and is distinct from the function
 arrow `->`. One constraint may appear unparenthesized; multiple constraints require
 parentheses. The shared `Annotation` production places the prefix before its `Type`
-on value/type signatures, `main`, `let rec`, and protocol methods.
+on value/type signatures, `main`, `let rec`, and protocol methods. Service
+declarations use the plain `Type` production.
 Record fields and constructor fields still contain plain `Type`. `(Foldable<f>) =>` is a constraint prefix because and only because its
 closing `)` is immediately followed by `=>`. `(Foldable<f>) -> x` and
 `(Foldable<f>)` remain ordinary grouped types. Qualified method calls such as
-`Functor.map(xs)` and member calls such as `File.readFile(path)` need no new
-production: P43 already parses a name followed by field access, and P2a reads it
-as a qualified name when `File` is a namespace the file imports.
+`Functor.map(xs)` and service reads such as `file.readFile(path)` need no new
+production: P43 already parses a name followed by field access. The checker
+uses a local value before a service label, and uses ordinary record selection
+when neither applies.
 
 ## 19. Derivation record: `test` declarations and `expect`
 
@@ -2165,7 +2120,7 @@ whose body is a braced record or a constructor list. Its first two tokens are th
 LowerName `derive` and `(`, and nothing else follows the declaration body but
 the next declaration.
 
-**Two tokens decide it.** P12 starts a declaration with `pub`, `import`,
+**Two tokens decide it.** P12 starts a declaration with `pub`, `import`, `service`,
 `protocol`, `implement`, `type`, `alias`, `error`, `main`, `let`, or a LowerName.
 A LowerName that starts P17, P17a or P17c is followed by `=`, `:` or `let`. A
 LowerName followed by `(` starts no declaration, because `(` appears in P17a only
@@ -2293,52 +2248,3 @@ name of anything with members.
 A file with no `as` import has the derivations it had: P19o is the old brace list
 under a name, and P2a matches no sentence that derived before. The corpus checks the
 same, measured by `go run ./cmd/quill-gaps`, whose ledger is unchanged.
-
-## 24. Derivation record: the `pure` marker
-
-Checked before applying P19q and the `pure` option of P19n, against the grammar as it
-stood (design.md#foreign-is-authority). The witnesses:
-
-    import foreign js global { pure floor : float -> float as "Math.floor" }
-    import foreign js global { pure assume half : float -> float as "half" }
-    import runtime { pure RefGet : Ref<a> -> Effect<{}, never, a> }
-    import foreign js global { pure : int as "pureCount" }
-
-### Pre-amendment: the witness does not derive
-
-1. P19g ForeignMember → ForeignValueMember (P19h).
-2. P19h takes no ForeignKind, because `pure` is not one, and reads LowerName `pure`.
-3. P19h expects `:` and finds LowerName `floor`. Does not derive. The runtime witness
-   fails in the same way at P19n.
-
-### Post-amendment derivations
-
-Witness 1: P19g → PureMember; P19q → `"pure"~` ForeignValueMember; P19h → LowerName
-`floor` `:` Type ForeignAlias. Witness 2: P19q → `"pure"~` AssumedMember; P19l →
-`"assume"~` ForeignValueMember. Witness 3: P19n → `"pure"~` UpperName `:` Type.
-Witness 4 is a member named `pure`: P19g → ForeignValueMember, as before.
-
-Termination: P19q is a fixed word in front of a production that already terminates.
-
-### One token decides it
-
-After `pure`, a `:` makes it the name of a member (P19h, P19n). A LowerName, an
-UpperName, a ForeignKind word or `assume` makes it the modifier. This is the rule
-that P19l already uses for `assume`, so the parser needs no new lookahead. The order
-is fixed: `pure assume` derives, and `assume pure` does not, because P19l takes a
-ForeignValueMember. One order gives each member one derivation.
-
-### Why `pure` is marked `"pure"~`
-
-The mark records that the word is a LowerName wherever a name is allowed, so a value
-and a member may still be named `pure`. Without it the grammar would present `pure`
-as reserved, and the oracle would reject witness 4.
-
-### What this does not break
-
-Every existing member keeps its derivation. P19q adds only sentences in which
-LowerName `pure` is followed by a token other than `:`, and none of them derived
-before. Who may write the word is a checker rule (S30), not a production, because a
-parser is not a checker. **Not run:** the oracle in
-`internal/syntax/grammar_oracle_test.go` has not checked this amendment, because the
-slice that wrote it changes no code.

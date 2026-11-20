@@ -2525,11 +2525,12 @@ shows in R. So the type of a program lists everything the program can reach.
 6. <a id="foreign-is-authority"></a>**Every foreign import in user code is authority.**
    A user module that touches a foreign import is a resource module, so its label in R
    says that the program reaches the host through it. Only the compiler's own
-   `quill/<name>` modules may mark a foreign or runtime member `pure` (grammar.md P19q,
-   S30). A `pure` member reaches no host and no state outside the call, so to touch it
-   does not make a function a member: the operations on a Ref that a function makes for
-   itself are `pure`. A user module cannot write `pure`, because the claim that a host
-   call holds no authority is the authority that the mark would hide. **Stated cost:** a
+   `quill/<name>` modules may mark a foreign or runtime member `pure`; grammar.md gains
+   its production and rule with the parser change. A `pure` member reaches no host and
+   no state outside the call, so to touch it does not make a function a member: the
+   operations on a Ref that a function makes for itself are `pure`. A user module cannot
+   write `pure`, because the claim that a host call holds no authority is the authority
+   that the mark would hide. **Stated cost:** a
    user module that binds `Math.cosh` is a resource module too, and a program that calls
    it needs a grant for that module. Wyvern makes the same split between pure modules and
    resource modules, and has its type system identify "which objects provide
