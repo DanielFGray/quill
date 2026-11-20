@@ -167,6 +167,10 @@ type object struct {
 	// importedMarked marks an imported declaration whose interface carries the
 	// stacksafe mark (design.md#stacksafe-rules).
 	importedMarked bool
+	// foreign is the declaration as a member of an `import foreign` or `import
+	// runtime` block of the core or of this module, or nil. An import does not carry
+	// it: an imported member is a Quill value to its importer.
+	foreign *ForeignBinding
 	// own is what the file's own declaration states and no import carries; nil for
 	// a declaration of another module.
 	own *ownDeclaration
@@ -372,6 +376,18 @@ func (c *Checker) isImportedMarked(name string) bool {
 	o := c.objectOf(name)
 	return o != nil && o.importedMarked
 }
+
+// hostValue is the declaration id as a foreign value member, or nil when it is a
+// foreign type or not a foreign member.
+func (c *Checker) hostValue(id DeclarationID) *ForeignBinding {
+	o := c.objects[id]
+	if o == nil || o.foreign == nil || o.foreign.Kind == syntax.ForeignType {
+		return nil
+	}
+	return o.foreign
+}
+
+func foreignOf(o *object) *ForeignBinding { return o.foreign }
 
 // declaredName is the name the declaration that name means was declared with:
 // `Red` for `Time.Red`. A name that means nothing is its own declared name.

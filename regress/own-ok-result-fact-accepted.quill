@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: own-ok-result-fact-accepted
+-- outcome: ACCEPTED
+-- feature: refinement-types
+-- role: must-compile
+-- note: design.md#result-facts and design.md#checker-scope. A file's own `ok` shadows the core's foreign `ok`, so a call to it is a checked Quill call and its result fact is known. The checker reads the foreign member through the declaration the name means, not its spelling.
+ok : (n: int) -> int where r -> r > 0
+ok = n -> if n > 0 then n else 1
+need : (n: int) -> int requires n > 0
+need = n -> n
+use : (m: int) -> int
+use = m -> need(ok(m))
+bound : (m: int) -> int
+bound = m -> let f = ok in need(f(m))
+
+service out : { printLine: string -> unit }
+main = out.printLine("checked")

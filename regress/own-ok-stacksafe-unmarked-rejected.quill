@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: own-ok-stacksafe-unmarked-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: to `ok`, which is not let stacksafe
+-- feature: stacksafe
+-- role: must-reject
+-- note: design.md#stacksafe-rules and design.md#checker-scope. A file's own `ok` shadows the core's foreign `ok`, so it is an unmarked Quill function, not host code: passing it a function that reaches a let stacksafe function is the not-let-stacksafe error, not the host-callback one.
+ok : (f: int -> int) -> int
+ok = f -> f(1)
+let stacksafe leaf = n -> if n <= 0 then 0 else leaf(n - 1)
+let stacksafe register = n -> if n <= 0 then 0 else (let u = ok(leaf) in register(n - 1))
+
+service out : { printLine: string -> unit }
+main = out.printLine("unreachable")

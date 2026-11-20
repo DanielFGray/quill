@@ -111,10 +111,12 @@ func (c *Checker) collectForeignTypes(decl *syntax.ForeignDecl, origin string) [
 		if member.Kind != syntax.ForeignType {
 			continue
 		}
-		bound = append(bound, ForeignBinding{
+		binding := ForeignBinding{
 			Name: member.Name, Kind: member.Kind, Host: decl.Host, Module: module,
 			JSName: member.JSName, Params: member.Params, Public: decl.Public, Runtime: decl.Runtime,
-		})
+		}
+		c.objectFor(DeclarationID{Module: origin, Name: member.Name}).foreign = &binding
+		bound = append(bound, binding)
 	}
 	return bound
 }
@@ -151,7 +153,7 @@ func (c *Checker) bindForeignValues(decl *syntax.ForeignDecl, origin string) []F
 		if c.trustsDeclaredPurity(decl, member, typ) {
 			c.foreignTrusted++
 		}
-		c.foreignMembers[member.Name] = binding
+		c.objectFor(id).foreign = &binding
 		bound = append(bound, binding)
 	}
 	return bound
@@ -379,24 +381,6 @@ func optionSites(t types.Type) int {
 		count += optionSites(child)
 	}
 	return count
-}
-
-// foreignCallee names the member a call calls, when it calls one. A local binding
-// of the same name is not that member: the call passes the local, and only the
-// member's own arguments cross to the host.
-func (c *Checker) foreignCallee(function syntax.Expr, local map[string]localBinding) (ForeignBinding, bool) {
-	name, isName := function.(*syntax.Name)
-	if !isName {
-		return ForeignBinding{}, false
-	}
-	if _, shadowed := local[name.Text]; shadowed {
-		return ForeignBinding{}, false
-	}
-	member, isForeign := c.foreignMembers[name.Text]
-	if !isForeign {
-		return ForeignBinding{}, false
-	}
-	return member, true
 }
 
 // HoldsCase reports whether a row names the case a name. The declared error row of

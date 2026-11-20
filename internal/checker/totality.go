@@ -355,7 +355,7 @@ func (c *Checker) classifyCallee(name *Name) (callTarget, functionRef) {
 	if owner == nil {
 		return targetOpaque, functionRef{}
 	}
-	if foreign, isForeign := owner.foreignMembers[id.Name]; isForeign && foreign.Name != "" {
+	if owner.hostValue(id) != nil {
 		return targetForeign, functionRef{}
 	}
 	if binding, isBody := owner.totality.bodies[id.Name]; isBody {

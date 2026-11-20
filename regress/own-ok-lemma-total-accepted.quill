@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: own-ok-lemma-total-accepted
+-- outcome: ACCEPTED
+-- feature: lemmas
+-- role: must-compile
+-- note: design.md#lemmas and design.md#checker-scope. A file's own `ok` shadows the core's foreign `ok`, so a lemma that reaches it follows its body and finds it terminates, rather than refusing it as a foreign function whose body the checker cannot see.
+let rec ok : (n: int) -> int = n -> if n <= 0 then 0 else ok(n - 1)
+steady : (n: int) -> Proof<ok(n) == ok(n)>
+steady = n -> proof
+
+service out : { printLine: string -> unit }
+main = out.printLine("checked")

@@ -450,3 +450,44 @@ import foreign js global {
 		})
 	}
 }
+
+// A name is a foreign member only when the declaration it means is one. Another module's
+// own `ok`, `acquireRelease` and `expect` shadow the core's foreign members of those
+// names, so to an importer they are Quill code: a lemma follows the body, a result fact
+// is known, and a let stacksafe caller gets the unmarked-callee error. A member of
+// another module's `pub import foreign` block reaches the importer as a Quill value too,
+// because an import does not carry the foreign member, so it gets the same error.
+func TestImportedShadowOfACoreForeignMemberIsQuillCode(t *testing.T) {
+	lib := parseModule(t, "shadow-lib.quill", `
+pub let rec ok : (n: int) -> int = n -> if n <= 0 then 0 else ok(n - 1)
+pub acquireRelease : (n: int) -> int where r -> r > 0
+acquireRelease = n -> if n > 0 then n else 1
+pub expect : (f: int -> int) -> int
+expect = f -> f(1)
+pub import foreign js "host-kit" {
+  on : (int -> int) -> int
+}
+`)
+	app := parseModule(t, "shadow-app.quill", `
+import "shadow-lib.quill" { ok, acquireRelease, expect, on }
+steady : (n: int) -> Proof<ok(n) == ok(n)>
+steady = n -> proof
+need : (n: int) -> int requires n > 0
+need = n -> n
+use : (m: int) -> int
+use = m -> need(acquireRelease(m))
+let stacksafe leaf = n -> if n <= 0 then 0 else leaf(n - 1)
+let stacksafe quill = n -> if n <= 0 then 0 else (let u = expect(leaf) in quill(n - 1))
+let stacksafe host = n -> if n <= 0 then 0 else (let u = on(leaf) in host(n - 1))
+`)
+	_, diagnostics := CheckAll([]*syntax.File{lib, app})
+	want := []string{"to `expect`, which is not let stacksafe", "to `on`, which is not let stacksafe"}
+	if len(diagnostics) != len(want) {
+		t.Fatalf("want the unmarked-callee error for expect(leaf) and on(leaf) only, got %v", diagnostics)
+	}
+	for i, d := range diagnostics {
+		if !strings.Contains(d.Message, want[i]) {
+			t.Errorf("diagnostic %d = %q, want it to say %q", i, d.Message, want[i])
+		}
+	}
+}

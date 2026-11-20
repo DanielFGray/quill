@@ -345,7 +345,7 @@ func (c *Checker) trustedResultCall(source syntax.Expr, local map[string]localBi
 	if c.state.currentBindingName == name.Text {
 		return true
 	}
-	return c.foreignMembers[name.Text].Name == ""
+	return c.hostValue(c.scope.id(name.Text)) == nil
 }
 
 func (c *Checker) bindLocalValue(local map[string]localBinding, name string, value syntax.Expr, typ types.Type) {
@@ -386,7 +386,7 @@ func (c *Checker) trustedFunctionValue(value syntax.Expr, local map[string]local
 		if binding, found := local[expression.Text]; found {
 			return binding.trustedFunction
 		}
-		return c.foreignMembers[expression.Text].Name == ""
+		return c.hostValue(c.scope.id(expression.Text)) == nil
 	}
 	return false
 }

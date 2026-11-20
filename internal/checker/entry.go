@@ -66,8 +66,8 @@ func (c *Checker) enterThunk() func() {
 // the checker nothing to tell it from a pure read. A binding module wraps such a
 // member once and exports the wrapper (design.md#foreign-purity).
 func (c *Checker) requireEntryForm(name *syntax.Name) {
-	member, isMember := c.foreignMembers[name.Text]
-	if !isMember || member.Runtime || member.Type == nil {
+	member := c.hostValue(c.scope.id(name.Text))
+	if member == nil || member.Runtime || member.Type == nil {
 		return
 	}
 	if _, isFunction := member.Type.(types.Func); !isFunction {

@@ -261,9 +261,9 @@ func (c *Checker) inferParamKinds(declarations []syntax.Decl) {
 		}
 	}
 	foreignTypes := map[DeclarationID]bool{}
-	for _, binding := range c.foreign {
+	for id, binding := range objectsWith(c, foreignOf) {
 		if binding.Kind == syntax.ForeignType {
-			foreignTypes[c.scope.id(binding.Name)] = true
+			foreignTypes[id] = true
 		}
 	}
 	if len(foreignTypes) == 0 {

@@ -4429,10 +4429,18 @@ thing, kept apart from both.
    nothing else from it. Its scheme still goes to whatever declaration the scope
    binds the name to (`ts-cbcd7d` asks whether to refuse such a signature).
 
-   Three tables stay outside the object. The foreign members are keyed by the name
-   as written, and the core's members are among them, so a file's own `ok` reads as
-   a host function. Reading them through the object would change that answer, which
-   makes the move a behaviour change (`ts-6907d7`). A service is keyed by its row
+   A member of an `import foreign` or `import runtime` block has its binding on the
+   object too: the host, the JS name, the member kind and the elaborated type. The
+   core's blocks write it on the core's objects and the file's blocks on the file's,
+   so it is not part of `own`. An import does not carry it: to an importer, a member
+   of a `pub import foreign` block is a Quill value. Every rule that asks whether a
+   name is host code reads the object of the declaration the name means. A file's own
+   `ok`, `err`, `expect` or `acquireRelease` therefore shadows the core's foreign
+   member of that name, and to the result-fact trust rule, the stacksafe callee rule,
+   the F2/F3 entry rule and lemma totality it is Quill code, as the same function
+   under any other name is.
+
+   Two tables stay outside the object. A service is keyed by its row
    label, which stays bare under a namespace. The
    [module facts](#module-facts-two-kinds) and the declared refinements are
    registries of every module the check reaches.

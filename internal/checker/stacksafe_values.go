@@ -3,7 +3,6 @@ package checker
 import (
 	"slices"
 
-	"quill/internal/syntax"
 	"quill/internal/types"
 )
 
@@ -101,7 +100,7 @@ func (a *stacksafeCalls) callee(fn Expr, scope *Scope) calleeKind {
 			return calleeUnresolved
 		}
 		switch {
-		case a.c.foreignMembers[fn.Text].Name != "" && a.c.foreignMembers[fn.Text].Kind != syntax.ForeignType:
+		case a.c.hostValue(fn.Declaration) != nil:
 			return calleeHost
 		case a.marked[fn.Text] || a.c.isImportedMarked(fn.Text):
 			return calleeMarked

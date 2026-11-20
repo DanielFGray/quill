@@ -214,10 +214,6 @@ func (c *Checker) derivationFault(d derivation, path string, t types.Type) strin
 // the core's Unknown among them. No derived protocol can write a foreign value, because
 // it has no Quill shape to read.
 func (c *Checker) isForeignType(id DeclarationID) bool {
-	for _, binding := range c.foreign {
-		if binding.Kind == syntax.ForeignType && c.scope.id(binding.Name) == id {
-			return true
-		}
-	}
-	return false
+	o := c.objects[id]
+	return o != nil && o.foreign != nil && o.foreign.Kind == syntax.ForeignType
 }

@@ -81,7 +81,6 @@ type Checker struct {
 	externalImplementations map[ImplementationKey]implementationInfo
 	currentDeclarations     []syntax.Decl
 	foreign                 []ForeignBinding
-	foreignMembers          map[string]ForeignBinding
 	foreignTrusted          int
 	// fieldConstraints are the field reads waiting on an unsolved base type (field_constraint.go).
 	fieldConstraints []fieldConstraint
@@ -176,7 +175,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUn
 		valueExpanding: map[FactKey]bool{}, allFacts: map[FactKey]factInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{},
-		foreignMembers: map[string]ForeignBinding{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
+		bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},
 		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{},
 	}
 	c.u.ExpandPreconditionFacts(c.expandedPrecondition)
