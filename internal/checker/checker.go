@@ -69,13 +69,9 @@ type Checker struct {
 	typeParams              map[DeclarationID][]types.Param
 	typeOwners              map[DeclarationID]string
 	shadowableCore          map[DeclarationID]bool
-	signatures              map[string]types.Type
-	signaturePredicates     map[string][]types.Predicate
-	publicSigs              map[string]bool
 	valueExpanding          map[FactKey]bool // predicates whose body is being checked as a value
 	allFacts                map[FactKey]factInfo
 	declaredRefinements     map[FactKey]refinementInfo // every refined type this module's types can name, imported ones included, by declaring module and name
-	writtenAliases          map[string][]string
 	unionMembers            map[DeclarationID][]string // exported to another module; exhaustiveness reads constructors
 	diagnostics             []Diagnostic
 	services                map[string]serviceInfo
@@ -109,16 +105,13 @@ type Checker struct {
 	// discharged once every body is inferred (dischargeDemands), because purity of
 	// a call depends on its solved type, and a type can depend on any binding.
 	demands []deferredDemand
-	// unfoldBodies indexes the functions of the module by name, and unfoldNote is what the
-	// last unfolding run left for a proof that failed (unfold.go).
-	unfoldBodies map[string]unfoldDeclaration
-	unfoldNote   string
+	// unfoldNote is what the last unfolding run left for a proof that failed (unfold.go).
+	unfoldNote string
 	// totality is the state the lemma totality check keeps (totality.go).
 	totality     totalityState
 	lambdaBounds map[int]decider.Interval
-	// assumed names the `assume`d bindings of the module; assumption is the one being checked; obligations
-	// lists every result fact the module states without proof (design.md#assume).
-	assumed     map[string]bool
+	// assumption is the `assume`d binding being checked; obligations lists every result
+	// fact the module states without proof (design.md#assume).
 	assumption  *assumption
 	obligations []Obligation
 	// assumeCalls holds each `assume(value, P)` expression read so far. A demand reads one as
@@ -179,8 +172,8 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUn
 	c := &Checker{
 		file: file, config: config, core: core, coreUnions: coreUnions, u: types.New(), scope: newModuleScope(), objects: map[DeclarationID]*object{},
 		state:      checkState{open: map[string]bool{}, bounds: map[decider.Key]decider.Interval{}},
-		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, shadowableCore: map[DeclarationID]bool{}, signatures: map[string]types.Type{}, assumed: map[string]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
-		publicSigs: map[string]bool{}, valueExpanding: map[FactKey]bool{}, allFacts: map[FactKey]factInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, writtenAliases: map[string][]string{}, signaturePredicates: map[string][]types.Predicate{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
+		typeParams: map[DeclarationID][]types.Param{}, typeOwners: map[DeclarationID]string{}, shadowableCore: map[DeclarationID]bool{}, namedTypeShapes: map[DeclarationID]*namedTypeShape{},
+		valueExpanding: map[FactKey]bool{}, allFacts: map[FactKey]factInfo{}, declaredRefinements: map[FactKey]refinementInfo{}, unionMembers: map[DeclarationID][]string{}, services: map[string]serviceInfo{},
 		adtNames:  map[DeclarationID]bool{},
 		protocols: map[DeclarationID]protocolInfo{}, implementations: map[ImplementationKey]implementationInfo{}, externalImplementations: map[ImplementationKey]implementationInfo{},
 		foreignMembers: map[string]ForeignBinding{}, bindings: decider.Bindings{}, exprKeys: map[syntax.Expr]string{},

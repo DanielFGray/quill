@@ -41,14 +41,17 @@ func (c *Checker) finishRecursiveConstraints(group []int, declarations []syntax.
 				wanted = append(wanted, name.Predicates...)
 			})
 			wanted = c.resolvePredicates(wanted, bind.Value.Info().Span)
-			declared := c.signaturePredicates[bind.Name]
+			var declared []types.Predicate
+			if own := c.own(bind.Name); own != nil {
+				declared = own.predicates
+			}
 			switch decl := declarations[index].(type) {
 			case *syntax.ValueDecl:
 				declared = append(declared, syntaxPredicates(decl.Constraints)...)
 			case *syntax.RecDecl:
 				declared = append(declared, syntaxPredicates(decl.Constraints)...)
 			}
-			if c.signatures[bind.Name] != nil || hasExplicitBindingType(declarations[index]) || len(declared) > 0 {
+			if c.signatureOf(bind.Name) != nil || hasExplicitBindingType(declarations[index]) || len(declared) > 0 {
 				for _, predicate := range wanted {
 					if !c.predicateEntailed(bind.Dictionaries, predicate) {
 						c.report(bind.Value.Info().Span, bind.Name, c.constraintDiagnostic("missing constraint", predicate), nil, nil)

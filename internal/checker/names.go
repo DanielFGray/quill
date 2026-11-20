@@ -167,6 +167,58 @@ type object struct {
 	// importedMarked marks an imported declaration whose interface carries the
 	// stacksafe mark (design.md#stacksafe-rules).
 	importedMarked bool
+	// own is what the file's own declaration states and no import carries; nil for
+	// a declaration of another module.
+	own *ownDeclaration
+}
+
+// ownDeclaration is what a declaration of the file being checked states beside its
+// type: its signature, the aliases its written types name, and its body. A
+// signature with no value has one too, at the identity the value would have, so
+// a signature never needs a name the scope binds.
+type ownDeclaration struct {
+	// signature is the written signature's type, elaborated as the check proceeds;
+	// nil when the declaration has none. The last signature of a name wins.
+	signature types.Type
+	// predicates are the signature's constraints.
+	predicates []types.Predicate
+	// public marks a `pub` signature, and assumed an `assume`d one.
+	public, assumed bool
+	// writtenAliases are the aliases the written types name, in the order written,
+	// which a type mismatch quotes.
+	writtenAliases []string
+	// unfold is the body of a value or `let rec` declaration, which a proof may
+	// unfold (unfold.go) and closed evaluation may run (closed_eval.go); nil for any
+	// other declaration.
+	unfold *unfoldDeclaration
+}
+
+// own is what the file's own declaration named name states, or nil when the file
+// declares and signs nothing of that name. The key is the declaration's identity,
+// not the scope: a signature with no value is bound to no name.
+func (c *Checker) own(name string) *ownDeclaration {
+	if o := c.objects[DeclarationID{Module: c.file, Name: name}]; o != nil {
+		return o.own
+	}
+	return nil
+}
+
+// ownFor is what the file's own declaration named name states, made on first use.
+func (c *Checker) ownFor(name string) *ownDeclaration {
+	o := c.objectFor(DeclarationID{Module: c.file, Name: name})
+	if o.own == nil {
+		o.own = &ownDeclaration{}
+	}
+	return o.own
+}
+
+// signatureOf is the written signature of the file's declaration named name, or
+// nil when it has none.
+func (c *Checker) signatureOf(name string) types.Type {
+	if own := c.own(name); own != nil {
+		return own.signature
+	}
+	return nil
 }
 
 // objectOf is the object of the declaration name means, or nil when the name

@@ -65,26 +65,27 @@ func (c *Checker) checkAliasCycles() {
 }
 
 func (c *Checker) rememberWrittenAliases(name string, typ types.Type) {
+	own := c.ownFor(name)
 	seen := map[string]bool{}
-	for _, alias := range c.writtenAliases[name] {
+	for _, alias := range own.writtenAliases {
 		seen[alias] = true
 	}
 	for _, alias := range c.aliasUses(typ) {
 		if !seen[alias] {
 			seen[alias] = true
-			c.writtenAliases[name] = append(c.writtenAliases[name], alias)
+			own.writtenAliases = append(own.writtenAliases, alias)
 		}
 	}
 }
 
 func (c *Checker) retainWrittenAliases(name string) {
-	aliases := c.writtenAliases[name]
-	if len(aliases) == 0 || len(c.diagnostics) == 0 {
+	own := c.own(name)
+	if own == nil || len(own.writtenAliases) == 0 || len(c.diagnostics) == 0 {
 		return
 	}
 	diagnostic := &c.diagnostics[len(c.diagnostics)-1]
 	if diagnostic.Name == name {
-		diagnostic.Message += " (type alias " + strings.Join(aliases, ", ") + ")"
+		diagnostic.Message += " (type alias " + strings.Join(own.writtenAliases, ", ") + ")"
 	}
 }
 
@@ -806,7 +807,7 @@ func (c *Checker) notServiceMessage(name string) string {
 	if _, isValue := c.valueType(name); isValue {
 		return "S11: " + name + " is a value, not a service name"
 	}
-	if _, isValue := c.signatures[name]; isValue {
+	if c.signatureOf(name) != nil {
 		return "S11: " + name + " is a value, not a service name"
 	}
 	return c.unboundMessage(name, "S11: "+name+" is not a service in scope", c.serviceNamesInScope())

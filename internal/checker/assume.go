@@ -59,7 +59,7 @@ type assumption struct {
 // not prove them, and it is reported when the body proves all of them
 // (design.md#assume).
 func (c *Checker) checkAssumed(name string, span syntax.Span, body syntax.Expr, declared types.Type, check func()) {
-	if !c.assumed[name] {
+	if own := c.own(name); own == nil || !own.assumed {
 		check()
 		return
 	}

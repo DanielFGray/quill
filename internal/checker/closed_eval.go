@@ -307,7 +307,7 @@ func (r *closedRun) name(n *syntax.Name, owner *Checker, env *closedEnv) closedV
 		return &closedCon{name: n.Text, fields: map[string]closedValue{}}
 	}
 	target, text := r.global(n, owner)
-	declaration, ok := target.unfoldDeclarations()[text]
+	declaration, ok := target.unfoldBody(text)
 	if !ok {
 		r.stuck("name")
 	}
@@ -391,7 +391,8 @@ func (r *closedRun) call(n *syntax.Call, owner *Checker, env *closedEnv) closedV
 	if name, isName := n.Function.(*syntax.Name); isName {
 		if _, local := env.lookup(name.Text); !local || name.Module != "" {
 			target, text := r.global(name, owner)
-			r.requirePure(target, text, target.unfoldDeclarations()[text])
+			declaration, _ := target.unfoldBody(text)
+			r.requirePure(target, text, declaration)
 		}
 	}
 	return r.apply(fn, r.arguments(n.Arguments, owner, env))

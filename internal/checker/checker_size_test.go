@@ -13,8 +13,8 @@ import (
 // check goes in checkState, and new code goes in the file of its concern. Lower a
 // ceiling when a change shrinks below it; never raise one.
 const (
-	checkerFileLineCeiling   = 302
-	checkerFieldCountCeiling = 50
+	checkerFileLineCeiling   = 295
+	checkerFieldCountCeiling = 44
 )
 
 func TestCheckerFileDoesNotGrow(t *testing.T) {

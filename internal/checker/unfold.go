@@ -97,7 +97,7 @@ func (c *Checker) unfoldableFunction(call *syntax.Call) (unfoldable, string) {
 	if id.Module != c.file {
 		return unfoldable{}, "its body is in another module"
 	}
-	declaration, found := c.unfoldDeclarations()[name.Text]
+	declaration, found := c.unfoldBody(name.Text)
 	if !found {
 		return unfoldable{}, "it has no body here"
 	}
@@ -126,21 +126,13 @@ type unfoldDeclaration struct {
 	constrained bool
 }
 
-// unfoldDeclarations is the body of each top-level value of this module, by name. Closed
+// unfoldBody is the body of this module's top-level value or `let rec` named name. Closed
 // evaluation (closed_eval.go) reads it too, for this module and each module it imports.
-func (c *Checker) unfoldDeclarations() map[string]unfoldDeclaration {
-	if c.unfoldBodies == nil {
-		c.unfoldBodies = map[string]unfoldDeclaration{}
-		for _, declaration := range c.currentDeclarations {
-			switch d := declaration.(type) {
-			case *syntax.ValueDecl:
-				c.unfoldBodies[d.Name] = unfoldDeclaration{body: d.Body, constrained: len(d.Constraints) > 0}
-			case *syntax.RecDecl:
-				c.unfoldBodies[d.Name] = unfoldDeclaration{body: d.Body, constrained: len(d.Constraints) > 0}
-			}
-		}
+func (c *Checker) unfoldBody(name string) (unfoldDeclaration, bool) {
+	if own := c.own(name); own != nil && own.unfold != nil {
+		return *own.unfold, true
 	}
-	return c.unfoldBodies
+	return unfoldDeclaration{}, false
 }
 
 // unfoldRun is one attempt to prove a demand with unfolded calls.

@@ -119,10 +119,12 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			if d.Type != nil {
 				c.rememberWrittenAliases(d.Name, d.Type)
 			}
+			c.ownFor(d.Name).unfold = &unfoldDeclaration{body: d.Body, constrained: len(d.Constraints) > 0}
 		case *syntax.RecDecl:
 			if d.Type != nil {
 				c.rememberWrittenAliases(d.Name, d.Type)
 			}
+			c.ownFor(d.Name).unfold = &unfoldDeclaration{body: d.Body, constrained: len(d.Constraints) > 0}
 		case *syntax.MainDecl:
 			c.rememberWrittenAliases("main", d.Type)
 		case *syntax.ServiceDecl:
@@ -134,15 +136,12 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 			c.services[d.Name] = serviceInfo{defaultLayer: d.Default, typ: serviceType, span: d.Span}
 		case *syntax.TypeSig:
-			c.signatures[d.Name] = d.Type
-			if d.Assume {
-				c.assumed[d.Name] = true
-			}
+			own := c.ownFor(d.Name)
+			own.signature = d.Type
+			own.assumed = own.assumed || d.Assume
 			c.rememberWrittenAliases(d.Name, d.Type)
-			c.signaturePredicates[d.Name] = c.elaboratePredicates(syntaxPredicates(d.Constraints))
-			if d.Public {
-				c.publicSigs[d.Name] = true
-			}
+			own.predicates = c.elaboratePredicates(syntaxPredicates(d.Constraints))
+			own.public = own.public || d.Public
 		case *syntax.ImportDecl:
 			// CheckAll resolves imports before checking declarations.
 		case *syntax.ForeignDecl:
@@ -167,15 +166,14 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.foreign = append(c.foreign, c.bindForeignValues(fd, c.declarationOrigin(fd))...)
 	}
 	c.checkAliasCycles()
-	for name, signature := range c.signatures {
-		c.signatures[name] = c.valueSlotRows(c.expandAliases(signature))
-		// A signature with no value names no declaration: its type is checked,
-		// and it states nothing about any object.
+	for _, name := range signedNames(file.Declarations) {
+		own := c.own(name)
+		own.signature = c.valueSlotRows(c.expandAliases(own.signature))
+		// The scheme goes to the declaration the scope binds the name to. A
+		// signature with no value is bound to no name of its own, so its scheme
+		// lands on an imported or core declaration of that name, if one is bound.
 		if _, bound := c.scope.lookup(name); bound {
-			c.define(name).scheme = &types.Qualified{
-				Type:       c.signatures[name],
-				Predicates: c.signaturePredicates[name],
-			}
+			c.define(name).scheme = &types.Qualified{Type: own.signature, Predicates: own.predicates}
 		}
 	}
 	c.validateProtocols(file.Declarations)
@@ -306,7 +304,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			if t == nil {
 				t = c.freshType()
 			}
-			if sig, ok := c.signatures[d.Name]; ok {
+			if sig := c.signatureOf(d.Name); sig != nil {
 				t = sig
 			}
 			c.define(d.Name).typ = c.expandAliases(t)
@@ -316,7 +314,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			if t == nil {
 				t = c.freshType()
 			}
-			if sig, ok := c.signatures[d.Name]; ok {
+			if sig := c.signatureOf(d.Name); sig != nil {
 				t = sig
 			}
 			c.define(d.Name).typ = c.expandAliases(t)
@@ -329,9 +327,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	// precondition is typed once here, before any caller is checked.
 	for _, d := range file.Declarations {
 		if sig, ok := d.(*syntax.TypeSig); ok {
-			predicates := c.signaturePredicates[sig.Name]
-			typed := c.typeSignaturePredicate(types.Qualified{Type: c.signatures[sig.Name], Predicates: predicates}, sig.Span)
-			c.signatures[sig.Name] = typed
+			own := c.own(sig.Name)
+			predicates := own.predicates
+			typed := c.typeSignaturePredicate(types.Qualified{Type: own.signature, Predicates: predicates}, sig.Span)
+			own.signature = typed
 			if signed := c.objectOf(sig.Name); signed != nil {
 				signed.scheme = &types.Qualified{Type: typed, Predicates: predicates}
 				if signed.typ != nil {
@@ -418,7 +417,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		// Inside a group a member without a signature is still being inferred, so a
 		// use must share its type rather than instantiate a copy of a free variable.
 		for _, i := range group {
-			if name, _, _ := valueDeclName(file.Declarations[i]); c.signatures[name] == nil {
+			if name, _, _ := valueDeclName(file.Declarations[i]); c.signatureOf(name) == nil {
 				c.state.open[name] = true
 			}
 		}
@@ -650,8 +649,10 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	if t == nil {
 		t, _ = c.valueType(name)
 	}
-	if sig, ok := c.signatures[name]; ok {
-		t = sig
+	// Every value of the file has its own declaration, which holds at least its body.
+	own := c.own(name)
+	if own.signature != nil {
+		t = own.signature
 	}
 	// Declared types name refinements through their constructors; expand them
 	// here so inference meets Refined, not the unexpanded application.
@@ -680,7 +681,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 		}
 		c.defaultFieldConstraints()
 	}
-	declared := c.signaturePredicates[name]
+	declared := own.predicates
 	if len(declared) == 0 {
 		switch declaration := decl.(type) {
 		case *syntax.ValueDecl:
@@ -691,7 +692,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	}
 	declared = c.elaboratePredicates(declared)
 	c.checkFactSelection(span, name, t, declared)
-	hasSignature := c.signatures[name] != nil || len(declared) > 0 || hasExplicitBindingType(decl)
+	hasSignature := own.signature != nil || len(declared) > 0 || hasExplicitBindingType(decl)
 	var resolved []types.Predicate
 	solve := func() {
 		// The solve runs inside the assumption, so a demand it decides may take a declared
@@ -756,7 +757,7 @@ func (c *Checker) checkValue(decl syntax.Decl) Binding {
 	c.define(name).typ = t
 	c.define(name).monomorphic = containsMutableType(t)
 	c.define(name).scheme = &types.Qualified{Type: t, Predicates: append(slices.Clip(constraints), c.distinctPredicates(t)...)}
-	return Binding{Name: name, Type: t, Value: e, Public: public || c.publicSigs[name], Dictionaries: constraints, Requires: c.expandedRequires(t, e)}
+	return Binding{Name: name, Type: t, Value: e, Public: public || own.public, Dictionaries: constraints, Requires: c.expandedRequires(t, e)}
 }
 
 // expandedRequires is the `requires` predicate of a function type with its
@@ -774,6 +775,20 @@ func (c *Checker) expandedRequires(t types.Type, e Expr) types.PredicateExpr {
 		return lambda.Requires
 	}
 	return c.expandPredicateAliasExpr(function.Precondition().Predicate)
+}
+
+// signedNames lists each name a signature among the declarations names, once, in
+// the order of its first signature.
+func signedNames(declarations []syntax.Decl) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, declaration := range declarations {
+		if signature, ok := declaration.(*syntax.TypeSig); ok && !seen[signature.Name] {
+			seen[signature.Name] = true
+			names = append(names, signature.Name)
+		}
+	}
+	return names
 }
 
 func hasExplicitBindingType(declaration syntax.Decl) bool {

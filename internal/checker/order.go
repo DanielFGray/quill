@@ -47,7 +47,7 @@ func (c *Checker) valueOrders(decls []syntax.Decl) ([][]int, [][]string, [][]str
 			}
 			if !seen[j] {
 				seen[j] = true
-				if _, signed := c.signatures[ref.name]; !signed {
+				if c.signatureOf(ref.name) == nil {
 					typingEdges[i] = append(typingEdges[i], j)
 				}
 			}
