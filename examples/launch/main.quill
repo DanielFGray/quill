@@ -32,14 +32,6 @@ alias goForLaunch(pad) = range.clear(pad) and weather.calm(pad)
 -- stations have not called go.
 service engine : { ignite: (pad: string) -> unit requires goForLaunch(pad) }
 
--- Run a check, or fail. The Proof it returns makes the check's answer a fact
--- for the rest of the do block.
-ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
-ensure = (check, failure) -> do {
-  checked <- check,
-  if checked then ok(proof) else err(failure)
-}
-
 -- A reading enters Percent through its check. A reading outside 0 to 100 is a
 -- sensor fault; a level under 90 is a short tank.
 tank = (name, reading) -> match Percent.check(reading) {

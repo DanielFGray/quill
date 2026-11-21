@@ -5,6 +5,7 @@
 -- role: must-compile
 -- note: design.md#proof-values. ensure's Proof<canRead(user, path)> introduces the fact for the rest of the block, and canRead's result fact implies mayRead, so measure's demand is met (TARGET.md C6-C8).
 
+import "quill/prelude"
 error Denied { user: string, path: string }
 
 service policy : {
@@ -16,13 +17,6 @@ alias mayRead(user, path) = policy.isPublic(path) or policy.owns(user, path)
 
 service file : { readFile: (user: string, path: string) -> string requires mayRead(user, path) }
 service count : { countChars: string -> int }
-
-
-ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
-ensure = (check, failure) -> do {
-  checked <- check,
-  if checked then ok(proof) else err(failure)
-}
 
 canRead : (user: string, path: string) -> Effect<{ policy: { isPublic: (path: string) -> bool, owns: (user: string, path: string) -> bool } | r }, never, bool where b -> b => mayRead(user, path)>
 canRead = (user, path) -> do {

@@ -78,6 +78,14 @@ implement Div<string, string, Array<string>> {
 implement Mul<b -> c, a -> b, a -> c> {
   mul = (f, g) -> x -> f(g(x))
 }
+
+-- Run a check, or fail with the given error. The Proof it returns makes the
+-- check's answer a fact for the rest of the do block.
+pub ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
+ensure = (check, failure) -> do {
+  checked <- check,
+  if checked then ok(proof) else err(failure)
+}
 `
 
 // PreludePath is the import path of the prelude module. No file has this name:

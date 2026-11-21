@@ -6,6 +6,7 @@
 --   ana notes.txt: 4
 --   bo notes.txt: denied
 
+import "quill/prelude"
 
 error Denied { user: string, path: string }
 
@@ -24,14 +25,6 @@ service file : {
 }
 service count : { countChars: string -> int }
 service out : { printLine: string -> unit }
-
--- Check or fail. The Proof names the check that ran; binding it makes the fact
--- known for the rest of the do block. Library code, later in the prelude.
-ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>
-ensure = (check, failure) -> do {
-  checked <- check,
-  if checked then ok(proof) else err(failure)
-}
 
 -- One check for the rule, the cheap question first. A true result implies the
 -- rule: in the then-branch isPublic held; in the else-branch owns decides.

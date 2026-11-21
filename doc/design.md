@@ -1493,8 +1493,15 @@ that the checker knows to hold at a point in the program.
    enclosing binding. The one call that still reads its argument syntax is a call
    whose Proof is one parameter's check: the check's own result fact needs the argument
    expression to narrow. A demand is never a Proof parameter: a demand is
-   [`requires`](#preconditions). Check-or-fail is a library function:
-   `ensure : (check: Effect<r, e, bool>, err: f) -> Effect<r, (e | f), Proof<check>>`.
+   [`requires`](#preconditions). Check-or-fail is a [prelude](#prelude-module) function, which a program imports and does not write:
+   `ensure : (check: Effect<r, e, bool>, failure: f) -> Effect<r, (e | f), Proof<check>>`.
+   It runs the check, then fails with `failure` or returns the Proof. Kotlin's
+   [`require`](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/require.html) and
+   [`check`](https://kotlinlang.org/api/core/kotlin-stdlib/kotlin/check.html) carry a
+   contract that gives the same fact to the code after the call. Effect's
+   [`filterOrFail`](https://effect.website/docs/error-management/error-channel-operations/)
+   has the same shape without the fact. A guard form such as Swift's `guard ... else` would
+   be syntax for it, and waits until more programs use `ensure`.
 9. <a id="predicate-terms"></a>**Predicate terms use the expression grammar's pure
    literal values.** A predicate can contain integer, float, string and boolean
    literals, the unit value `()`, constructor or record values, and array literals. The
@@ -4096,7 +4103,7 @@ than `not`, so `0..n+1` is `0..(n+1)`.
    a meaning for its own type by implementing the protocol. It cannot rebind the name.
 4. <a id="prelude-module"></a>**The prelude is an ordinary module.** `quill/prelude`
    holds Option, Result, `Array.get` (written over `at`, with the bound proved),
-   `Array.map`, Ref, Map, Foldable and the generic operations. A file imports it as it
+   `Array.map`, Ref, Map, Foldable, `ensure` and the generic operations. A file imports it as it
    imports any module: `import "quill/prelude"`. Its embedded Quill source joins
    the common module set for loading, checking, inspection and emission. Instances
    are available through a module's import closure, not through unrelated roots
