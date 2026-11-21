@@ -2455,11 +2455,10 @@ a coherent surface, and adding a function does not add a capability.
 **Provisional. UNVALIDATED:** the checker and the emitter build this form, and a test
 program of four modules runs it under node (`TestResourceModulesRunUnderNode`), but no
 real program is written in it yet. The standard library's `quill/clock`,
-`quill/test_clock`, `quill/env`, `quill/http` and `quill/time` are in this form, and
-their tests pass. `quill/process` and `quill/console` still write four parts by hand: a
-surface alias, a service with a default, a host layer and a test layer. Moving those two
-and `program/posts` and `program/tasks` to module form validates this entry or changes
-it ([a requirement is provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
+`quill/test_clock`, `quill/env`, `quill/http`, `quill/time`, `quill/process`,
+`quill/console` and `quill/test_console` are in this form, and their tests pass. Moving
+`program/posts` and `program/tasks` to module form validates this entry or changes it
+([a requirement is provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
 
 A function that touches the host or reads module state is a member of its module's
 service. The module is the service, its body is the default layer, and host authority
@@ -2476,6 +2475,22 @@ shows in R. So the type of a program lists everything the program can reach.
    that calls a host function enters Effect through `sync` or `trySync` ([entry
    forms](#effect-members)), so every member call has an R for the label to sit in. A
    pure export stays a direct call with nothing in R, so the emitter can inline it.
+   <a id="over-label"></a>A value that reaches its own module only through the
+   module's public members, directly or through another such value, is not a member:
+   it is a value over the label. It calls those members through the module's own
+   label, so `Self` is in its R, and it is not part of the surface. `run` in
+   `quill/process` calls `spawn` and `Clock.sleep`, so its R is `Self | Clock`, and a
+   fake that supplies `spawn` alone runs the real `run`. The split is inferred, and no
+   signature states it. A build step calls the members directly, because the build
+   makes the label: a build step that reads a value over the label is refused
+   (grammar.md S36). A member that reads one is refused too, because the surface it
+   would read holds it (S15). The module's own `main` and tests supply the label from
+   the build they run (item 3), so the label is not in their R, and the labels that
+   build captures (item 5) are in its place. **Open question (ts-5361c6):** a test runs
+   that build before its body, so the build reads a captured label outside the body's
+   provide. A test that reaches a value over the label whose member captures a label
+   with a host default is refused (grammar.md S24) under a provide that supplies it,
+   while a direct call of the same member is accepted.
    Nothing in the source marks a member, because a written mark is a promise that the
    checker would then have to check against the body ([rows are
    inferred](#rows-are-inferred)).
@@ -2493,7 +2508,8 @@ shows in R. So the type of a program lists everything the program can reach.
    union](#r-is-written-as-a-union)). A call of a member from another module puts the label
    in the caller's R. The entry for the label holds the module's [record
    surface](#capability-record-surface), which is the members' signatures, facts
-   included. A module calls its own members directly, with no label. A member is
+   included. A member and a build step call their own module's members directly, with
+   no label; a [value over the label](#over-label) calls them through it. A member is
    polymorphic as a top-level function is: a type variable in its signature belongs to
    that member alone, and a call instantiates only the member it selects. A member whose
    result is `Effect<r, …>` puts its own requirement beside the label in the caller's R
@@ -2511,12 +2527,12 @@ shows in R. So the type of a program lists everything the program can reach.
    `Effect<never, never, { Env }>`, and `provide { Env: Env.testLayer(vars) }` supplies
    it. `Self` is a reserved name, valid only as a record key, so it is never a value, a
    type, a namespace or an imported name (grammar.md P19s), and a module with no member
-   has no label to write (S15). A module calls its own members directly, so no form
-   reads its own label as a value. The surface that `{ Self }` stands for is the
-   members, which member inference finds once their bodies are typed, so the checker
-   types a value whose signature writes `{ Self }`, and each value that reads one, after
-   every other value of the module. Such a value cannot be a member: the surface it
-   reads would hold it. Prior art: Effect writes a layer on its tag class, as in
+   has no label to write (S15). No form reads the label as a value: a [value over the
+   label](#over-label) reads only its members. The surface that `{ Self }` stands for is
+   the members, which member inference finds once their bodies are typed, so the
+   checker types a value whose signature writes `{ Self }`, each value over the label,
+   and each value that reads one of these after every other value of the module. Such a
+   value cannot be a member: the surface it reads would hold it. Prior art: Effect writes a layer on its tag class, as in
    `static layer = Layer.effect(this, ...)` and `Effect.Service<Self>()`
    ([Effect](https://github.com/Effect-TS/effect)), where `this` and `Self` name
    the service the class declares. **Measured, 2026-11-21:** a test layer in a production
@@ -2557,7 +2573,9 @@ shows in R. So the type of a program lists everything the program can reach.
    own, so two tests share no state
    ([tests](#tests)). A module's own `main` and each of its own tests are builders of
    that module: they build its default before their body, a test builds it fresh, and
-   their direct calls of its members read that build. A module whose members have no
+   their direct calls of its members read that build. A [value over the
+   label](#over-label) that they call reads the same build, because they supply their
+   own label from it. A module whose members have no
    default cannot call them from its own `main` or tests. By default a build is eager: the builder builds every default in
    its R before its body starts, in dependency order, as Effect's `provide` builds a
    layer before the effect it provides runs, and releases each build in reverse order
@@ -3118,18 +3136,23 @@ after which the consumer does not poll again.
 **Provisional.** Validated by its tests and by no program yet; `program/evalbot` is the
 first user, and it validates or changes this entry.
 
-`stdlib/process.quill` (`quill/process`) declares a service and its default:
+`stdlib/process.quill` (`quill/process`) is a [resource module](#module-members) with
+one member:
 
     pub alias Command = { program: string, args: Array<string>, env: Env, cwd: string, stdin: string }
     pub type Env = Inherit | Only { vars: Array<Var> }
     pub type Status = Exited { code: int } | Signaled { signal: string }
     pub alias Process = { stdout: Effect<never, never, Step<Bytes>>, stderr: …, wait: Effect<never, never, Status>, kill: Effect<never, never, unit> }
-    pub service process : { spawn: Command -> Effect<never, (SpawnFailed), Process> } default hostProcess
+    pub spawn : Command -> Effect<never, (SpawnFailed), Process>
+    pub run : (Command, Limits) -> Effect<{ Self, Clock }, (SpawnFailed), Outcome>
 
-1. **The surface is small, and the rest is Quill over it.** The service has one member,
-   `spawn`. A Process is two pulls, a wait and a kill. `collect` and `run` are library
-   code over the service and [`clock`](#clock-capability), so the scripted process and
-   the test clock exercise the same `run` that production runs.
+1. **The surface is small, and the rest is Quill over it.** The module has one member,
+   `spawn`. A Process is two pulls, a wait and a kill. `collect` is a function, and
+   `run` is a [value over the label](#over-label): it calls `spawn` through the module's
+   label and sleeps on [`clock`](#clock-capability), so the scripted process and the
+   test clock exercise the same `run` that production runs. The node:buffer members are
+   `pure`, because they read and make buffers and touch nothing else; without the mark,
+   `collect` would be a member, and a fake would have to supply it.
 2. **A process belongs to the scope that spawned it.** `spawn` registers a release on
    the current scope with `acquireRelease`, so no caller holds a process that nothing
    ends. The host's release kills the group and then destroys both output pipes; the
@@ -3199,7 +3222,8 @@ first user, and it validates or changes this entry.
    listener: the [scheduler drains synchronously](#host-drives-scheduler). A listener
    on stdin's `error` keeps EPIPE from ending the host when a child exits without
    reading its input.
-9. **The test layer scripts a process.** `testProcessLayer(command -> script)` answers
+9. **The test layer scripts a process.** `Process.testLayer(command -> script)`, given
+   as `provide { Process: Process.testLayer(script) } in body`, answers
    each spawn with a `Script`: chunks for each output, and `Some(status)`, or `None`
    for a process that runs until it is killed and then ends as `Signaled { signal:
    "SIGKILL" }`. A script can read the command, and it can fail the spawn.
@@ -3411,14 +3435,18 @@ has, waits for a program that needs more than a string.
 
 ### Writing lines for a person is a console capability
 
-`stdlib/console.quill` (`quill/console`) declares `pub service console : { log: string
--> Effect<never, never, unit>, error: … } default hostConsole`: `log` writes a line to
-standard output and `error` to standard error, through the host's `console`, and in a
-browser both go to the developer console. `testConsoleLayer` keeps the lines, each as
-`Stdout` or `Stderr`, and `testConsole.lines(())` reads them back. A service label is
-emitted as a key, not a binding, so the label `console` does not shadow the global the
-host default calls (`globalThis.console.log`, read from the emitted code). This is
-Effect's [`Console.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Console.ts),
+`stdlib/console.quill` (`quill/console`) is a [resource module](#module-members) with
+two members, `log : string -> Effect<never, never, unit>` and `logError`, of the same
+type: `log` writes a line to standard output and `logError` to standard error, through
+the host's `console`, and in a browser both go to the developer console. The second
+member is not named `error`, because `error` is a reserved word that declares an error
+type. `quill/test_console` is a sibling module with the same two members and `lines`,
+which reads back every line written since its build, each as `Stdout` or `Stderr`. A
+test gives it as `provide { Console: TestConsole, TestConsole: TestConsole } in body`,
+as [`quill/test_clock`](#clock-capability) is given. The host's `console` is a foreign
+global the module binds, and a module label is emitted as a key, not a binding, so
+no label shadows it. This is Effect's
+[`Console.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Console.ts),
 a service with `log` and `error`.
 
 <a id="tests"></a>

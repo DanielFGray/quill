@@ -1,4 +1,4 @@
--- Running a program is a capability (design.md#process-capability). spawn starts a
+-- Running a program is a resource module (design.md#process-capability). spawn starts a
 -- program with only the environment the command names, in its own process group, and
 -- answers a Process: two pulls for its output, a wait for its status, and a kill
 -- that ends the whole group. The process belongs to the current scope: when the scope
@@ -8,7 +8,8 @@
 --
 -- The host default needs a server host, node or bun: this module imports
 -- node:child_process, so a browser build that imports it is refused
--- (design.md#server-host). testProcessLayer scripts a process instead.
+-- (design.md#server-host). testLayer scripts a process instead:
+-- provide { Process: Process.testLayer(script) } in body.
 import "quill/prelude"
 import "quill/stream" { Stream, Step, Chunk, End, fromPull, forEach }
 import "quill/clock" as Clock
@@ -16,14 +17,16 @@ import "quill/concurrency" { all, race, Unbounded }
 import "quill/resource" { scoped, makeDeferred, awaitDeferred, succeedDeferred }
 
 -- A Bytes is a host byte buffer (a node Buffer). The output of a process is bytes,
--- because a byte cap must count before any decoding.
+-- because a byte cap must count before any decoding. These members read and make
+-- buffers and touch nothing else, so they are pure, and keep and collect stay
+-- functions, not members (design.md#module-members).
 import foreign js "node:buffer" {
   type Bytes,
-  bytesOf : (string, string) -> Bytes as "Buffer.from",
-  joinBytes : Array<Bytes> -> Bytes as "Buffer.concat",
-  method decodeBytes : (Bytes, string) -> string as "toString",
-  method bytesUpTo : (Bytes, int, int) -> Bytes as "subarray",
-  property byteCount : Bytes -> int as "length"
+  pure bytesOf : (string, string) -> Bytes as "Buffer.from",
+  pure joinBytes : Array<Bytes> -> Bytes as "Buffer.concat",
+  pure method decodeBytes : (Bytes, string) -> string as "toString",
+  pure method bytesUpTo : (Bytes, int, int) -> Bytes as "subarray",
+  pure property byteCount : Bytes -> int as "length"
 }
 
 import foreign js global {
@@ -39,7 +42,7 @@ import foreign js "node:child_process" {
   type Pipe,
   type Sink,
   type Pull,
-  spawn : (string, Array<string>, { cwd: string, env: HostEnv, detached: bool, stdio: Array<string> }) -> Child,
+  spawnHost : (string, Array<string>, { cwd: string, env: HostEnv, detached: bool, stdio: Array<string> }) -> Child as "spawn",
   property stdoutOf : Child -> Pipe as "stdout",
   property stderrOf : Child -> Pipe as "stderr",
   property stdinOf : Child -> Sink as "stdin",
@@ -80,24 +83,21 @@ pub alias Process = {
   kill: Effect<never, never, unit>
 }
 
-pub alias ProcessSurface = {
-  spawn: Command -> Effect<never, (SpawnFailed), Process>
-}
-
-pub service process : ProcessSurface default hostProcess
-
-pub hostProcess : Effect<never, never, { process: ProcessSurface }>
-hostProcess = ok({ process: { spawn: spawnChild } })
+-- spawn starts command on the host. It is the module's one member, so a test layer
+-- supplies spawn alone, and run, which calls it through the module's label, runs
+-- unchanged over the fake.
+pub spawn : Command -> Effect<never, (SpawnFailed), Process>
+spawn = command -> spawnChild(command)
 
 -- What a scripted process writes and how it ends. A status of None runs until it is
 -- killed, and the kill ends it as Signaled { signal: "SIGKILL" }.
 pub alias Script = { stdout: Array<string>, stderr: Array<string>, status: Option<Status> }
 
--- testProcessLayer answers each spawn with the script that script gives for the
--- command, so a test can read the command and fail a spawn. Like the host's, a
--- scripted process is killed when the scope that spawned it closes.
-pub testProcessLayer : (Command -> Effect<never, (SpawnFailed), Script>) -> Effect<never, never, { process: ProcessSurface }>
-testProcessLayer = script -> ok({ process: { spawn: command -> acquireRelease(scripted(command, script), (p, exit) -> kill(p)) } })
+-- testLayer answers each spawn with the script that script gives for the command,
+-- so a test can read the command and fail a spawn. Like the host's, a scripted
+-- process is killed when the scope that spawned it closes.
+pub testLayer : (Command -> Effect<never, (SpawnFailed), Script>) -> Effect<never, never, { Self }>
+testLayer = script -> ok({ Self: { spawn: command -> acquireRelease(scripted(command, script), (p, exit) -> kill(p)) } })
 
 -- The accessors below bind a field to a name before they use it: a use of a name
 -- opens the closed rows of its Effects, and a field read does not, so the field
@@ -149,9 +149,9 @@ pub alias Outcome = { status: Status, timedOut: bool, stdout: Output, stderr: Ou
 -- kills the group at timeLimit milliseconds. What the outputs held before a kill is
 -- kept. The group is killed when run ends in any case, so a child that outlives the
 -- program does not outlive the run.
-pub run : (Command, Limits) -> Effect<{ process, Clock }, (SpawnFailed), Outcome>
+pub run : (Command, Limits) -> Effect<{ Self, Clock }, (SpawnFailed), Outcome>
 run = (command, limits) -> scoped(do {
-  p <- process.spawn(command),
+  p <- spawn(command),
   out <- ok(Ref.new(noBytes)),
   errs <- ok(Ref.new(noBytes)),
   finished <- race(
@@ -259,7 +259,7 @@ spawnChild = command -> match do {
 -- with EPIPE.
 openChild : Command -> Effect<never, (JsError), Child>
 openChild = command -> do {
-  child <- trySync(() -> spawn(command.program, command.args, {
+  child <- trySync(() -> spawnHost(command.program, command.args, {
     cwd: command.cwd,
     env: envOf(command.env),
     detached: true,

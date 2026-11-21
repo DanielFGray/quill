@@ -150,10 +150,11 @@ func (c *Checker) importModuleLabel(target string, label *moduleLabel, span synt
 
 // memberRead is a use of a member of another resource module: a read of that
 // module's label, as `console.log` reads a service, so the label enters the R of
-// the caller (design.md#module-label). A pure export of the module is not in its
-// surface and stays a direct call.
+// the caller (design.md#module-label). A value over the module's own label reads its
+// own members the same way; every other value of the module calls them directly. A
+// pure export of the module is not in its surface and stays a direct call.
 func (c *Checker) memberRead(span syntax.Span, declaration DeclarationID) (Expr, bool) {
-	if declaration.Module == c.file || declaration.Module == coreModule {
+	if declaration.Module == coreModule || (declaration.Module == c.file && !c.state.typingOverLabel) {
 		return nil, false
 	}
 	service, ok := c.services[declaration.Module]

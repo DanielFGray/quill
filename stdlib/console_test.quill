@@ -1,26 +1,29 @@
--- Tests for stdlib/console.quill. Run them with: quill test stdlib/console_test.quill
+-- Tests for stdlib/console.quill over quill/test_console. Run them with:
+-- quill test stdlib/console_test.quill
 import "quill/prelude"
-import "quill/console" { console, testConsole, testConsoleLayer, Stdout, Stderr }
+import "quill/console" as Console
+import "quill/test_console" as TestConsole
+import "quill/test_console" { Stdout, Stderr }
 
-test "the test layer keeps each line and the output it went to, in order" = provide { testConsoleLayer } in do {
-  console.log("one"),
-  console.error("two"),
-  console.log("three"),
-  lines <- testConsole.lines(()),
+test "the test console keeps each line and the output it went to, in order" = provide { Console: TestConsole, TestConsole: TestConsole } in do {
+  Console.log("one"),
+  Console.logError("two"),
+  Console.log("three"),
+  lines <- TestConsole.lines(()),
   expect(lines == [Stdout { text: "one" }, Stderr { text: "two" }, Stdout { text: "three" }])
 }
 
-test "a write that is built but never run writes nothing" = provide { testConsoleLayer } in do {
-  unused <- ok(console.log("never")),
-  lines <- testConsole.lines(()),
+test "a write that is built but never run writes nothing" = provide { Console: TestConsole, TestConsole: TestConsole } in do {
+  unused <- ok(Console.log("never")),
+  lines <- TestConsole.lines(()),
   expect(lines == [])
 }
 
 test "each provide starts with no lines" = do {
-  first <- provide { testConsoleLayer } in do {
-    console.log("first"),
-    testConsole.lines(())
+  first <- provide { Console: TestConsole, TestConsole: TestConsole } in do {
+    Console.log("first"),
+    TestConsole.lines(())
   },
-  second <- provide { testConsoleLayer } in testConsole.lines(()),
+  second <- provide { Console: TestConsole, TestConsole: TestConsole } in TestConsole.lines(()),
   expect(Array.length(first) == 1 and second == [])
 }

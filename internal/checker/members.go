@@ -13,6 +13,12 @@ type moduleMembers struct {
 	// it is a member of the module's service; a private one is a function the
 	// members share.
 	members map[string]bool
+	// overLabel holds each top-level value that is not a member and reaches one of the
+	// module's own public members, directly or through another such value. It calls
+	// them through the module's own label, so Self is in its R and it is not in the
+	// surface: a layer that supplies the members runs it as written
+	// (design.md#module-members).
+	overLabel map[string]bool
 	// buildSteps holds each top-level `name <- effect`. What a build step makes is
 	// module state.
 	buildSteps map[string]bool
@@ -35,19 +41,18 @@ type memberValue struct {
 // identity each name means, and the type of each top-level do block, so it runs
 // after the bodies are inferred.
 func (c *Checker) inferMembers(declarations []syntax.Decl) moduleMembers {
-	values := map[string]memberValue{}
-	var order []string
+	result := c.classifyMembers(declarations)
+	result.loadsState = map[string]bool{}
 	for _, declaration := range declarations {
 		switch declaration.(type) {
-		case *syntax.ValueDecl, *syntax.RecDecl, *syntax.BuildStepDecl:
+		case *syntax.ValueDecl, *syntax.RecDecl:
 		default:
 			continue
 		}
 		name, body, _ := valueDeclName(declaration)
-		if _, seen := values[name]; seen {
+		if isFunctionDecl(declaration) || result.loadsState[name] {
 			continue
 		}
-		order = append(order, name)
 		refs := references(body, nil)
 		if _, block := body.(*syntax.DoExpr); block && c.isEffectValue(name) {
 			// A top-level do block of type Effect, such as a layer, runs none of its steps
@@ -56,12 +61,42 @@ func (c *Checker) inferMembers(declarations []syntax.Decl) moduleMembers {
 			// first step when it is evaluated, as references reads it.
 			refs = referencesAt(body, nil, true)
 		}
-		values[name] = memberValue{function: isFunctionDecl(declaration), refs: refs}
+		if c.makesState(refs, result.buildSteps) {
+			result.loadsState[name] = true
+		}
 	}
-	result := moduleMembers{members: map[string]bool{}, buildSteps: map[string]bool{}, loadsState: map[string]bool{}, bodiless: map[string]bool{}}
+	return result
+}
+
+// classifyMembers finds the members, the build steps, the bodiless members and the
+// values over the module's own label. It reads only the syntax and the identity each
+// name means, so it runs before any body is typed, and the typing order can put
+// each value over the label after the surface it reads (selfOrder).
+func (c *Checker) classifyMembers(declarations []syntax.Decl) moduleMembers {
+	refs := map[string][]reference{}
+	public := map[string]bool{}
+	var order []string
+	result := moduleMembers{members: map[string]bool{}, overLabel: map[string]bool{}, buildSteps: map[string]bool{}, bodiless: map[string]bool{}}
 	for _, declaration := range declarations {
-		if step, ok := declaration.(*syntax.BuildStepDecl); ok {
-			result.buildSteps[step.Name] = true
+		switch d := declaration.(type) {
+		case *syntax.ValueDecl:
+			public[d.Name] = public[d.Name] || d.Public
+		case *syntax.RecDecl:
+			public[d.Name] = public[d.Name] || d.Public
+		case *syntax.TypeSig:
+			public[d.Name] = public[d.Name] || d.Public
+		case *syntax.BuildStepDecl:
+			result.buildSteps[d.Name] = true
+		default:
+			continue
+		}
+		name, body, ok := valueDeclName(declaration)
+		if !ok {
+			continue
+		}
+		if _, seen := refs[name]; !seen {
+			order = append(order, name)
+			refs[name] = references(body, nil)
 		}
 	}
 	for _, signature := range bodilessSignatures(declarations) {
@@ -70,21 +105,34 @@ func (c *Checker) inferMembers(declarations []syntax.Decl) moduleMembers {
 			result.bodiless[signature.Name] = true
 		}
 	}
-	for _, name := range order {
-		if v := values[name]; !v.function && !result.buildSteps[name] && c.makesState(v.refs, result.buildSteps) {
-			result.loadsState[name] = true
-		}
-	}
-	for changed := true; changed; {
-		changed = false
-		for _, name := range order {
-			v := values[name]
-			if !result.members[name] && c.touchesService(v.refs, result) {
-				result.members[name] = true
-				changed = true
+	// A value is a member when it touches a foreign import or a build step, or a
+	// private member, which is a function the members share. Another value reaches a
+	// public member through the label, below; a build step runs inside the build, where
+	// every member is its own to call. A build step is never over the label, because
+	// the build makes the label (S36, refuseBuildOverLabel).
+	grow := func(set map[string]bool, reaches func(string, reference) bool) {
+		for changed := true; changed; {
+			changed = false
+			for _, name := range order {
+				if result.members[name] || set[name] {
+					continue
+				}
+				for _, ref := range refs[name] {
+					if reaches(name, ref) {
+						set[name] = true
+						changed = true
+						break
+					}
+				}
 			}
 		}
 	}
+	grow(result.members, func(name string, ref reference) bool {
+		return c.isAuthority(ref.name) || result.buildSteps[ref.name] || (result.members[ref.name] && (!public[ref.name] || result.buildSteps[name]))
+	})
+	grow(result.overLabel, func(name string, ref reference) bool {
+		return !result.buildSteps[name] && ((result.members[ref.name] && public[ref.name]) || result.overLabel[ref.name])
+	})
 	return result
 }
 
@@ -108,17 +156,6 @@ func (c *Checker) makesState(refs []reference, buildSteps map[string]bool) bool 
 			continue
 		}
 		if (ref.call && c.isAuthority(ref.name)) || buildSteps[ref.name] || c.scope.id(ref.name) == CoreRefDeclarationID || c.scope.id(ref.name) == CoreMapDeclarationID {
-			return true
-		}
-	}
-	return false
-}
-
-// touchesService reports whether a value whose references are refs reads a
-// foreign member, a build step, or a value of the module that does.
-func (c *Checker) touchesService(refs []reference, known moduleMembers) bool {
-	for _, ref := range refs {
-		if c.isAuthority(ref.name) || known.buildSteps[ref.name] || known.members[ref.name] {
 			return true
 		}
 	}

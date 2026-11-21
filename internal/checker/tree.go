@@ -251,6 +251,9 @@ type Test struct {
 	Type    types.Type
 	Value   Expr
 	Failure string
+	// SuppliesOwnLabel says the test reads its own module's label through a value over
+	// it, and supplies the label from the build it runs (Program.MainSuppliesOwnLabel).
+	SuppliesOwnLabel bool
 }
 
 // ImportRef records one P19b for the emitter.
@@ -288,6 +291,11 @@ type Program struct {
 	// gives, keyed by the module, each with its type in this module (design.md#module-label).
 	// It is empty when the module is not a resource module or has no default.
 	LayerMembers []types.Entry
+	// MainSuppliesOwnLabel says main reads its own module's label through a value over
+	// it, such as a pub function that calls the module's own members. main builds the
+	// module, so it supplies the label from that build, and the label leaves its R
+	// (design.md#module-members).
+	MainSuppliesOwnLabel bool
 	// LayerCaptures are the labels, sorted, that the default layer reads once for its
 	// members to close over (design.md#build-captures).
 	LayerCaptures []string

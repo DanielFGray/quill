@@ -1,0 +1,26 @@
+-- quill-regress
+-- id: over-label-member-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S15: both is a member of this module and reads a value that writes Self or calls this module's own members through its label
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md S15, design.md#module-members. both reads a build step, so it is a member, and it calls twice, which reads the module's label. The surface that label stands for would hold both, so both is refused.
+count <- ok(Ref.new(0))
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  ok(Ref.set(count, Ref.get(count) + 1)),
+  ok(Ref.get(count))
+}
+
+pub twice = u -> do {
+  a <- bump(()),
+  b <- bump(()),
+  ok(a * 10 + b)
+}
+
+pub both = u -> do {
+  n <- twice(()),
+  ok(n + Ref.get(count))
+}

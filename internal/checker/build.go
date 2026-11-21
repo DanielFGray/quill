@@ -55,7 +55,9 @@ func (c *Checker) composeBuild(program *Program, file *syntax.File) {
 	}
 	reaches := reaching(declarations, steps)
 	for _, binding := range program.Bindings {
-		if reaches[binding.Name] {
+		// A value over the label reads the members it names through the label, not
+		// from the build, so it stays a value of the module.
+		if reaches[binding.Name] && !c.state.members.overLabel[binding.Name] {
 			program.Built = append(program.Built, binding.Name)
 		}
 	}
@@ -91,6 +93,54 @@ func (c *Checker) composeBuild(program *Program, file *syntax.File) {
 	}
 }
 
+// supplyOwnLabel takes the module's own label out of the R of its main and of each of
+// its tests, and marks each one it took it from. A value over the label reads the
+// module's own members through it, and a module's own builders build its default,
+// so they supply the label from that same build. That build reads each label its
+// members capture (design.md#build-captures), so those labels take its place in R. A
+// module with a bodiless member has no default, so its label stays for a provide or
+// the host (design.md#over-label).
+func (c *Checker) supplyOwnLabel(program *Program, file *syntax.File) {
+	if len(c.state.members.bodiless) > 0 || len(c.state.members.overLabel) == 0 {
+		return
+	}
+	_, _, captured := c.moduleSurface(file, program.Bindings)
+	if program.Main != nil {
+		program.Main.Type, program.MainSuppliesOwnLabel = c.ownLabelSupplied(program.Main.Type, captured)
+	}
+	for i := range program.Tests {
+		program.Tests[i].Type, program.Tests[i].SuppliesOwnLabel = c.ownLabelSupplied(program.Tests[i].Type, captured)
+	}
+}
+
+// ownLabelSupplied is typ, an Effect, with this module's label in its R replaced by
+// the labels in captured, and whether R held the label.
+func (c *Checker) ownLabelSupplied(typ types.Type, captured map[string]types.Type) (types.Type, bool) {
+	r, e, a, ok := c.effectRows(typ)
+	if !ok {
+		return typ, false
+	}
+	var entries []types.Entry
+	held := map[string]bool{}
+	row := c.u.Resolve(r)
+	for extend, ok := row.(types.RowExtend); ok; extend, ok = row.(types.RowExtend) {
+		held[extend.Label] = true
+		if extend.Label != c.file {
+			entries = append(entries, types.Entry{Label: extend.Label, Type: extend.Value(), Variance: extend.Variance})
+		}
+		row = c.u.Resolve(extend.Tail())
+	}
+	if !held[c.file] {
+		return typ, false
+	}
+	for _, label := range slices.Sorted(maps.Keys(captured)) {
+		if !held[label] {
+			entries = append(entries, types.Entry{Label: label, Type: captured[label]})
+		}
+	}
+	return c.u.Resolve(types.EffectOf(types.Record(rowWithTail(entries, row)), e, a)), true
+}
+
 // refuseCallsWithoutDefault reports S33 where the module's own main or test reaches
 // a member with no default, directly or through a value of the module that does.
 // The module's own builders build its default, and such a module has none: only a
@@ -114,6 +164,25 @@ func (c *Checker) refuseCallsWithoutDefault(declarations []syntax.Decl) {
 		for _, ref := range references(body, nil) {
 			if reaches[ref.name] {
 				c.report(span, ref.name, "S33: "+ref.name+" reaches a member with no default, and this module's own main and tests build its default, which it does not have; call it from another module, under a provide that supplies the members", nil, nil)
+				break
+			}
+		}
+	}
+}
+
+// refuseBuildOverLabel reports S36 for each build step that reads a value over the
+// module's own label. Such a value reads the members through the label, and the
+// build is what makes the label, so the step would read a label that does not exist
+// yet. A build step calls the members directly (design.md#module-members).
+func (c *Checker) refuseBuildOverLabel(declarations []syntax.Decl) {
+	for _, declaration := range declarations {
+		step, ok := declaration.(*syntax.BuildStepDecl)
+		if !ok {
+			continue
+		}
+		for _, ref := range references(step.Body, nil) {
+			if c.state.members.overLabel[ref.name] {
+				c.report(step.Span, step.Name, "S36: build step "+step.Name+" reads "+ref.name+", which calls this module's own members through its label, and the build makes that label; call the members directly", nil, nil)
 				break
 			}
 		}

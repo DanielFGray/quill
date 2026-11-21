@@ -89,6 +89,15 @@ func (e *emitter) layerValue(program *checker.Program) string {
 	return value
 }
 
+// ownSupplied is body run under its own module's label, as layer, the module's default
+// layer, gives it. A main or a test that reads its own module's label builds the
+// module, so it supplies the label from the members of that same build
+// (design.md#over-label).
+func (e *emitter) ownSupplied(layer, body string) string {
+	key := strconv.Quote(e.labelKey(e.modulePath))
+	return e.use("FlatMap") + "(" + layer + ", ($own) => " + e.use("Provide") + "(" + body + ", " + key + ", $own[" + key + "]))"
+}
+
 // closeOver is member, of type typ, with each label in labels supplied by the local of
 // the same index in locals wherever the member's Effect runs.
 func (e *emitter) closeOver(member string, typ types.Type, labels, locals []string) string {

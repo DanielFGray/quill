@@ -10,13 +10,13 @@ import "quill/http" as Http
 import "quill/http" { Get }
 import "quill/sse" as Sse
 import "quill/json" as Json
-import "quill/console" { console }
+import "quill/console" as Console
 import "quill/stream" as Stream
 
 -- events reads a JSON config, then the events of a server-sent stream as text.
 events = url -> do {
   value <- Json.parse("[1]"),
-  console.log(Json.stringify(value)),
+  Console.log(Json.stringify(value)),
   response <- Http.send({ method: Get, url: url, headers: [], body: None }),
   Stream.collect(Sse.decode(Http.text(response)))
 }

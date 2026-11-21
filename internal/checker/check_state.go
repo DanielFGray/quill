@@ -22,6 +22,11 @@ type checkState struct {
 	// selfKeys is where the module writes Self as a record key in a value. A module with
 	// no member has no label, so each is refused once members are known (grammar.md S15).
 	selfKeys []syntax.Span
+	// overLabel names the values over the module's own label (moduleMembers.overLabel),
+	// found before any body is typed. typingOverLabel holds while one of them is typed,
+	// so a use of the module's own public member reads the label there.
+	overLabel       map[string]bool
+	typingOverLabel bool
 	// joinOrigins is where each case of a join came from, by the join's open tail
 	// variable and case label.
 	joinOrigins map[string]map[string]syntax.Span

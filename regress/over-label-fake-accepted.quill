@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: over-label-fake-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#module-members. A fake supplies the members alone: Runner.twice is not a member, so the fake gives bump, and the real twice runs over it.
+import "./over-label-runner.quill" as Runner
+
+total : unit -> Effect<Runner, never, int>
+total = u -> Runner.twice(())
+
+test "a fake that supplies bump runs the real twice" = provide { Runner: Runner.fake(3) } in do {
+  n <- total(()),
+  expect(n == 33)
+}

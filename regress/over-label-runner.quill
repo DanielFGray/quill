@@ -1,0 +1,31 @@
+-- quill-regress
+-- id: over-label-runner
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#module-members. twice is not a member: it calls only bump, a member of its own module, so it reads bump through the module's label, and Self is in its R. Its own main and test supply that label from the build they run. The cases named over-label-* import it.
+count <- ok(Ref.new(0))
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  ok(Ref.set(count, Ref.get(count) + 1)),
+  ok(Ref.get(count))
+}
+
+pub twice : unit -> Effect<{ Self }, never, int>
+pub twice = u -> do {
+  a <- bump(()),
+  b <- bump(()),
+  ok(a * 10 + b)
+}
+
+pub fake : int -> Effect<never, never, { Self }>
+fake = k -> ok({ Self: { bump: u -> ok(k) } })
+
+test "the module's own test supplies its label" = do {
+  n <- twice(()),
+  expect(n == 12)
+}
+
+main = twice(())

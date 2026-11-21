@@ -433,7 +433,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			}
 		}
 		for _, i := range group {
+			name, _, _ := valueDeclName(file.Declarations[i])
+			c.state.typingOverLabel = c.state.overLabel[name]
 			checked[i] = c.checkValue(file.Declarations[i])
+			c.state.typingOverLabel = false
 		}
 		c.finishRecursiveConstraints(group, file.Declarations, checked)
 		clear(c.state.open)
@@ -503,6 +506,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	c.composeBuild(program, file)
+	c.supplyOwnLabel(program, file)
 	c.rangePositions(program)
 	for i := range program.Implementations {
 		for j := range program.Implementations[i].Methods {
@@ -528,6 +532,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.refuseNonEffectMembers(file)
 	c.refuseSelfWithoutMembers(file, late)
 	c.refuseCallsWithoutDefault(file.Declarations[len(c.core):])
+	c.refuseBuildOverLabel(file.Declarations[len(c.core):])
 	defaultSpecs, defaultFor := c.serviceLayerSpecs(program.Bindings)
 	mainRequirements := []string{}
 	mainSpan := syntax.Span{}

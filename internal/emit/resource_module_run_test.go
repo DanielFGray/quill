@@ -2,6 +2,7 @@ package emit
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -225,6 +226,127 @@ for (const test of $tests) {
 }
 process.stdout.write(lines.join('\n'));`)
 	if want := "one build for both labels: ok"; output != want {
+		t.Fatalf("output = %q, want %q", output, want)
+	}
+}
+
+// TestValueOverLabelRunsOverEachBuilder runs a value over the label: twice calls its
+// own module's member bump, so it reads bump through the module's label. The module's
+// own main and tests supply that label from the build they run, with a build step
+// (tally) and without one (size), and with a default that captures another module's
+// label (stamp reads Source), which then joins main's R. An importer's provide of a fake that supplies bump
+// alone runs the real twice over the fake (design.md#module-members).
+func TestValueOverLabelRunsOverEachBuilder(t *testing.T) {
+	js, run := emitCheckIntModules(t,
+		quillModule{"tally.quill", `count <- ok(Ref.new(0))
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  ok(Ref.set(count, Ref.get(count) + 1)),
+  ok(Ref.get(count))
+}
+
+pub twice = u -> do {
+  a <- bump(()),
+  b <- bump(()),
+  ok(a * 10 + b)
+}
+
+pub fake : int -> Effect<never, never, { Self }>
+fake = k -> ok({ Self: { bump: u -> ok(k) } })
+
+test "an own test runs twice over a fresh build" = do {
+  n <- twice(()),
+  expect(n == 12)
+}
+
+main = do {
+  a <- twice(()),
+  b <- bump(()),
+  ok(a * 10 + b)
+}
+`},
+		quillModule{"size.quill", `import foreign js global {
+  absolute : int -> int as "Math.abs"
+}
+
+pub size : int -> Effect<never, never, int>
+pub size = n -> sync(() -> absolute(n))
+
+pub sizePlus = n -> do {
+  s <- size(n),
+  ok(s + 1)
+}
+
+test "an own test runs sizePlus with no build step" = do {
+  n <- sizePlus(0 - 4),
+  expect(n == 5)
+}
+
+main = sizePlus(0 - 6)
+`},
+		quillModule{"source.quill", `seed <- ok(Ref.new(5))
+
+pub now : unit -> Effect<never, never, int>
+pub now = u -> ok(Ref.get(seed))
+`},
+		quillModule{"stamp.quill", `import "source.quill" as Source
+
+count <- ok(Ref.new(0))
+
+pub tick : unit -> Effect<{ Source }, never, int>
+pub tick = u -> do {
+  t <- Source.now(()),
+  ok(Ref.set(count, Ref.get(count) + 1)),
+  ok(Ref.get(count))
+}
+
+pub twice = u -> do {
+  a <- tick(()),
+  b <- tick(()),
+  ok(a * 10 + b)
+}
+
+main = twice(())
+`},
+		quillModule{"app.quill", `import "tally.quill" as Tally
+
+test "a fake that supplies bump alone runs the real twice" = provide { Tally: Tally.fake(3) } in do {
+  n <- Tally.twice(()),
+  expect(n == 33)
+}
+
+test "the default runs the real twice" = provide { Tally: Tally } in do {
+  n <- Tally.twice(()),
+  expect(n == 12)
+}
+`})
+	assertContains(t, js["tally.quill"], `$Service("tally.quill")`)
+	output := run(`import { Run } from ` + strconv.Quote(absRuntime(t)) + `;
+import * as tally from './tally.js';
+import * as size from './size.js';
+import * as stamp from './stamp.js';
+import * as app from './app.js';
+const lines = [];
+for (const [name, module] of [['tally', tally], ['size', size], ['stamp', stamp]]) {
+  const exit = await module.$run();
+  lines.push(name + ' main ' + (exit.isSuccess() ? exit.value()[0] : 'failed ' + exit.cause()));
+}
+for (const test of [...tally.$tests, ...size.$tests, ...app.$tests]) {
+  const result = await Run(test.effect, new Map());
+  lines.push(test.name + ': ' + (result.isSuccess() ? 'ok' : 'failed ' + result.cause()));
+}
+process.stdout.write(lines.join('\n'));`)
+	want := strings.Join([]string{
+		"tally main 123",
+		"size main 7",
+		"stamp main 12",
+		"an own test runs twice over a fresh build: ok",
+		"an own test runs sizePlus with no build step: ok",
+		"a fake that supplies bump alone runs the real twice: ok",
+		"the default runs the real twice: ok",
+	}, "\n")
+	if output != want {
 		t.Fatalf("output = %q, want %q", output, want)
 	}
 }

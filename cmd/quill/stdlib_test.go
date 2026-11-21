@@ -88,7 +88,7 @@ func TestStdlibQuillTests(t *testing.T) {
 			"the time-zone capability answers the zone a layer provides",
 		},
 		"../../stdlib/console_test.quill": {
-			"the test layer keeps each line and the output it went to, in order",
+			"the test console keeps each line and the output it went to, in order",
 			"a write that is built but never run writes nothing",
 			"each provide starts with no lines",
 		},

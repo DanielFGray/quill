@@ -1,0 +1,28 @@
+-- A console a test reads back, with Console's members log and logError and one of its
+-- own, lines. A test supplies Console's label with it and reads both labels from one
+-- build: provide { Console: TestConsole, TestConsole: TestConsole } in body
+-- (design.md#provide-a-module). Each build starts with no lines, and lines answers
+-- every line written since, in order (design.md#console-capability).
+
+-- A Line is one line a program wrote, and the output it went to.
+pub type Line = Stdout { text: string } | Stderr { text: string }
+
+written : Ref<Array<Line>>
+written <- ok(Ref.new([]))
+
+pub log : string -> Effect<never, never, unit>
+pub log = text -> record(Stdout { text: text })
+
+pub logError : string -> Effect<never, never, unit>
+pub logError = text -> record(Stderr { text: text })
+
+pub lines : unit -> Effect<never, never, Array<Line>>
+pub lines = ignored -> ok(Ref.get(written))
+
+-- record reads the cell inside its do block, so the line lands when the write runs,
+-- not when the call that builds it is evaluated.
+record : Line -> Effect<never, never, unit>
+record = line -> do {
+  before <- ok(Ref.get(written)),
+  ok(Ref.set(written, [...before, line]))
+}

@@ -1567,8 +1567,8 @@ S15  Every name in a braced ImportDecl refers to a `pub` declaration of the targ
      it is accepted only for a module that has a default (design.md#provide-a-module);
      any other is rejected. `Self` (P19s) in those keys is this file's own module, and
      it is accepted only when the module has members. A member whose value reads a
-     value whose signature writes `{ Self }` is rejected, because the surface it reads
-     would hold it.
+     value whose signature writes `{ Self }`, or a value over the label (S36), is
+     rejected, because the surface it reads would hold it.
 S16  An import path is a StringLit resolved relative to the directory of the
      importing file's path. The module's identity is that resolved path. There
      is no declared module name distinct from the path.
@@ -1685,6 +1685,13 @@ S35  A top-level value that is not a function, and whose evaluation uses a Ref o
      `sum <- sync(() -> add(2, 3))`. A top-level do block of type Effect runs none
      of its steps when it is bound, so it is a constant. `pub name <- e` is
      refused by the parser (P17i).
+S36  A value that is not a member and reaches a `pub` member of its own module,
+     directly or through another such value, is a value over the label: it reads
+     those members through the module's own label, so `Self` is in its R
+     (design.md#over-label). A build step that reads a value over the label is
+     refused, because the build makes that label; a build step calls the members
+     directly. The module's own `main` and tests supply the label from their
+     build, so it is not in their R, and the labels the build captures are.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the

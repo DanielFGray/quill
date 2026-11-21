@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: over-label-build-step-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S36: build step start reads twice, which calls this module's own members through its label
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md S36, design.md#module-members. twice reads bump through the module's label, and the build makes that label, so a build step cannot call twice. A build step calls bump directly.
+count <- ok(Ref.new(0))
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  ok(Ref.set(count, Ref.get(count) + 1)),
+  ok(Ref.get(count))
+}
+
+pub twice = u -> do {
+  a <- bump(()),
+  b <- bump(()),
+  ok(a * 10 + b)
+}
+
+start <- twice(())

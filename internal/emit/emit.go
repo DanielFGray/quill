@@ -645,7 +645,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 	}
 	e.emitPublicForeignExports(program, !first)
 	if withTests {
-		e.emitTests(program.Tests, program.DefaultLayers)
+		e.emitTests(program, program.DefaultLayers)
 	}
 	locals := e.exportedLocals()
 	exportNames := make([]string, 0, len(locals))
@@ -814,8 +814,11 @@ func (e *emitter) emitHostServices(services []checker.HostService) {
 // entry of the same label.
 func (e *emitter) emitRunMain(program *checker.Program) {
 	run := "main"
+	if program.MainSuppliesOwnLabel && len(e.built) == 0 {
+		run = e.ownSupplied("$layer", run)
+	}
 	if built := checker.DefaultsBuilt(requirementLabels(program.Main.Type), program.DefaultLayers); len(built) > 0 {
-		run = e.withDefaults(built, "main")
+		run = e.withDefaults(built, run)
 	}
 	e.f("  return %s(%s, $services);\n", e.use("Run"), run)
 }
@@ -879,7 +882,8 @@ func (e *emitter) bindingText(bind checker.Binding) string {
 // start with `$`, so the generated names cannot collide with program bindings.
 // A rejects form has no Value: its effect is the verdict the checker decided,
 // and its braced code is not written.
-func (e *emitter) emitTests(tests []checker.Test, defaults []checker.Layer) {
+func (e *emitter) emitTests(program *checker.Program, defaults []checker.Layer) {
+	tests := program.Tests
 	entries := make([]string, len(tests))
 	for i, test := range tests {
 		name := "$test" + strconv.Itoa(i)
@@ -888,17 +892,16 @@ func (e *emitter) emitTests(tests []checker.Test, defaults []checker.Layer) {
 		switch {
 		case len(e.built) > 0:
 			e.f("export const %s = %s;\n", name, e.withDefaults(built, fmt.Sprintf("$build(%d)", i+2)))
-		case len(built) > 0:
-			saved := e.w
-			e.w = newWriter(nil)
-			e.testEffect(i, test)
-			body := e.w.text.String()
-			e.w = saved
-			e.str("export const " + name + " = " + e.withDefaults(built, body) + ";\n")
-		default:
+		case len(built) == 0 && !test.SuppliesOwnLabel:
 			e.str("export const " + name + " = ")
 			e.testEffect(i, test)
 			e.str(";\n")
+		default:
+			body := e.testText("$layer", i, test)
+			if len(built) > 0 {
+				body = e.withDefaults(built, body)
+			}
+			e.str("export const " + name + " = " + body + ";\n")
 		}
 		entries[i] = "  { name: " + strconv.Quote(test.Name) + ", effect: " + name + " },\n"
 	}
@@ -3907,6 +3910,20 @@ func (e *emitter) testEffect(i int, test checker.Test) {
 	e.f(")), (%s) => %s)", testEffect, testEffect)
 }
 
+// testText is the Effect of test as text, run under its own module's label, from
+// layer, when it reads that label (ownSupplied).
+func (e *emitter) testText(layer string, i int, test checker.Test) string {
+	saved := e.w
+	e.w = newWriter(nil)
+	e.testEffect(i, test)
+	body := e.w.text.String()
+	e.w = saved
+	if test.SuppliesOwnLabel {
+		body = e.ownSupplied(layer, body)
+	}
+	return body
+}
+
 // emitBuild writes the module's build as `$build(pick)`: an Effect that runs every
 // build step, makes the values that read them, and then gives main (pick 0), the
 // module's default layer (pick 1) or test pick-2. Each run of it is a fresh build in
@@ -3939,18 +3956,36 @@ func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, w
 		e.writeStatements(stmts)
 		e.str("const " + bind.Name + " = yield* " + value + ";\n")
 	}
-	if program.Main != nil {
+	// A builder that supplies its own label reads the members record this build gives
+	// as its layer, so the build binds that record once.
+	layer := e.layerValue(program)
+	ownSupplied := program.MainSuppliesOwnLabel
+	for _, test := range program.Tests {
+		ownSupplied = ownSupplied || (withTests && test.SuppliesOwnLabel)
+	}
+	if ownSupplied {
+		e.str("const $layerIn = " + layer + ";\n")
+		layer = "$layerIn"
+	}
+	if program.Main != nil && program.MainSuppliesOwnLabel {
+		e.str("const $mainOwn = " + e.ownSupplied(layer, "main") + ";\n")
+		picks = append(picks, "$mainOwn")
+	} else if program.Main != nil {
 		picks = append(picks, "main")
 	} else {
 		picks = append(picks, "null")
 	}
-	picks = append(picks, e.layerValue(program))
+	picks = append(picks, layer)
 	if withTests {
 		for i, test := range program.Tests {
 			name := "$testIn" + strconv.Itoa(i)
-			e.str("const " + name + " = ")
-			e.testEffect(i, test)
-			e.str(";\n")
+			if test.SuppliesOwnLabel {
+				e.str("const " + name + " = " + e.testText(layer, i, test) + ";\n")
+			} else {
+				e.str("const " + name + " = ")
+				e.testEffect(i, test)
+				e.str(";\n")
+			}
 			picks = append(picks, name)
 		}
 	}

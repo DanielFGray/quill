@@ -13,13 +13,15 @@ import (
 // one, is typed after every other value, and the surface is resolved between the two.
 
 // selfOrder is order with each group that holds a value writing `{ Self }` in its
-// signature, or reading such a value, moved to the end, both parts in their order.
+// signature, a value over the module's own label (moduleMembers.overLabel), or a value
+// reading either, moved to the end, both parts in their order.
 // No early group reads a late one, so the result is still a dependency order. at is
 // the index of the first late group, and late names the values in the late groups.
 func (c *Checker) selfOrder(declarations []syntax.Decl, order [][]int) (ordered [][]int, at int, late map[string]bool) {
 	late = map[string]bool{}
+	c.state.overLabel = c.classifyMembers(declarations).overLabel
 	for _, declaration := range declarations {
-		if name, _, ok := valueDeclName(declaration); ok && writesSelf(c.signatureOf(name)) {
+		if name, _, ok := valueDeclName(declaration); ok && (writesSelf(c.signatureOf(name)) || c.state.overLabel[name]) {
 			late[name] = true
 		}
 	}
@@ -108,13 +110,23 @@ func (c *Checker) resolveSelf(file *syntax.File, checked map[int]Binding, late m
 // refuseSelfWithoutMembers reports S15 for each Self in a module with no member,
 // which has no label to write: a record key in a value, and each signature whose
 // shorthand stayed unresolved. A late member reads Self's surface while it is part of
-// that surface, so it is refused too.
+// that surface, so it is refused too: one that reads a value writing `{ Self }`, and
+// one that reads a value over the module's own label.
 func (c *Checker) refuseSelfWithoutMembers(file *syntax.File, late map[string]bool) {
 	public := publicNames(file)
 	spans := map[string]syntax.Span{}
 	for _, declaration := range file.Declarations {
-		if sig, ok := declaration.(*syntax.TypeSig); ok {
-			spans[sig.Name] = sig.Span
+		switch d := declaration.(type) {
+		case *syntax.TypeSig:
+			spans[d.Name] = d.Span
+		case *syntax.ValueDecl:
+			if _, signed := spans[d.Name]; !signed {
+				spans[d.Name] = d.Span
+			}
+		case *syntax.RecDecl:
+			if _, signed := spans[d.Name]; !signed {
+				spans[d.Name] = d.Span
+			}
 		}
 	}
 	hasMember := len(c.state.members.bodiless) > 0
@@ -122,7 +134,7 @@ func (c *Checker) refuseSelfWithoutMembers(file *syntax.File, late map[string]bo
 		if public[name] {
 			hasMember = true
 			if late[name] {
-				c.report(spans[name], name, "S15: "+name+" is a member of this module and reads a value that writes Self, so it would be part of the surface it reads", nil, nil)
+				c.report(spans[name], name, "S15: "+name+" is a member of this module and reads a value that writes Self or calls this module's own members through its label, so it would be part of the surface it reads", nil, nil)
 			}
 		}
 	}
