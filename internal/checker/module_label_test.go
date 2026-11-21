@@ -13,7 +13,7 @@ import (
 // imports a/store.quill as Store, and the type of X.later holds b/store.quill,
 // which main does not import, so it prints by its base name, Store, too.
 func TestModulesThatPrintUnderOneNameAreNamedByPath(t *testing.T) {
-	store := "cell = Ref.new(1)\npub take : unit -> Effect<never, never, int>\npub take = u -> ok(Ref.get(cell))\n"
+	store := "cell <- sync(() -> Ref.new(1))\npub take : unit -> Effect<never, never, int>\npub take = u -> ok(Ref.get(cell))\n"
 	files := []*syntax.File{
 		parseModule(t, "a/store.quill", store),
 		parseModule(t, "b/store.quill", store),

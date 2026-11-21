@@ -23,14 +23,22 @@ import foreign js "host-kit" {
 import foreign js global {
   widest : (float, float) -> float as "Math.max"
 }
-sum : int = add(2, 3)
-padded : string = rename("  wide  ")
-greeting : string = greet("quill")
-counter : Counter = newCounter(())
-once : int = bump(counter)
-twice : int = bumpAgain(counter)
-counted : int = size(counter)
-bound : float = widest(1.0, 9.0)
+sum : int
+sum <- sync(() -> add(2, 3))
+padded : string
+padded <- sync(() -> rename("  wide  "))
+greeting : string
+greeting <- sync(() -> greet("quill"))
+counter : Counter
+counter <- sync(() -> newCounter(()))
+once : int
+once <- sync(() -> bump(counter))
+twice : int
+twice <- sync(() -> bumpAgain(counter))
+counted : int
+counted <- sync(() -> size(counter))
+bound : float
+bound <- sync(() -> widest(1.0, 9.0))
 present : string -> int = key -> match find(key) {
   None -> 0,
   Some { value: found } -> 1

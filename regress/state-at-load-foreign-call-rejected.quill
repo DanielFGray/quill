@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: state-at-load-foreign-call-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S35: sum uses a Ref or a Map, calls a foreign member or reads a build step when the module loads
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#build-steps, grammar.md S35. A top-level value that calls a foreign member not marked pure runs the host when the module loads, so it is refused; the call is written as a build step through sync, sum <- sync(() -> add(2, 3)).
+import foreign js global {
+  add : (int, int) -> int as "Math.max"
+}
+
+sum = add(2, 3)

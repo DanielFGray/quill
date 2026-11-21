@@ -7,4 +7,4 @@
 -- note: geometry D8. Map<k,v> is a reserved builtin; this source must compile.
 x : Map<string, int>
 
-x = Map.new()
+x <- sync(() -> Map.new())

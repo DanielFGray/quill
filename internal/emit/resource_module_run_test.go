@@ -127,12 +127,12 @@ process.stdout.write(exit.isSuccess() ? String(exit.value()[0]) : 'failed ' + ex
 	}
 }
 
-// TestInferredBuildStepRunsAtEachBuild runs a module whose state is `cell =
-// Ref.new(0)`, with no `<-`. Member inference finds it a build step, so it runs at
-// each build and not when the module loads: main and each test start from a fresh
-// cell (design.md#build-steps).
-func TestInferredBuildStepRunsAtEachBuild(t *testing.T) {
-	js, run := emitCheckIntModules(t, quillModule{"count.quill", `cell = Ref.new(0)
+// TestBuildStepRunsAtEachOwnBuild runs a module whose state is `cell <-
+// ok(Ref.new(0))`, read by its own main and tests. The step runs at each build and
+// not when the module loads, so main and each test start from a fresh cell
+// (design.md#build-steps).
+func TestBuildStepRunsAtEachOwnBuild(t *testing.T) {
+	js, run := emitCheckIntModules(t, quillModule{"count.quill", `cell <- ok(Ref.new(0))
 
 pub bump : unit -> Effect<never, never, int>
 pub bump = u -> do {

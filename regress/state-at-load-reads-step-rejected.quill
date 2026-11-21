@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: state-at-load-reads-step-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S35: snapshot uses a Ref or a Map, calls a foreign member or reads a build step when the module loads
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#build-steps, grammar.md S35. A build step runs at each build, after the module loads, so a top-level value that reads one when the module loads is refused. snapshot <- ok(cell) reads it in the build, and a member reads it at each call.
+import "quill/prelude"
+
+cell <- ok(Ref.new(0))
+
+snapshot = cell
+
+pub read : unit -> Effect<never, never, int>
+pub read = u -> ok(Ref.get(cell))

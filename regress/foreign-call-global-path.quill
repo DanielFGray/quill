@@ -8,6 +8,8 @@ import foreign js global {
   largest : (float, float) -> float as "Math.max",
   root : float -> float as "Math.sqrt"
 }
-widest : float = largest(1.0, 9.0)
-depth : float = root(16.0)
+widest : float
+widest <- sync(() -> largest(1.0, 9.0))
+depth : float
+depth <- sync(() -> root(16.0))
 main = ok(widest)

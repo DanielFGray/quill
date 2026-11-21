@@ -13,10 +13,13 @@ type moduleMembers struct {
 	// it is a member of the module's service; a private one is a function the
 	// members share.
 	members map[string]bool
-	// buildSteps holds each top-level value that is not a function and whose
-	// evaluation makes a Ref or calls a foreign member. What a build step makes is
+	// buildSteps holds each top-level `name <- effect`. What a build step makes is
 	// module state.
 	buildSteps map[string]bool
+	// loadsState holds each top-level value that is not a function and whose
+	// evaluation uses a Ref or a Map, calls a foreign member or reads a build step. S35
+	// refuses it: only a build step makes state (design.md#build-steps).
+	loadsState map[string]bool
 	// bodiless holds each pub signature with no value: a member that only a provide or
 	// the host supplies, so the module has no default (design.md#bodiless-member).
 	bodiless map[string]bool
@@ -55,7 +58,7 @@ func (c *Checker) inferMembers(declarations []syntax.Decl) moduleMembers {
 		}
 		values[name] = memberValue{function: isFunctionDecl(declaration), refs: refs}
 	}
-	result := moduleMembers{members: map[string]bool{}, buildSteps: map[string]bool{}, bodiless: map[string]bool{}}
+	result := moduleMembers{members: map[string]bool{}, buildSteps: map[string]bool{}, loadsState: map[string]bool{}, bodiless: map[string]bool{}}
 	for _, declaration := range declarations {
 		if step, ok := declaration.(*syntax.BuildStepDecl); ok {
 			result.buildSteps[step.Name] = true
@@ -67,14 +70,15 @@ func (c *Checker) inferMembers(declarations []syntax.Decl) moduleMembers {
 			result.bodiless[signature.Name] = true
 		}
 	}
+	for _, name := range order {
+		if v := values[name]; !v.function && !result.buildSteps[name] && c.makesState(v.refs, result.buildSteps) {
+			result.loadsState[name] = true
+		}
+	}
 	for changed := true; changed; {
 		changed = false
 		for _, name := range order {
 			v := values[name]
-			if !v.function && !result.buildSteps[name] && c.makesState(v.refs, result.buildSteps) {
-				result.buildSteps[name] = true
-				changed = true
-			}
 			if !result.members[name] && c.touchesService(v.refs, result) {
 				result.members[name] = true
 				changed = true
@@ -94,15 +98,16 @@ func (c *Checker) isEffectValue(name string) bool {
 	return isEffect
 }
 
-// makesState reports whether a value whose references are refs makes module
-// state when it is evaluated: it calls a foreign member, uses a Ref, or reads
-// another build step, before any lambda defers the reference.
+// makesState reports whether a value whose references are refs makes or reads
+// module state when it is evaluated: it calls a foreign member, uses a Ref or a
+// Map, the two mutable core types, or reads a build step, before any lambda defers
+// the reference.
 func (c *Checker) makesState(refs []reference, buildSteps map[string]bool) bool {
 	for _, ref := range refs {
 		if ref.deferred {
 			continue
 		}
-		if (ref.call && c.isAuthority(ref.name)) || buildSteps[ref.name] || c.scope.id(ref.name) == CoreRefDeclarationID {
+		if (ref.call && c.isAuthority(ref.name)) || buildSteps[ref.name] || c.scope.id(ref.name) == CoreRefDeclarationID || c.scope.id(ref.name) == CoreMapDeclarationID {
 			return true
 		}
 	}
@@ -153,8 +158,9 @@ func (c *Checker) declareBodilessMembers(declarations []syntax.Decl) {
 // refuseNonEffectMembers reports S31 for each exported member whose result is not
 // an Effect. A call of a member puts its module's label in the caller's R, and
 // only an Effect has an R for the label to sit in (design.md#module-members). It
-// reports S34 for an exported build step: module state is reached only through
-// members, which close over the build (design.md#build-steps).
+// reports S35 for a top-level value that makes or reads module state when the
+// module loads: only a build step makes state, and members reach it
+// (design.md#build-steps).
 func (c *Checker) refuseNonEffectMembers(file *syntax.File) {
 	public := publicNames(file)
 	for _, declaration := range file.Declarations[len(c.core):] {
@@ -162,8 +168,8 @@ func (c *Checker) refuseNonEffectMembers(file *syntax.File) {
 		if _, signature := declaration.(*syntax.TypeSig); signature && !c.state.members.bodiless[name] {
 			continue
 		}
-		if ok && public[name] && c.state.members.buildSteps[name] {
-			c.report(span, name, "S34: "+name+" is a build step, which makes module state, and a build step is not exported; export a member that reads it", nil, nil)
+		if ok && c.state.members.loadsState[name] {
+			c.report(span, name, "S35: "+name+" uses a Ref or a Map, calls a foreign member or reads a build step when the module loads; make the state in a build step, such as "+name+" <- ok(Ref.new(0)) or "+name+" <- sync(() -> f(x)), and reach it through members", nil, nil)
 			continue
 		}
 		if !ok || !public[name] || !c.state.members.members[name] {

@@ -335,16 +335,20 @@ partial = match load("in.txt") {
 
 func TestRefOperationsUseDeclaredTypes(t *testing.T) {
 	program, diagnostics := checkSource(t, `
-cell : Ref<int> = Ref.new(1)
-read : int = Ref.get(cell)
-write : unit = Ref.set(cell, 2)
-same : bool = Ref.eq(cell, cell)
+cell : Ref<int>
+cell <- sync(() -> Ref.new(1))
+read : int
+read <- sync(() -> Ref.get(cell))
+write : unit
+write <- sync(() -> Ref.set(cell, 2))
+same : bool
+same <- sync(() -> Ref.eq(cell, cell))
 `)
 	if len(diagnostics) > 0 {
 		t.Fatalf("Ref operations did not type-check: %v", diagnostics)
 	}
-	if len(program.Bindings) != 4 {
-		t.Fatalf("checker returned %d bindings, want the four Ref operation results", len(program.Bindings))
+	if len(program.BuildSteps) != 4 {
+		t.Fatalf("checker returned %d build steps, want the four Ref operation results", len(program.BuildSteps))
 	}
 }
 
@@ -364,11 +368,16 @@ wrong = Ref.eq(intCell, stringCell)
 
 func TestMapOperationsUseDeclaredTypes(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-table : Map<int,string> = Map.new(())
-write : unit = Map.set(table, 1, "found")
-read : string = Map.get(table, 1, "absent")
-present : bool = Map.has(table, 1)
-held : Ref<Map<int,string>> = Ref.new(table)
+table : Map<int,string>
+table <- sync(() -> Map.new(()))
+write : unit
+write <- sync(() -> Map.set(table, 1, "found"))
+read : string
+read <- sync(() -> Map.get(table, 1, "absent"))
+present : bool
+present <- sync(() -> Map.has(table, 1))
+held : Ref<Map<int,string>>
+held <- sync(() -> Ref.new(table))
 `)
 	if len(diagnostics) != 0 {
 		t.Fatalf("map operations did not type-check: %v", diagnostics)

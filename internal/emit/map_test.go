@@ -15,16 +15,17 @@ func TestMapDataEqualityUnderNode(t *testing.T) {
 type Key = KeyValue { label: string, cell: Ref<int> }
 type Names = DataEqual | MapNew | MapOps
 type Out = Result { before: int, after: int, absent: int, equal: bool, distinct: bool, present: bool, missing: bool, different: bool, ctorEqual: bool }
-cell = Ref.new(1)
-left = KeyValue { label: "a", cell: cell }
-equal = KeyValue { cell: cell, label: "a" }
-distinct = KeyValue { label: "a", cell: Ref.new(1) }
-table : Map<Key,int> = Map.new(())
-held = Ref.new(table)
-write = Map.set(Ref.get(held), left, 7)
-before = Map.get(table, equal, -1)
-mutate = Ref.set(cell, 2)
-overwrite = Map.set(table, equal, 9)
+cell <- sync(() -> Ref.new(1))
+left <- sync(() -> KeyValue { label: "a", cell: cell })
+equal <- sync(() -> KeyValue { cell: cell, label: "a" })
+distinct <- sync(() -> KeyValue { label: "a", cell: Ref.new(1) })
+table : Map<Key,int>
+table <- sync(() -> Map.new(()))
+held <- sync(() -> Ref.new(table))
+write <- sync(() -> Map.set(Ref.get(held), left, 7))
+before <- sync(() -> Map.get(table, equal, -1))
+mutate <- sync(() -> Ref.set(cell, 2))
+overwrite <- sync(() -> Map.set(table, equal, 9))
 main = ok(Result {
   before: before, after: Map.get(table, left, -1), absent: Map.get(table, distinct, -1),
   equal: left == equal, distinct: left == distinct, different: left != distinct,
@@ -63,15 +64,16 @@ func TestMapRemoveAndValuesUnderNode(t *testing.T) {
 	program := checkSource(t, "map_remove.quill", `
 type Key = KeyValue { label: string }
 type Out = Result { removed: bool, again: bool, kept: bool, values: Array<int> }
-table : Map<Key,int> = Map.new(())
+table : Map<Key,int>
+table <- sync(() -> Map.new(()))
 a = KeyValue { label: "a" }
 b = KeyValue { label: "b" }
 c = KeyValue { label: "c" }
-fill = Map.set(table, a, 1)
-fill2 = Map.set(table, b, 2)
-fill3 = Map.set(table, c, 3)
-removed = Map.remove(table, KeyValue { label: "b" })
-again = Map.remove(table, b)
+fill <- sync(() -> Map.set(table, a, 1))
+fill2 <- sync(() -> Map.set(table, b, 2))
+fill3 <- sync(() -> Map.set(table, c, 3))
+removed <- sync(() -> Map.remove(table, KeyValue { label: "b" }))
+again <- sync(() -> Map.remove(table, b))
 main = ok(Result { removed: removed, again: again, kept: Map.has(table, c), values: Map.values(table) })
 `)
 	source := Emit(program, absRuntime(t))

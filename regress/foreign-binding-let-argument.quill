@@ -3,9 +3,10 @@
 -- outcome: ACCEPTED
 -- feature: ffi
 -- role: must-compile
--- note: A local let in a foreign argument of a top-level binding, in a position with no hoist target, becomes an IIFE, which is self-contained. `b` is 2, so the call adds 2 and 2 and total is 4. internal/emit TestForeignBindingWithALetInArgumentEmitsAnIIFE runs this under node: an IIFE that computed nothing would settle on a different value, so the run is what proves the binding was not lost.
+-- note: A local let in a foreign argument of a build step, in a position with no hoist target, becomes an IIFE, which is self-contained. `b` is 2, so the call adds 2 and 2 and total is 4. internal/emit TestForeignBindingWithALetInArgumentEmitsAnIIFE runs this under node: an IIFE that computed nothing would settle on a different value, so the run is what proves the binding was not lost.
 import foreign js "./foreign-fixture.mjs" {
   add : (int, int) -> int
 }
-total : int = if 0 == 0 then add(let a = 1, b = a + 1 in b, 2) else 0
+total : int
+total <- sync(() -> if 0 == 0 then add(let a = 1, b = a + 1 in b, 2) else 0)
 main = ok(total)

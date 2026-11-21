@@ -57,7 +57,8 @@ import "bindings/lib.quill" {
   parseInt, parseValue, globalThis
 }
 service out : { print: int -> unit }
-bag : Bag = newBag(0)
+bag : Bag
+bag <- sync(() -> newBag(0))
 storedBump : Bag -> int = bump
 storedSize : Bag -> int = size
 read : string -> Effect<never, never, string> = path -> match trySync(() -> readText(path)) {

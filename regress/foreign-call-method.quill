@@ -10,7 +10,10 @@ import foreign js "./foreign-fixture.mjs" {
   method bump : Bag -> int,
   method bumpAgain : Bag -> int as "bump"
 }
-bag : Bag = newBag(())
-once : int = bump(bag)
-twice : int = bumpAgain(bag)
+bag : Bag
+bag <- sync(() -> newBag(()))
+once : int
+once <- sync(() -> bump(bag))
+twice : int
+twice <- sync(() -> bumpAgain(bag))
 main = ok(once)

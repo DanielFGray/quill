@@ -18,7 +18,7 @@ main = do {
   ok(())
 }
 `},
-		{Name: "resource-module-tally.quill", Source: `cell = Ref.new(0)
+		{Name: "resource-module-tally.quill", Source: `cell <- ok(Ref.new(0))
 pub next : unit -> Effect<never, never, int>
 pub next = u -> ok(Ref.get(cell))
 `},

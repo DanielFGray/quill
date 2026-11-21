@@ -26,8 +26,8 @@ main = do { ok(0) }
 
 func TestRefTypePinnedByAUseIsAccepted(t *testing.T) {
 	_, diagnostics := checkSource(t, `
-r = Ref.new([])
-seed = Ref.set(r, [1])
+r <- sync(() -> Ref.new([]))
+seed <- sync(() -> Ref.set(r, [1]))
 main = do { ok(0) }
 `)
 	if len(diagnostics) != 0 {

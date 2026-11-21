@@ -1678,10 +1678,13 @@ S33  A module's own `main` and each of its own tests build the module's default
      before their body (design.md#memoized-defaults). A module with a `pub`
      signature and no value has no default, so its own `main` or test may not
      reach that member, directly or through a value of the module.
-S34  A top-level value that member inference finds to be a build step is not
-     exported (design.md#build-steps): module state is reached only through
-     members, which close over the build. `pub cell = Ref.new(0)` is refused;
-     `pub name <- e` is refused by the parser (P17i).
+S35  A top-level value that is not a function, and whose evaluation uses a Ref or a
+     Map, calls a foreign member not marked `pure`, or reads a build step (P17i), is
+     refused, exported or not (design.md#build-steps). Only a build step makes
+     module state, and members reach it: `cell <- ok(Ref.new(0))` and
+     `sum <- sync(() -> add(2, 3))`. A top-level do block of type Effect runs none
+     of its steps when it is bound, so it is a constant. `pub name <- e` is
+     refused by the parser (P17i).
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the

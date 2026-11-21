@@ -5,7 +5,8 @@
 -- role: must-compile
 -- note: design.md#foreign-export: an importer names exported foreign members and foreign types in an ordinary import list, and calls them as if declared locally. bump and size change host state, so they are called inside sync; first-class uses keep their plain host types.
 import "foreign-pub-export-lib.quill" { Bag, newBag, bump, size, add, readText }
-bag : Bag = newBag(0)
+bag : Bag
+bag <- sync(() -> newBag(0))
 storedBump : Bag -> int = bump
 storedSize : Bag -> int = size
 read : string -> Effect<never, never, string> = path -> match trySync(() -> readText(path)) {

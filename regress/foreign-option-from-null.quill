@@ -13,7 +13,10 @@ describe : Option<string> -> string = value -> match value {
   None -> "none",
   Some { value: found } -> found
 }
-present : string = describe(find("alpha"))
-missing : string = describe(find("beta"))
-unknown : string = describe(find("delta"))
+present : string
+present <- sync(() -> describe(find("alpha")))
+missing : string
+missing <- sync(() -> describe(find("beta")))
+unknown : string
+unknown <- sync(() -> describe(find("delta")))
 main = ok(missing)

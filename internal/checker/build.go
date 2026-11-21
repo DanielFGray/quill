@@ -27,6 +27,11 @@ func (c *Checker) checkBuildStep(d *syntax.BuildStepDecl) Binding {
 	c.defaultFieldConstraints()
 	c.closeEffects(d.Span, d.Name, effect)
 	c.solveQualifiers()
+	// A written type cannot say Host, so a step whose Effect gives a Host value would
+	// drop the mark at its signature (design.md#foreign-host-type).
+	if _, _, a, ok := types.EffectParts(c.u.Resolve(e.Info().Type)); ok && types.ContainsHost(a) {
+		value = types.CarryHost(c.u.Resolve(value), a)
+	}
 	object := c.define(d.Name)
 	object.typ = value
 	object.scheme = &types.Qualified{Type: value}
@@ -35,10 +40,7 @@ func (c *Checker) checkBuildStep(d *syntax.BuildStepDecl) Binding {
 }
 
 // composeBuild puts the module's build into each of its own builders. The build is
-// each `name <- effect` and, in a resource module, each value member inference found
-// to make module state, such as `cell = Ref.new(0)`, which then runs at build and not
-// at load. A module with no member and no `<-` step is no resource module, so such a
-// value is a constant of it (design.md#build-steps). Main and each test run the build
+// each `name <- effect` (design.md#build-steps). Main and each test run the build
 // before their body, so the `<-` steps' requirements and errors are theirs: a step's
 // error is main's to handle (S4) and enters a test's E, and a step's needs join each
 // builder's R (design.md#build-failure, design.md#memoized-defaults).
@@ -47,9 +49,6 @@ func (c *Checker) composeBuild(program *Program, file *syntax.File) {
 	steps := map[string]bool{}
 	for _, step := range program.BuildSteps {
 		steps[step.Name] = true
-	}
-	if len(steps) > 0 || c.exportsMember(file) {
-		maps.Copy(steps, c.state.members.buildSteps)
 	}
 	if len(steps) == 0 {
 		return
@@ -90,17 +89,6 @@ func (c *Checker) composeBuild(program *Program, file *syntax.File) {
 	for i := range program.Tests {
 		program.Tests[i].Type = c.u.Resolve(built(program.Tests[i].Type))
 	}
-}
-
-// exportsMember reports whether the file exports a member, which makes it a resource
-// module (design.md#module-members).
-func (c *Checker) exportsMember(file *syntax.File) bool {
-	for name := range publicNames(file) {
-		if c.state.members.members[name] {
-			return true
-		}
-	}
-	return false
 }
 
 // refuseCallsWithoutDefault reports S33 where the module's own main or test reaches

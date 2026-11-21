@@ -23,8 +23,9 @@ name = shape -> match shape {
   Round { tag: t } -> "round"
 }
 
-table : Map<Shape,int> = Map.new(())
-stored = Map.set(table, round, 5)
+table : Map<Shape,int>
+table <- sync(() -> Map.new(()))
+stored <- sync(() -> Map.set(table, round, 5))
 
 -- The failing Clash carries tag "Other": catching Clash must still find it.
 work : int -> Effect<never, (Clash | Other), string>

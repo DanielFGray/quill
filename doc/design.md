@@ -2463,14 +2463,15 @@ shows in R. So the type of a program lists everything the program can reach.
    directly or through a private function of its module. To touch a foreign import is
    to call or read a member of an `import foreign` block, or of an `import runtime`
    block, that is not marked `pure` (item 6). The block can be the module's own or a
-   `pub` block it imports ([foreign export](#foreign-export)). A module with one member
-   or more is a resource module. A member returns an Effect (grammar.md S31), and a member that calls a
-   host function enters Effect through `sync` or `trySync` ([entry
+   `pub` block it imports ([foreign export](#foreign-export)). A module with a member or
+   a build step (item 3) is a resource module, and no top-level value makes one any
+   other way (grammar.md S35). A member returns an Effect (grammar.md S31), and a member
+   that calls a host function enters Effect through `sync` or `trySync` ([entry
    forms](#effect-members)), so every member call has an R for the label to sit in. A
-   pure export stays a direct call with nothing in R,
-   so the emitter can inline it. Nothing in the source marks a member, because a
-   written mark is a promise that the checker would then have to check against the
-   body ([rows are inferred](#rows-are-inferred)).
+   pure export stays a direct call with nothing in R, so the emitter can inline it.
+   Nothing in the source marks a member, because a written mark is a promise that the
+   checker would then have to check against the body ([rows are
+   inferred](#rows-are-inferred)).
 2. <a id="module-label"></a>**A resource module has one label, its identity, and a file
    writes it by the namespace name it imports the module under, or as `Self` inside
    the module.** The checker keys the label by the module's resolved path ([module
@@ -2522,26 +2523,31 @@ shows in R. So the type of a program lists everything the program can reach.
 3. <a id="memoized-defaults"></a>**The module body is the default layer, and a builder
    builds it once, before its body.** A module's build steps are its build, and what
    they make is module state. The build runs once per builder, and every member reads
-   what it made, so `entries = Ref.make([])` gives every member one Ref.
-   <a id="build-steps"></a>A build step is a top-level value of a resource module, not a
-   function, whose evaluation makes a Ref or calls a foreign member, or a top-level
-   `name <- effect`, which runs the Effect when the module builds and binds its
-   value. The error of a `<-` step enters the E of the builder (item 4), and a `<-`
-   binding makes its module a resource module. `name = e` keeps its meaning: when `e` is
-   an Effect, the binding is that Effect value and runs nothing.
-   A build step is never exported: module state is reached only through members, which
-   close over the build. The parser refuses `pub name <- e` (grammar.md P17i), and the
-   checker refuses an exported value that member inference finds to be a build step,
-   such as `pub cell = Ref.new(0)` (grammar.md S34).
-   It runs on each build, so a `fresh(M)` build makes new module state. Every other
-   top-level value is a constant, evaluated once when the module loads and shared by
-   every build. A top-level layer such as `fixed = Env.testLayer(vars)`, which item 9
-   passes to a provide, is a constant: to bind a layer makes an Effect value and runs
-   nothing. This is the split that member inference (item 1) already makes, since
-   module state is what a build step made. A builder builds the defaults that its body
-   needs: `main` builds once per run each label that is left in its body's R after
-   every provide, a `provide` builds the modules it is given ([layer
-   wiring](#layer-wiring)), and each `test` builds its own, so two tests share no state
+   what it made, so `entries <- ok(Ref.new([]))` gives every member one Ref. <a
+   id="build-steps"></a>A build step is a top-level `name <- effect`. It runs the Effect
+   when the module builds and binds its value. The error of a step enters the E of the
+   builder (item 4), and a step makes its module a resource module. `name = e` keeps its
+   meaning: when `e` is an Effect, the binding is that Effect value and runs nothing.
+   Only a build step makes module state. A top-level value that is not a function, and
+   whose evaluation uses a Ref or a Map (the two mutable core types), calls a foreign
+   member not marked `pure`, or reads a build step, is refused, exported or not
+   (grammar.md S35): write `cell <- ok(Ref.new(0))` for `cell = Ref.new(0)`, and `sum <-
+   sync(() -> add(2, 3))` for `sum = add(2, 3)`. So no top-level value runs the host or
+   makes state without `<-`, and a module holds no hidden top-level state: a program
+   that needs state writes a resource module. A top-level do block of type Effect, such
+   as a layer, runs none of its steps when it is bound, so it is a constant; a do block
+   of another monad runs its first step when it is evaluated, and the checker tells the
+   two apart by the block's type. A build step is never exported: module state is
+   reached only through members, which close over the build, and the parser refuses `pub
+   name <- e` (grammar.md P17i). A build step runs on each build, so a `fresh(M)` build
+   makes new module state. Every other top-level value is a constant, evaluated once
+   when the module loads and shared by every build. A top-level layer such as `fixed =
+   Env.testLayer(vars)`, which item 9 passes to a provide, is a constant: to bind a
+   layer makes an Effect value and runs nothing. The split is written: `<-` marks each
+   build step. A builder builds the defaults that its body needs: `main` builds once per
+   run each label that is left in its body's R after every provide, a `provide` builds
+   the modules it is given ([layer wiring](#layer-wiring)), and each `test` builds its
+   own, so two tests share no state
    ([tests](#tests)). A module's own `main` and each of its own tests are builders of
    that module: they build its default before their body, a test builds it fresh, and
    their direct calls of its members read that build. A module whose members have no
@@ -4683,12 +4689,15 @@ the conversion.
     wraps it at its declared arity. The type prints as `Host (a -> b)`. It is a mark on
     `types.Func`, not a second type constructor: unification and `types.Equal` ignore it,
     so unmarked code calls and passes the value as any function, and the substitution
-    carries the mark through a `let`, a record field, an array and a call. The checker marks
-    every function inside the result type of a foreign signature (not the callbacks in its
-    parameters, and not the requirements or error rows of an `Effect`), and carries the
-    mark past a written type on a binding, because that type cannot say `Host`, and past
-    the join of `if` and `match` branches, because unification keeps the type of the first
-    branch. A foreign member whose result holds a function in a field of a declared type is refused, and so is a constructor that stores a Host value in such a field, because a written field type cannot say `Host`; a type parameter takes the Host type and needs no escape.
+    carries the mark through a `let`, a record field, an array and a call. The checker
+    marks every function inside the result type of a foreign signature (not the
+    callbacks in its parameters, and not the requirements or error rows of an `Effect`),
+    and carries the mark past a written type on a binding or a build step, because that
+    type cannot say `Host`, and past the join of `if` and `match` branches, because
+    unification keeps the type of the first branch. A foreign member whose result holds
+    a function in a field of a declared type is refused, and so is a constructor that
+    stores a Host value in such a field, because a written field type cannot say `Host`;
+    a type parameter takes the Host type and needs no escape.
 
 A combined block for foreign members and a service has no named type and allows no
 reuse. A record service that wraps each member duplicated about 80 lines in the WebGL
@@ -4970,6 +4979,8 @@ are both 321 bytes. This is a single-program size check, not a runtime-speed res
 ### Emit ES modules with purity annotations
 
 Mark every top-level call `/* @__PURE__ */`, and let esbuild or rollup remove dead code.
+The mark is sound because no top-level value calls a foreign member or makes state:
+those run in a build step, inside the module's build (grammar.md S35).
 PureScript's bundles went from 110K to 82K with uniform pure annotations, and
 PureScript 0.15 deleted its own bundler because its ES modules tree-shake better
 (purescript#2970). Compiling to Effect-TS would forfeit [our runtime](#own-runtime) and

@@ -10,7 +10,8 @@ import "testing"
 func TestClosedUpdateOfACallBaseRunsItOnce(t *testing.T) {
 	const header = `import "quill/prelude"
 type Out = Result { got: int, calls: int }
-calls : Ref<int> = Ref.new(0)
+calls : Ref<int>
+calls <- sync(() -> Ref.new(0))
 mk : string -> { a: string, b: int, c: int }
 mk = s -> {
   Ref.set(calls, Ref.get(calls) + 1);

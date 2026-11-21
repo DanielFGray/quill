@@ -7,5 +7,6 @@
 import foreign js "./foreign-fixture.mjs" {
   trim : string -> string as "rename"
 }
-padded : string = trim("  padded  ")
+padded : string
+padded <- sync(() -> trim("  padded  "))
 main = ok(padded)

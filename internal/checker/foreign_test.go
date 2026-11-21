@@ -19,7 +19,8 @@ import foreign js "date-fns" {
   default parse : string -> Date,
   cosh : float -> float as "Math.cosh"
 }
-stamped : Date = stamp(parse("2026-01-01"))
+stamped : Date
+stamped <- sync(() -> stamp(parse("2026-01-01")))
 main = ok(epochMillis(stamped))
 `)
 	if len(diagnostics) != 0 {

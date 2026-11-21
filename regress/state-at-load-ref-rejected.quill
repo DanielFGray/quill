@@ -1,0 +1,9 @@
+-- quill-regress
+-- id: state-at-load-ref-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S35: cell uses a Ref or a Map, calls a foreign member or reads a build step when the module loads
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#build-steps, grammar.md S35. A top-level value that makes a Ref is refused, exported or not: only a build step makes module state, as cell <- ok(Ref.new(0)), and members reach it.
+cell = Ref.new(0)

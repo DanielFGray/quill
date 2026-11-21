@@ -9,8 +9,8 @@
 import "quill/prelude"
 
 lift : Effect<never, e, int> -> (int | e) = w -> 1
-cell = Ref.new(None)
+cell <- ok(Ref.new(None))
 bad = () -> match Ref.get(cell) { None -> 1, Some { value: v } -> let u = lift(err(v)) in 1 }
-write = Ref.set(cell, Some { value: 1.5 })
-pub x = bad()
+write <- ok(Ref.set(cell, Some { value: 1.5 }))
+x = bad()
 main : Effect<never, never, unit> = ok(())

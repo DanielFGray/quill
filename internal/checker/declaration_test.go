@@ -86,9 +86,11 @@ alias Wrapped = Pair
 import foreign js global { make : unit -> Wrapped }
 service sink : { send: Pair -> unit }
 type Pair = { value: int }
-pair = make(())
-items : Array<Pair> = [pair]
-optional : Option<Pair> = Some { value: pair }
+pair <- sync(() -> make(()))
+items : Array<Pair>
+items <- ok([pair])
+optional : Option<Pair>
+optional <- ok(Some { value: pair })
 main = sink.send(pair)
 `)
 	program, diagnostics := Check(file)
@@ -102,14 +104,18 @@ main = sink.send(pair)
 			t.Fatalf("%s has type %#v, want %s.%s", label, typ, module, name)
 		}
 	}
-	for _, binding := range program.Bindings {
-		switch binding.Name {
+	if len(program.BuildSteps) != 3 {
+		t.Fatalf("checker returned %d build steps, want pair, items and optional", len(program.BuildSteps))
+	}
+	for _, step := range program.BuildSteps {
+		_, _, value, _ := types.EffectParts(step.Type)
+		switch step.Name {
 		case "pair":
-			check(binding.Name, binding.Type, "forward.quill", "Pair")
+			check(step.Name, value, "forward.quill", "Pair")
 		case "items":
-			check(binding.Name, binding.Type, coreModule, "Array")
+			check(step.Name, value, coreModule, "Array")
 		case "optional":
-			check(binding.Name, binding.Type, PreludeOptionDeclID.Module, PreludeOptionDeclID.Name)
+			check(step.Name, value, PreludeOptionDeclID.Module, PreludeOptionDeclID.Name)
 		}
 	}
 	check("foreign result", DeclaredResult(program.Foreign[len(program.Foreign)-1].Type), "forward.quill", "Pair")

@@ -137,7 +137,8 @@ import foreign js "./secret.mjs" {
 `)
 	app := parseModule(t, "app.quill", `
 import "lib.quill" { Box, add }
-sum : int = add(2, 3)
+sum : int
+sum <- sync(() -> add(2, 3))
 keep : Box<int> -> Box<int> = x -> x
 `)
 	if _, diags := CheckAll([]*syntax.File{lib, app}); len(diags) != 0 {

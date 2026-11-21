@@ -10,8 +10,12 @@ import foreign js "./foreign-fixture.mjs" {
   property size : Bag -> int,
   method bump : Bag -> int
 }
-empty : Bag = newBag(())
-before : int = size(empty)
-grew : int = bump(empty)
-after : int = size(empty)
+empty : Bag
+empty <- sync(() -> newBag(()))
+before : int
+before <- sync(() -> size(empty))
+grew : int
+grew <- sync(() -> bump(empty))
+after : int
+after <- sync(() -> size(empty))
 main = ok(after)

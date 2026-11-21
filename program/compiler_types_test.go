@@ -480,10 +480,10 @@ a = unifyAll(u, effect(row("io"), caseOf("ParseError", named("ParseError"), r("e
 b = unifyAll(u, r("errors"), union(one("ParseError")))
 main = ok(TestResult { pass: both(refused(a), unified(b)), message: "" })`, nil},
 		{"TestSharedArgumentsDoNotHideConstructorMismatch", `
-args = Ref.new(one(tyInt))
-other = Ref.new(one(tyInt))
-left = arrow(TyApply { con: boxCon, args: args }, TyApply { con: MkCon { name: "Other", params: one(MkParam { name: "", variance: Invariant, row: no }) }, args: args })
-right = arrow(TyApply { con: boxCon, args: other }, TyApply { con: boxCon, args: other })
+args <- sync(() -> Ref.new(one(tyInt)))
+other <- sync(() -> Ref.new(one(tyInt)))
+left <- sync(() -> arrow(TyApply { con: boxCon, args: args }, TyApply { con: MkCon { name: "Other", params: one(MkParam { name: "", variance: Invariant, row: no }) }, args: args }))
+right <- sync(() -> arrow(TyApply { con: boxCon, args: other }, TyApply { con: boxCon, args: other }))
 main = ok(TestResult { pass: refused(unifyAll(makeUnifier(0), left, right)), message: "" })`, nil},
 		{"TestFreshRowTailsCannotCaptureTheOtherEffectArgument", `
 u = makeUnifier(0)
@@ -584,9 +584,9 @@ func TestCompilerTypesApplicationContracts(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := runCompilerTypesSource(t, c.name+".quill", library+"\n"+unifierCasePrelude+`
-typ = `+c.typ+`
-left = `+c.left+`
-result = unifyAll(makeUnifier(0), left, typ)
+typ <- sync(() -> `+c.typ+`)
+left <- sync(() -> `+c.left+`)
+result <- sync(() -> unifyAll(makeUnifier(0), left, typ))
 main = ok(TestResult { pass: refused(result), message: errorText(makeUnifier(0), result) })
 `)
 			if got["pass"] != true {
@@ -631,12 +631,12 @@ func TestCompilerTypesPairReadersMapperAndPrinterAreTotal(t *testing.T) {
 				}
 				source := library + `
 type PairCheckResult = PairCheck { pass: bool, message: string }
-parts = Ref.new(` + shape.pair + `)
-node = ` + node + `
-readerText = printType(rowValue(parts)) ++ "|" ++ printType(rowTail(parts)) ++ "|" ++ printType(funcDomain(parts)) ++ "|" ++ printType(funcCodomain(parts))
-mappedText = printType(resolve(makeUnifier(0), node))
-instantiatedText = printType(instantiate(makeUnifier(0), node))
-printerText = printType(node)
+parts <- sync(() -> Ref.new(` + shape.pair + `))
+node <- sync(() -> ` + node + `)
+readerText <- sync(() -> printType(rowValue(parts)) ++ "|" ++ printType(rowTail(parts)) ++ "|" ++ printType(funcDomain(parts)) ++ "|" ++ printType(funcCodomain(parts)))
+mappedText <- sync(() -> printType(resolve(makeUnifier(0), node)))
+instantiatedText <- sync(() -> printType(instantiate(makeUnifier(0), node)))
+printerText <- sync(() -> printType(node))
 				readerExpected = "` + strings.Join(map[string][]string{
 					"zero": {"<missing>", "<missing>", "<missing>", "<missing>"},
 					"one":  {"int", "<missing>", "int", "<missing>"},

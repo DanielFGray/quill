@@ -10,5 +10,6 @@ import foreign js "./foreign-fixture.mjs" {
 import foreign js global {
   limit : float as "Number.MAX_SAFE_INTEGER-value"
 }
-labelled : string = tag("quill")
+labelled : string
+labelled <- sync(() -> tag("quill"))
 main = ok(labelled)

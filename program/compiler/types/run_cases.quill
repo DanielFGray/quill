@@ -13,13 +13,13 @@ type Outcome =
 
 rowsA = member("log", named("Log"), member("io", named("Io"), TyRowEmpty))
 rowsB = member("io", named("Io"), member("log", named("Log"), TyRowEmpty))
-cycleArgs = Ref.new([])
-cycleLoop = TyApply { con: MkCon { name: "Loop", params: [] }, args: cycleArgs }
-setCycle = Ref.set(cycleArgs, [cycleLoop])
-sharedArgs = Ref.new([tyInt])
-sharedLeft = TyApply { con: effectCon, args: sharedArgs }
-sharedRight = TyApply { con: effectCon, args: sharedArgs }
-sharedFn = arrow(sharedLeft, sharedRight)
+cycleArgs <- sync(() -> Ref.new([]))
+cycleLoop <- sync(() -> TyApply { con: MkCon { name: "Loop", params: [] }, args: cycleArgs })
+setCycle <- sync(() -> Ref.set(cycleArgs, [cycleLoop]))
+sharedArgs <- sync(() -> Ref.new([tyInt]))
+sharedLeft <- sync(() -> TyApply { con: effectCon, args: sharedArgs })
+sharedRight <- sync(() -> TyApply { con: effectCon, args: sharedArgs })
+sharedFn <- sync(() -> arrow(sharedLeft, sharedRight))
 
 controlU = makeUnifier(0)
 controlErr = unifyAll(controlU, effect(TyRowEmpty, TyRowVar { name: "e", level: 0, lacks: [] }, tyInt),
@@ -46,7 +46,6 @@ unifyVarOk = match varErr {
   Ok -> equal(resolve(varU, TyVar { name: "a", level: 0 }), tyInt),
   Mismatch { reason, path } -> no
 }
-ignoredCycle = setCycle
 main = ok(MkOut {
   equalPrim: equal(tyInt, tyInt),
   equalRowOrder: equal(rowsA, rowsB),

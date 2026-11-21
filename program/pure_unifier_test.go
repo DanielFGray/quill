@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -121,6 +122,26 @@ func pureOracleBody(t *testing.T, source string) string {
 	}
 	states := map[string]string{}
 	var out strings.Builder
+	// steps holds each build step and each binding that reads one. Such a binding
+	// is written as a build step too, because a top-level value may not read module
+	// state when the module loads (grammar.md S35).
+	steps := map[string]bool{}
+	readsStep := func(text string) bool {
+		for _, name := range oracleIdentifier.FindAllString(text, -1) {
+			if steps[name] {
+				return true
+			}
+		}
+		return false
+	}
+	bind := func(name, body string) {
+		if readsStep(body) {
+			steps[name] = true
+			fmt.Fprintf(&out, "%s <- sync(() -> %s)\n", name, body)
+			return
+		}
+		fmt.Fprintf(&out, "%s = %s\n", name, body)
+	}
 	serial := 0
 	var rewrite func(syntax.Expr) string
 	rewrite = func(expr syntax.Expr) string {
@@ -149,10 +170,10 @@ func pureOracleBody(t *testing.T, source string) string {
 					}
 					serial++
 					result := fmt.Sprintf("oracleResult%d", serial)
-					fmt.Fprintf(&out, "%s = pUnifyAll(%s, %s, %s)\n", result, state, args[1], args[2])
+					bind(result, fmt.Sprintf("pUnifyAll(%s, %s, %s)", state, args[1], args[2]))
 					if _, tracked := states[args[0]]; tracked {
 						next := fmt.Sprintf("oracleState%d", serial)
-						fmt.Fprintf(&out, "%s = pStateOf(%s)\n", next, result)
+						bind(next, "pStateOf("+result+")")
 						states[args[0]] = next
 					}
 					return result
@@ -180,10 +201,23 @@ func pureOracleBody(t *testing.T, source string) string {
 		switch d := decl.(type) {
 		case *syntax.ValueDecl:
 			body := rewrite(d.Body)
-			fmt.Fprintf(&out, "%s = %s\n", d.Name, body)
+			bind(d.Name, body)
 			if strings.HasPrefix(body, "pMake(") {
 				states[d.Name] = d.Name
 			}
+		case *syntax.BuildStepDecl:
+			// A step builds fixture state, such as a shared Ref of arguments, inside a
+			// lambda that rewrite cannot thread, so it is kept as written and may not
+			// call the unifier.
+			span := d.Body.Info().Span
+			body := source[span.Start.Offset:span.End.Offset]
+			for _, operation := range []string{"makeUnifier(", "unifyAll(", "resolve(", "errorText("} {
+				if strings.Contains(body, operation) {
+					t.Fatalf("build step %s calls %s and needs explicit threading", d.Name, operation)
+				}
+			}
+			steps[d.Name] = true
+			fmt.Fprintf(&out, "%s <- %s\n", d.Name, body)
 		case *syntax.MainDecl:
 			body := rewrite(d.Body)
 			fmt.Fprintf(&out, "main = %s\n", body)
@@ -193,6 +227,9 @@ func pureOracleBody(t *testing.T, source string) string {
 	}
 	return out.String()
 }
+
+// oracleIdentifier matches a lower-case name in fixture text.
+var oracleIdentifier = regexp.MustCompile(`\b[a-z]\w*\b`)
 
 func oracleExprChildren(expr syntax.Expr) []syntax.Expr {
 	var out []syntax.Expr
@@ -432,10 +469,10 @@ func TestPureUnifierStructuralCycle(t *testing.T) {
 	for _, version := range []string{"list", "tree"} {
 		t.Run(version, func(t *testing.T) {
 			source := unifierLibraries(t)[version] + "\n" + pureOraclePrelude() + `
-args = Ref.new([])
-cyclic = TyApply { con: boxCon, args: args }
-cycleSet = Ref.set(args, one(cyclic))
-cyclicResult = seq(cycleSet, pUnifyAll(pMake(0), v("cycle"), cyclic))
+args <- sync(() -> Ref.new([]))
+cyclic <- sync(() -> TyApply { con: boxCon, args: args })
+cycleSet <- sync(() -> Ref.set(args, one(cyclic)))
+cyclicResult <- sync(() -> seq(cycleSet, pUnifyAll(pMake(0), v("cycle"), cyclic)))
 validResult = pUnifyAll(pMake(0), v("acyclic"), applyOf(boxCon, one(tyInt)))
 main = ok(TestResult { pass: both(refused(cyclicResult), both(equal(pResolve(pStateOf(cyclicResult), v("cycle")), v("cycle")), unified(validResult))), message: pErrorText(cyclicResult) })
 `

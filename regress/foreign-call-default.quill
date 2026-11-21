@@ -7,5 +7,6 @@
 import foreign js "./foreign-fixture.mjs" {
   default greet : string -> string
 }
-greeting : string = greet("quill")
+greeting : string
+greeting <- sync(() -> greet("quill"))
 main = ok(greeting)

@@ -12,7 +12,10 @@ import foreign js "date-fns" {
   default parse : string -> Date,
   cosh : float -> float
 }
-parsed : Date = parse("2026-10-03")
-stamped : Date = stamp(parsed)
-formatted : string = format(stamped, "yyyy")
+parsed : Date
+parsed <- sync(() -> parse("2026-10-03"))
+stamped : Date
+stamped <- sync(() -> stamp(parsed))
+formatted : string
+formatted <- sync(() -> format(stamped, "yyyy"))
 main = ok(epochMillis(stamped))

@@ -742,7 +742,7 @@ import "quill/prelude"
 doubled = Option.map(Some { value: 3 }, x -> x + x)
 emptyInts : Array<int> = []
 total = Array.fold(emptyInts, 0, (a, x) -> a + x)
-got = Map.get(Map.new(()), 0, "x")
+got <- sync(() -> Map.get(Map.new(()), 0, "x"))
 `)
 	src := Emit(program, absRuntime(t))
 	assertContains(t, src, `$Option.map({ _tag: "Some", value: 3 }, (x) => x + x)`)
@@ -1022,9 +1022,9 @@ process.stdout.write(String(value));
 func TestRefOperationsEmitAndRunUnderNode(t *testing.T) {
 	program := checkSource(t, "ref.quill", `
 type Checks = Checked { after: int, same: bool, distinct: bool }
-cell = Ref.new(1)
-setResult = Ref.set(cell, 2)
-other = Ref.new(2)
+cell <- sync(() -> Ref.new(1))
+setResult <- sync(() -> Ref.set(cell, 2))
+other <- sync(() -> Ref.new(2))
 main = ok(Checked { after: Ref.get(cell), same: Ref.eq(cell, cell), distinct: Ref.eq(cell, other) })
 `)
 	src := Emit(program, absRuntime(t))

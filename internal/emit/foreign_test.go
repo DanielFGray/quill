@@ -94,11 +94,10 @@ process.stdout.write(JSON.stringify([payload._tag, payload.name, payload.message
 func TestForeignBindingWithALetInArgumentEmitsAnIIFE(t *testing.T) {
 	src := foreignModule(t, "../../regress/foreign-binding-let-argument.quill")
 	assertContains(t, src, "add((() => { const a = 1; const b = a + 1; return b; })(), 2)")
-	// Nothing was hoisted out of the binding: there is no const between the imports
-	// and the first export.
-	between := src[strings.Index(src, "\n\n"):strings.Index(src, "export const total")]
-	if strings.Contains(between, "const ") {
-		t.Errorf("a statement was hoisted out of a one-line binding:\n%s", src)
+	// Nothing was hoisted out of the build step: total is the first statement of the
+	// build.
+	if !strings.Contains(src, "$gen(function* () {\nconst total = ") {
+		t.Errorf("a statement was hoisted out of a one-line build step:\n%s", src)
 	}
 }
 
@@ -400,7 +399,7 @@ func TestForeignEmissionIsTheShapeTheDesignSettlesOn(t *testing.T) {
 	}{
 		{
 			source: "foreign-call-value",
-			want:   []string{`import { add } from "./foreign-fixture.mjs";`, `export const sum = /* @__PURE__ */ add(2, 3);`},
+			want:   []string{`import { add } from "./foreign-fixture.mjs";`, `const sum = yield* $CaptureSync((_) => add(2, 3), false);`},
 			// A value crosses with no boundary at all, so no runtime name is spent.
 			absent: []string{"Perform", "fromNullable"},
 		},
@@ -414,7 +413,7 @@ func TestForeignEmissionIsTheShapeTheDesignSettlesOn(t *testing.T) {
 		},
 		{
 			source: "foreign-call-global-path",
-			want:   []string{`export const widest = /* @__PURE__ */ globalThis.Math.max(1.0, 9.0);`},
+			want:   []string{`const widest = yield* $CaptureSync((_) => globalThis.Math.max(1.0, 9.0), false);`},
 			// A global import names no package, so the module block says nothing of it.
 			absent: []string{"foreign-fixture", `from "global"`},
 		},

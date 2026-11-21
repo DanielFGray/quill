@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: state-at-load-option-block-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S35: cells uses a Ref or a Map, calls a foreign member or reads a build step when the module loads
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#build-steps, grammar.md S35. A do block of a monad other than Effect runs its first step when it is evaluated, so this one makes a Ref when the module loads, and it is refused. The checker decides by the block's type, not by its syntax: regress/build-step-effect-block-accepted.quill is the Effect twin.
+import "quill/prelude"
+
+pub cells : Option<Ref<int>>
+pub cells = do {
+  c <- Some({ value: Ref.new(0) }),
+  Some({ value: c })
+}
