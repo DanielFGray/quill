@@ -11,7 +11,7 @@
 -- (design.md#server-host). testProcessLayer scripts a process instead.
 import "quill/prelude"
 import "quill/stream" { Stream, Step, Chunk, End, fromPull, forEach }
-import "quill/clock" { clock }
+import "quill/clock" as Clock
 import "quill/concurrency" { all, race, Unbounded }
 import "quill/resource" { scoped, makeDeferred, awaitDeferred, succeedDeferred }
 
@@ -149,7 +149,7 @@ pub alias Outcome = { status: Status, timedOut: bool, stdout: Output, stderr: Ou
 -- kills the group at timeLimit milliseconds. What the outputs held before a kill is
 -- kept. The group is killed when run ends in any case, so a child that outlives the
 -- program does not outlive the run.
-pub run : (Command, Limits) -> Effect<{ process, clock }, (SpawnFailed), Outcome>
+pub run : (Command, Limits) -> Effect<{ process, Clock }, (SpawnFailed), Outcome>
 run = (command, limits) -> scoped(do {
   p <- process.spawn(command),
   out <- ok(Ref.new(noBytes)),
@@ -164,7 +164,7 @@ run = (command, limits) -> scoped(do {
       ok(Finished { status: ended.status })
     },
     do {
-      clock.sleep(limits.timeLimit),
+      Clock.sleep(limits.timeLimit),
       ok(Expired)
     }
   ),

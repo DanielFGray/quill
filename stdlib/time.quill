@@ -125,17 +125,14 @@ offsetAt = (zone, ms) -> ZoneOffset(zone.id, ms)
 -- ---------------------------------------------------------------------------
 -- The host's zone, as a capability
 
-pub alias TimeZoneSurface = { local: unit -> Effect<never, never, Zone> }
+-- The zone the host runs in, and this module's one member. The module's default
+-- reads it from the host; a test provides testLayer(zone):
+-- provide { Time: Time.testLayer(zone) } in body.
+pub local : unit -> Effect<never, never, Zone>
+local = ignored -> do { id <- LocalZone(()), ok(Zone { id }) }
 
--- The zone the host runs in. The default reads it from the host; a test provides
--- `fixedTimeZone(zone)`.
-pub service timeZone : TimeZoneSurface default hostTimeZone
-
-pub hostTimeZone : Effect<never, never, { timeZone: TimeZoneSurface }>
-hostTimeZone = ok({ timeZone: { local: ignored -> do { id <- LocalZone(()), ok(Zone { id }) } } })
-
-pub fixedTimeZone : Zone -> Effect<never, never, { timeZone: TimeZoneSurface }>
-fixedTimeZone = zone -> ok({ timeZone: { local: ignored -> ok(zone) } })
+pub testLayer : Zone -> Effect<never, never, { Self }>
+testLayer = zone -> ok({ Self: { local: ignored -> ok(zone) } })
 
 -- ---------------------------------------------------------------------------
 -- Calendar arithmetic. Howard Hinnant, "chrono-Compatible Low-Level Date

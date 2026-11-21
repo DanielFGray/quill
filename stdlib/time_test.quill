@@ -96,9 +96,7 @@ test "toIsoInstant writes an instant in UTC with its milliseconds" =
     and Time.toIsoInstant(253402300799999) == "9999-12-31T23:59:59.999Z"
     and Time.toIsoInstant(-62198755200000) == "-000001-01-01T00:00:00.000Z")
 
-inKolkata = Time.fixedTimeZone(kolkata)
-
-test "the time-zone capability answers the zone a layer provides" = provide { inKolkata } in do {
-  zone <- timeZone.local(()),
+test "the time-zone capability answers the zone a layer provides" = provide { Time: Time.testLayer(kolkata) } in do {
+  zone <- Time.local(()),
   expect(Time.zoneId(zone) == "Asia/Kolkata" and Time.offsetAt(zone, 0) == 19800000)
 }

@@ -7,7 +7,7 @@
 -- note: design.md#server-host. quill/http, quill/sse, quill/json, quill/console and quill/bytes import no node: module, so a browser build accepts them; only quill/env and quill/process need a server.
 import "quill/prelude"
 import "quill/http" as Http
-import "quill/http" { http, Get }
+import "quill/http" { Get }
 import "quill/sse" as Sse
 import "quill/json" as Json
 import "quill/console" { console }
@@ -17,6 +17,6 @@ import "quill/stream" as Stream
 events = url -> do {
   value <- Json.parse("[1]"),
   console.log(Json.stringify(value)),
-  response <- http.send({ method: Get, url: url, headers: [], body: None }),
+  response <- Http.send({ method: Get, url: url, headers: [], body: None }),
   Stream.collect(Sse.decode(Http.text(response)))
 }

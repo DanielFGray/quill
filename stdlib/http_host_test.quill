@@ -4,12 +4,12 @@
 -- Run them with: quill test stdlib/http_host_test.quill
 import "quill/prelude"
 import "quill/http" as Http
-import "quill/http" { http, hostHttp, Get, Post, RequestFailed }
+import "quill/http" { Get, Post, RequestFailed }
 import "quill/stream" as Stream
 import "quill/sse" as Sse
 import "quill/resource" { scoped, makeDeferred, awaitDeferred, succeedDeferred, Deferred }
 import "quill/concurrency" { race }
-import "quill/clock" { clock, hostClock }
+import "quill/clock" as Clock
 
 import foreign js "node:http" {
   type Server,
@@ -51,8 +51,8 @@ import foreign js global {
 
 -- The echo server answers 201 with the method, the path and the x-quill header it
 -- received, and the request's body as its own.
-test "a request with headers and a body reaches a real server, and its response comes back" = provide { hostHttp } in withServer(echo, port -> scoped(do {
-  response <- http.send({
+test "a request with headers and a body reaches a real server, and its response comes back" = provide { Http: Http } in withServer(echo, port -> scoped(do {
+  response <- Http.send({
     method: Post,
     url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/echo?q=1",
     headers: [{ name: "X-Quill", value: "yes" }, { name: "Content-Type", value: "text/plain; charset=utf-8" }],
@@ -66,17 +66,17 @@ test "a request with headers and a body reaches a real server, and its response 
   expect(text == "héllo, wörld")
 }))
 
-test "a GET sends no body, and a 404 is a response, not a failure" = provide { hostHttp } in withServer(echo, port -> scoped(do {
-  response <- http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/missing", headers: [], body: None }),
+test "a GET sends no body, and a 404 is a response, not a failure" = provide { Http: Http } in withServer(echo, port -> scoped(do {
+  response <- Http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/missing", headers: [], body: None }),
   text <- bodyText(response),
   expect(response.status == 404),
   expect(Http.header(response, "x-method") == Some { value: "GET" }),
   expect(text == "")
 }))
 
-test "a refused connection fails with RequestFailed" = provide { hostHttp } in do {
+test "a refused connection fails with RequestFailed" = provide { Http: Http } in do {
   why <- match scoped(do {
-    response <- http.send({ method: Get, url: "http://127.0.0.1:1/", headers: [], body: None }),
+    response <- Http.send({ method: Get, url: "http://127.0.0.1:1/", headers: [], body: None }),
     ok("answered")
   }) {
     RequestFailed { url: url, message: message } -> ok(url)
@@ -89,15 +89,15 @@ test "a refused connection fails with RequestFailed" = provide { hostHttp } in d
 -- close is a Promise: a Deferred that only a host event completes reads to the
 -- scheduler as a fiber parked forever. Without the release the close never comes,
 -- and the race ends the wait at 10 s.
-test "the end of the sending scope stops reading the body and closes the connection" = provide { hostHttp, hostClock } in do {
+test "the end of the sending scope stops reading the body and closes the connection" = provide { Http: Http, Clock: Clock } in do {
   served <- makeDeferred(()),
   seen <- withServer(dribble(served), port -> do {
     first <- scoped(do {
-      response <- http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/", headers: [], body: None }),
+      response <- Http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/", headers: [], body: None }),
       Stream.collect(Stream.take(Http.body(response), 1))
     }),
     res <- awaitDeferred(served),
-    closed <- race(closing(res), do { clock.sleep(10000), ok(false) }),
+    closed <- race(closing(res), do { Clock.sleep(10000), ok(false) }),
     ok({ first: first, closed: closed })
   }),
   expect(textOf(joinBytes(seen.first), "utf8") == "first"),
@@ -108,15 +108,15 @@ test "the end of the sending scope stops reading the body and closes the connect
 -- 50 ms sleep, so it is interrupted while it waits for headers, and the server sees
 -- the connection close. Without the abort the host finishes the request on its own,
 -- the connection stays open, and the race ends the wait at 2 s.
-test "interrupting a send that waits for headers closes the connection" = provide { hostHttp, hostClock } in do {
+test "interrupting a send that waits for headers closes the connection" = provide { Http: Http, Clock: Clock } in do {
   served <- makeDeferred(()),
   seen <- withServer(silent(served), port -> do {
     lost <- race(do {
-      response <- http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/", headers: [], body: None }),
+      response <- Http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/", headers: [], body: None }),
       ok(false)
-    }, do { clock.sleep(50), ok(true) }),
+    }, do { Clock.sleep(50), ok(true) }),
     res <- awaitDeferred(served),
-    closed <- race(closing(res), do { clock.sleep(2000), ok(false) }),
+    closed <- race(closing(res), do { Clock.sleep(2000), ok(false) }),
     ok({ lost: lost, closed: closed })
   }),
   expect(seen.lost),
@@ -126,8 +126,8 @@ test "interrupting a send that waits for headers closes the connection" = provid
 -- The server writes an event stream in four writes, 20 ms apart, so they arrive as
 -- separate reads: one ends inside a field name, one inside the two bytes of "é",
 -- and the stream ends after its last blank line.
-test "a stream of server-sent events is read from a real server to its end" = provide { hostHttp, hostClock } in withServer(eventStream, port -> scoped(do {
-  response <- http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/events", headers: [{ name: "Accept", value: "text/event-stream" }], body: None }),
+test "a stream of server-sent events is read from a real server to its end" = provide { Http: Http, Clock: Clock } in withServer(eventStream, port -> scoped(do {
+  response <- Http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/events", headers: [{ name: "Accept", value: "text/event-stream" }], body: None }),
   events <- Stream.collect(Sse.decode(Http.text(response))),
   expect(Http.header(response, "content-type") == Some { value: "text/event-stream" }),
   expect(Array.map(events, e -> e.type) == ["ready", "message", "message"]),
@@ -191,7 +191,7 @@ closing = res -> do {
   }
 }
 
-eventStream : (Incoming, Outgoing) -> Effect<{ clock }, never, unit>
+eventStream : (Incoming, Outgoing) -> Effect<Clock, never, unit>
 eventStream = (req, res) -> do {
   whole <- ok(bytesOf(": hello\nevent: ready\ndata: {}\n\nda" ++ "ta: café\n\nid: 7\ndata: two\ndata: lines\n\n", "utf8")),
   sync(() -> {
@@ -202,11 +202,11 @@ eventStream = (req, res) -> do {
   -- The first 33 bytes end inside "data"; the "é" of café is bytes 40 and 41, and
   -- the second write ends between them.
   sendPart(res, cut(whole, 0, 33)),
-  clock.sleep(20),
+  Clock.sleep(20),
   sendPart(res, cut(whole, 33, 41)),
-  clock.sleep(20),
+  Clock.sleep(20),
   sendPart(res, cut(whole, 41, 60)),
-  clock.sleep(20),
+  Clock.sleep(20),
   ended <- sync(() -> endWith(res, cut(whole, 60, byteLength(whole)))),
   ok(())
 }

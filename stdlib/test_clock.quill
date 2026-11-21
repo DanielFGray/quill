@@ -1,4 +1,7 @@
--- A clock a test moves by hand. Time starts at 0 and passes only in adjust and
+-- A clock a test moves by hand, with Clock's members now and sleep and two of its own,
+-- adjust and setTime. A test supplies Clock's label with it and reads both labels from
+-- one build: provide { Clock: TestClock, TestClock: TestClock } in body
+-- (design.md#provide-a-module). Each build is a new clock. Time starts at 0 and passes only in adjust and
 -- setTime: both wait until no fiber is runnable, then wake the sleepers whose
 -- deadline has come, earliest first and in order of registration among equal
 -- deadlines, and wait again after each one. A fiber that a woken sleeper forks has
@@ -12,7 +15,6 @@
 -- Adapted from Effect 4.0.2 (revision f9f7a5a), packages/effect/src/testing/TestClock.ts.
 -- The notice is in THIRD_PARTY_NOTICES.md.
 import "quill/semaphore" { make, withPermit }
-import "quill/clock" { ClockSurface }
 import "quill/resource" { Deferred, makeDeferred, awaitDeferred, succeedDeferred }
 import runtime {
   pure OnInterrupt : (Effect<r, e, a>, unit -> Effect<r, never, unit>) -> Effect<r, e, a>,
@@ -22,39 +24,31 @@ import runtime {
 alias Sleeper = { at: int, seq: int, latch: Deferred<unit> }
 alias Schedule = { now: int, next: int, sleepers: Array<Sleeper> }
 
-pub alias TestClockSurface = {
-  adjust: int -> Effect<never, never, unit>,
-  setTime: int -> Effect<never, never, unit>
-}
+-- One adjust or setTime runs at a time, so two concurrent calls wake the sleepers in
+-- one total order.
+gate <- make(1)
+state <- ok(Ref.new({ now: 0, next: 0, sleepers: [] }))
 
-pub service testClock : TestClockSurface
+pub now : unit -> Effect<never, never, int>
+pub now = ignored -> ok(Ref.get(state).now)
 
--- Provide it with `provide { testClockLayer } in body`. Each provide makes a new
--- clock at time 0. One adjust or setTime runs at a time, so two concurrent calls
--- wake the sleepers in one total order.
-pub testClockLayer : Effect<never, never, { clock: ClockSurface, testClock: TestClockSurface }>
-testClockLayer = do {
-  gate <- make(1),
-  state <- ok(Ref.new({ now: 0, next: 0, sleepers: [] })),
-  ok({
-    clock: {
-      now: ignored -> ok(Ref.get(state).now),
-      sleep: ms -> sleep(state, ms)
-    },
-    testClock: {
-      adjust: ms -> withPermit(gate, do {
-        s <- ok(Ref.get(state)),
-        runTo(state, s.now + ms)
-      }),
-      setTime: target -> withPermit(gate, runTo(state, target))
-    }
-  })
-}
+pub sleep : int -> Effect<never, never, unit>
+pub sleep = ms -> register(state, ms)
 
--- A sleeper that is interrupted leaves the schedule, so a later adjust does not
--- complete a latch nobody waits on.
-sleep : (Ref<Schedule>, int) -> Effect<never, never, unit>
-sleep = (state, ms) -> if ms <= 0 then ok(()) else do {
+pub adjust : int -> Effect<never, never, unit>
+pub adjust = ms -> withPermit(gate, do {
+  s <- ok(Ref.get(state)),
+  runTo(state, s.now + ms)
+})
+
+pub setTime : int -> Effect<never, never, unit>
+pub setTime = target -> withPermit(gate, runTo(state, target))
+
+-- register puts a sleeper on the schedule and waits for its latch. A sleeper that
+-- is interrupted leaves the schedule, so a later adjust does not complete a latch
+-- nobody waits on.
+register : (Ref<Schedule>, int) -> Effect<never, never, unit>
+register = (state, ms) -> if ms <= 0 then ok(()) else do {
   s <- ok(Ref.get(state)),
   latch <- makeDeferred(()),
   entry <- ok({ at: s.now + ms, seq: s.next, latch: latch }),

@@ -2447,11 +2447,12 @@ a coherent surface, and adding a function does not add a capability.
 
 **Provisional. UNVALIDATED:** the checker and the emitter build this form, and a test
 program of four modules runs it under node (`TestResourceModulesRunUnderNode`), but no
-real program is written in it yet. `clock`, `process`,
-`http`, `env`, `console` and the time zone each write the same four parts by hand: a
-surface alias, a service with a default, a host layer and a test layer. Moving them and
-`program/posts` and `program/tasks` to module form validates this entry or changes it
-([a requirement is provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
+real program is written in it yet. The standard library's `quill/clock`,
+`quill/test_clock`, `quill/env`, `quill/http` and `quill/time` are in this form, and
+their tests pass. `quill/process` and `quill/console` still write four parts by hand: a
+surface alias, a service with a default, a host layer and a test layer. Moving those two
+and `program/posts` and `program/tasks` to module form validates this entry or changes
+it ([a requirement is provisional](#a-requirement-is-provisional-until-a-program-has-measured-it)).
 
 A function that touches the host or reads module state is a member of its module's
 service. The module is the service, its body is the default layer, and host authority
@@ -2510,8 +2511,14 @@ shows in R. So the type of a program lists everything the program can reach.
    reads would hold it. Prior art: Effect writes a layer on its tag class, as in
    `static layer = Layer.effect(this, ...)` and `Effect.Service<Self>()`
    ([Effect](https://github.com/Effect-TS/effect)), where `this` and `Self` name
-   the service the class declares. **Unmeasured cost:** a test layer in a production
-   module goes into the production bundle unless the bundler drops it as unused.
+   the service the class declares. **Measured, 2026-11-21:** a test layer in a production
+   module costs a bundled program nothing. A program that imports `quill/env` and calls
+   `Env.get`, built by `quill build` and bundled by `bun build --minify --target=node`
+   (bun 1.4.5), is 17,743 bytes (5,876 at `gzip -9 -n`) with `testLayer` and 17,739
+   (5,874) without it. bun drops the unused `testLayer`, and the 4 bytes are the
+   minifier joining two declarations differently. Unbundled, `quill/env.js` grows from
+   428 to 667 bytes. A heavy test layer moves to a sibling file only if a measurement
+   shows a bundler keeping it.
 3. <a id="memoized-defaults"></a>**The module body is the default layer, and a builder
    builds it once, before its body.** A module's build steps are its build, and what
    they make is module state. The build runs once per builder, and every member reads
@@ -2528,12 +2535,12 @@ shows in R. So the type of a program lists everything the program can reach.
    such as `pub cell = Ref.new(0)` (grammar.md S34).
    It runs on each build, so a `fresh(M)` build makes new module state. Every other
    top-level value is a constant, evaluated once when the module loads and shared by
-   every build. A top-level layer such as `hostClock`, which item 9 passes to a provide,
-   is a constant: to bind a layer makes an Effect value and runs nothing. This is the
-   split that member inference (item 1) already makes, since module state is what a
-   build step made. A builder builds the defaults that its body needs: `main` builds
-   once per run each label that is left in its body's R after every provide, a
-   `provide` builds the modules it is given ([layer
+   every build. A top-level layer such as `fixed = Env.testLayer(vars)`, which item 9
+   passes to a provide, is a constant: to bind a layer makes an Effect value and runs
+   nothing. This is the split that member inference (item 1) already makes, since
+   module state is what a build step made. A builder builds the defaults that its body
+   needs: `main` builds once per run each label that is left in its body's R after
+   every provide, a `provide` builds the modules it is given ([layer
    wiring](#layer-wiring)), and each `test` builds its own, so two tests share no state
    ([tests](#tests)). A module's own `main` and each of its own tests are builders of
    that module: they build its default before their body, a test builds it fresh, and
@@ -2664,24 +2671,28 @@ hand.
 
 ### Time is a clock capability
 
-`now`, `sleep` and timeouts need `clock` in R. `stdlib/clock.quill` declares
+`now`, `sleep` and timeouts need `Clock` in R. `stdlib/clock.quill` (`quill/clock`) is a
+module with two members,
 
-    pub alias ClockSurface = { now: unit -> Effect<never, never, int>, sleep: int -> Effect<never, never, unit> }
-    pub service clock : ClockSurface default hostClock
+    pub now : unit -> Effect<never, never, int>
+    pub sleep : int -> Effect<never, never, unit>
 
 with time in integer milliseconds since the epoch. A `sleep` of 0 or less completes at
-once. A program imports `clock` from that module, and the
-[default](#memoized-defaults) comes with it.
+once. A program imports the module as `import "quill/clock" as Clock` and writes
+`Clock.now(())`. The module's body is its [default](#memoized-defaults), so a program
+that provides nothing reads the host's time.
 
-1. **The real clock is a Quill default** ([resource modules](#resource-modules)): `hostClock`, a
-   layer over two runtime members, `Now` and `Sleep`. `Sleep` is a runtime effect member
-   that sets a timer in its registration and clears it in its cleanup, so an interrupt
-   cancels the timer. A Promise returned from a plain service member cannot cancel its
-   timer, because an interrupted fiber only stops waiting ([sync or
+1. **The real clock is the module's default** ([resource modules](#resource-modules)):
+   its members call two runtime members, `Now` and `Sleep`. `Sleep` is a runtime effect
+   member that sets a timer in its registration and clears it in its cleanup, so an
+   interrupt cancels the timer. A Promise returned from a plain service member cannot
+   cancel its timer, because an interrupted fiber only stops waiting ([sync or
    async](#sync-or-async)).
-2. **The test clock is Quill library code** (`stdlib/test_clock.quill`) over Ref,
-   Deferred and `stdlib/semaphore.quill`. `testClockLayer` provides both `clock` and
-   `testClock : { adjust, setTime }`, and each `provide` makes a new clock at time 0.
+2. **The test clock is Quill library code** (`stdlib/test_clock.quill`, `quill/test_clock`)
+   over Ref, Deferred and `stdlib/semaphore.quill`. It is a module whose members `now`,
+   `sleep`, `adjust` and `setTime` read its own module state, so it supplies two labels:
+   `provide { Clock: TestClock, TestClock: TestClock } in body` builds one clock at time
+   0 for both ([provide a module](#provide-a-module)).
    `sleep` registers a latch at `now + ms`, and a sleeper that is interrupted removes
    itself from the schedule. `adjust(ms)` and `setTime(t)` hold a one-permit semaphore,
    so concurrent calls wake sleepers in one total order. Each first waits with `Settle`,
@@ -2701,9 +2712,10 @@ once. A program imports `clock` from that module, and the
    has not finished, nothing is runnable, no settler waits and no host operation is
    outstanding; with a host operation outstanding the run waits. A lone settler is woken,
    not parked forever. Effect's TestClock instead logs a warning after one real second.
-5. **The host default has no Quill-side test.** A `test` body must have an empty R, so it
-   cannot read a defaulted service; `runtime/js/clock.test.js` covers `Now` and `Sleep`
-   with stubbed timers, and the cross-module default is covered by an emit test.
+5. **A test provides the host clock by name.** A test builds no default that reaches the
+   host (grammar.md S24), so a host test writes `provide { Clock: Clock }`, as
+   `stdlib/process_host_test.quill` does. `runtime/js/clock.test.js` covers `Now` and
+   `Sleep` with stubbed timers, and the cross-module default is covered by an emit test.
 
 Sources: Effect's [`TestClock.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/testing/TestClock.ts)
 and [`Semaphore.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Semaphore.ts)
@@ -2736,12 +2748,12 @@ day is it, for a person in a zone, and what is the day after it?
 2. **What each gets right for Quill.**
    - Temporal: the only ambient read is `Temporal.Now.timeZoneId()`; every other
      operation takes the zone as an argument. `quill/time` does the same. `inZone(ms,
-     zone)` is pure and takes the zone, and the host zone is the one `timeZone`
-     service below. Temporal also says the offset is a fact the time-zone database
+     zone)` is pure and takes the zone, and the host zone is the module's one
+     member, `local`, below. Temporal also says the offset is a fact the time-zone database
      holds (`getOffsetNanosecondsFor`), not something a library computes.
    - java.time: `LocalDate.toEpochDay` and `ofEpochDay` make a date a count of days from
      1970-01-01, which `Date` holds. `Clock` injection (`Clock.fixed`, `ZoneId.systemDefault`)
-     makes the host zone replaceable in a test, which `fixedTimeZone` does.
+     makes the host zone replaceable in a test, which `testLayer` does.
      The proleptic ISO calendar is the one calendar; so is Quill's.
    - Left out, on purpose: time of day, durations, `ZonedDateTime`, other calendars,
      and the conversion from a local date and time back to an instant. That conversion
@@ -2771,14 +2783,15 @@ day is it, for a person in a zone, and what is the day after it?
    ([speed and size first](#speed-and-size-first)). A browser host that lacks a zone
    answers `ZoneKnown` false, and a `Zone` can only be made by `utc`, `zoneNamed` or
    the host's own zone, so `ZoneOffset` never sees an unknown identifier.
-6. **The host zone is a capability.** `pub service timeZone : { local: unit -> Effect<never,
-   never, Zone> } default hostTimeZone`, the shape of [the clock](#clock-capability). A test
-   provides `fixedTimeZone(zone)`, so a test that depends on "today" holds on every
-   machine. `provide` takes a name, so a test binds the layer first
-   (`inKolkata = fixedTimeZone(kolkata)`, `provide { inKolkata } in ...`). As for the
-   clock, the host default has no Quill-side test, because a test body has an empty R;
-   `runtime/js/zone.test.js` covers it. The runtime contract here is those unit tests and
-   not `runtime/conformance/cases.json`, as for `Now` and `Sleep`.
+6. **The host zone is a capability.** `local : unit -> Effect<never, never, Zone>` is
+   the module's one member, and its default reads the host's zone, as [the
+   clock](#clock-capability) does. The pure exports stay direct calls with nothing in R
+   ([module members](#module-members)). A test provides `testLayer(zone)`, as `provide {
+   Time: Time.testLayer(kolkata) } in ...` ([Self](#self)), so a test that depends on
+   "today" holds on every machine. A test that reads the host's own zone provides the
+   default by name, `provide { Time: Time }`, as for the clock;
+   `runtime/js/zone.test.js` covers the runtime side. The runtime contract here is those
+   unit tests and not `runtime/conformance/cases.json`, as for `Now` and `Sleep`.
 7. **`IsoDate` moved here from `program/tasks`.** `type IsoDate = string where s ->
    isCalendarDay(s)` and `isCalendarDay` are `quill/time`'s, and so are the two
    functions that cross between a `Date` and a calendar-day string: `utcDay : IsoDate
@@ -2792,11 +2805,10 @@ day is it, for a person in a zone, and what is the day after it?
 8. **Names read under the `Time` namespace.** A file imports the module as
    `import "quill/time" as Time` and writes `Time.inZone` and `Time.utc`
    ([namespace imports](#namespace-imports)). A braced import of `IsoDate` or `Zone`
-   beside it keeps a type that recurs bare. No name carries the module as a prefix, so
-   none was renamed: `timeZone` is a service label and stays bare, `hostTimeZone` and
-   `fixedTimeZone` are its layers, named as `hostClock` is, and `TimeZoneSurface` is its
-   surface, named as `ClockSurface` is. `program/tasks/entry.quill` keeps its own
-   `isoDate`, `addDays` and `instant`, each a one-line call into the module.
+   beside it keeps a type that recurs bare. No name carries the module as a prefix: the
+   member is `Time.local` and its test layer is `Time.testLayer`.
+   `program/tasks/entry.quill` keeps its own `isoDate`, `addDays` and `instant`, each a
+   one-line call into the module.
 
 **Measured, 2026-11-19.** `quill check program/tasks/entry.quill` printed 7 diagnostics
 before (`Zone` undeclared, `Date` unbound four times, `Zone` unbound twice) and none
@@ -3179,7 +3191,7 @@ first user, and it validates or changes this entry.
    for a process that runs until it is killed and then ends as `Signaled { signal:
    "SIGKILL" }`. A script can read the command, and it can fail the spawn.
 10. **Tests.** `stdlib/process_test.quill` covers `run`, the cap, the time limit (under
-   [`testClockLayer`](#clock-capability)) and the scope's kill over the scripted
+   [`quill/test_clock`](#clock-capability)) and the scope's kill over the scripted
    process. `stdlib/process_host_test.quill` runs real processes under node: both
    outputs, the exit code, the explicit environment, stdin and cwd, a child that
    ignores a megabyte of stdin, a cap over 100,000 bytes, a death by signal, a spawn
@@ -3250,11 +3262,11 @@ own, so a body, a pipe and a file read are one type.
 
 **Provisional.** Validated by its tests; `program/evalbot` is the first user.
 
-`stdlib/http.quill` (`quill/http`) declares
+`stdlib/http.quill` (`quill/http`) is a module whose one member is `send`:
 
     pub alias Request = { method: Method, url: string, headers: Array<Header>, body: Option<string> }
     pub alias Response = { status: int, headers: Array<Header>, body: Effect<never, (BodyFailed), Step<bytes>> }
-    pub service http : { send: Request -> Effect<never, (RequestFailed), Response> } default hostHttp
+    pub send : Request -> Effect<never, (RequestFailed), Response>
 
 1. **`send` answers at the headers.** The Response comes as soon as the status and
    headers arrive. `body(response)` is the body as a [stream](#stream) of [`bytes`](#bytes), and
@@ -3272,13 +3284,14 @@ own, so a body, a pipe and a file read are one type.
    Go asks the caller to close `Response.Body`; here the scope does it. Measured in
    node 26.13.0: after `reader.cancel()`, the server's response reports `closed`.
    `stdlib/http_host_test.quill` proves it, and fails when the release does nothing.
-4. **The host default is `fetch`, in every host.** fetch refuses a body on GET and
+4. **The module's default is `fetch`, in every host.** fetch refuses a body on GET and
    HEAD, so the init with a body and the init without are two declarations of `fetch`
    ([JavaScript names](#js-names) are for overloads). A request body is text; a byte
    body waits for a program that sends one.
-5. **The test layer serves replies.** `testHttpLayer(request -> reply)` answers each
-   send with a status, headers and the body's chunks as `bytes`, so a test can cut a
-   character across chunks; it can read the request and fail it with `RequestFailed`.
+5. **The test layer serves replies.** `testLayer(request -> reply)`, provided as
+   `provide { Http: Http.testLayer(serve) }` ([Self](#self)), answers each send with a
+   status, headers and the body's chunks as `bytes`, so a test can cut a character
+   across chunks; it can read the request and fail it with `RequestFailed`.
 6. **Tests.** `stdlib/http_test.quill` covers the layer, `header`, and events read
    through `text` and `Sse.decode`. `stdlib/http_host_test.quill` starts a `node:http`
    server on a free port of 127.0.0.1 in each test: a POST with headers and a UTF-8
@@ -3369,13 +3382,15 @@ This is aeson's split of `eitherDecode` into parsing to a `Value` and `fromJSON`
 
 ### Reading an environment variable is a server capability
 
-`stdlib/env.quill` (`quill/env`) declares `pub service env : { get: string ->
-Effect<never, never, Option<string>> } default hostEnv`. `get` reads `process.env` at
-each call, and answers `None` for a variable the host does not set and `Some("")` for
-one set empty, as Go's [`os.LookupEnv`](https://pkg.go.dev/os@go1.27.4#LookupEnv) tells
-the two apart. `testEnvLayer(vars)` serves a fixed list. The module imports
-`node:process`, so a browser build refuses it ([S29](#server-host),
-`regress/host-browser-env-rejected.quill`). Typed configuration, as Effect's
+`stdlib/env.quill` (`quill/env`) is a module whose one member is `get : string ->
+Effect<never, never, Option<string>>`, and its default is the host. `get` reads
+`process.env` at each call, and answers `None` for a variable the host does not set
+and `Some("")` for one set empty, as Go's
+[`os.LookupEnv`](https://pkg.go.dev/os@go1.27.4#LookupEnv) tells the two apart.
+`testLayer(vars)` serves a fixed list, as `provide { Env: Env.testLayer(vars) }`
+([Self](#self)). The module imports `node:process`, so a browser build refuses it
+([S29](#server-host), `regress/host-browser-env-rejected.quill`). Typed configuration,
+as Effect's
 [`Config.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Config.ts)
 has, waits for a program that needs more than a string.
 
@@ -4718,8 +4733,8 @@ in the same way.
    the embedded `quill/<name>` modules may write the block (S28); a disk copy of a
    standard library file is an ordinary module and is refused. `import foreign js
    "quill/runtime"` is refused too (S28). `acquireRelease` is the core's runtime member,
-   not a compiler intrinsic. The clock's `Now` is an Effect, so `ClockSurface.now` returns
-   one. The decision and its council record are on task ts-474092.
+   not a compiler intrinsic. The clock's `Now` is an Effect, so the member `Clock.now`
+   returns one. The decision and its council record are on task ts-474092.
 2. <a id="effect-callbacks"></a>**A host callback is a plain function.** F1 refuses a
    host member whose callback returns Effect, so no dispatcher runs Quill Effects for
    the host. Effect enters a callback through a run form, and the callback is an

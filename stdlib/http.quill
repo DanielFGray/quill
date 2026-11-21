@@ -4,10 +4,11 @@
 -- server-sent events, is read as it comes. Any status is a Response: a 404 or a 500
 -- is the server's answer, not a failure of the request.
 --
--- The host default is the host's fetch, in every host. A Response belongs to the
+-- This module's default is the host's fetch, in every host. A Response belongs to the
 -- scope that sent it: when that scope closes, the host stops reading the body and
 -- lets go of the connection. A send that is interrupted before the headers arrive
--- aborts the host's fetch. testHttpLayer answers requests from a function instead.
+-- aborts the host's fetch. testLayer answers requests from a function instead:
+-- provide { Http: Http.testLayer(serve) } in body.
 import "quill/prelude"
 import "quill/stream" { Stream, Step, Chunk, End, fromPull }
 import "quill/bytes" { decodeText }
@@ -63,15 +64,6 @@ pub alias Response = {
   body: Effect<never, (BodyFailed), Step<bytes>>
 }
 
-pub alias HttpSurface = {
-  send: Request -> Effect<never, (RequestFailed), Response>
-}
-
-pub service http : HttpSurface default hostHttp
-
-pub hostHttp : Effect<never, never, { http: HttpSurface }>
-hostHttp = ok({ http: { send: fetchResponse } })
-
 -- body is the response body as a stream. Like process's accessors, it binds the
 -- field to a name before it uses it, so the stream's rows stay open for the caller.
 pub body = response -> {
@@ -94,10 +86,10 @@ header = (response, name) -> {
 -- sends, in order.
 pub alias Reply = { status: int, headers: Array<Header>, body: Array<bytes> }
 
--- testHttpLayer answers each request with the reply that serve gives for it, so a
+-- testLayer answers each request with the reply that serve gives for it, so a
 -- test can read the request, and fail it with RequestFailed.
-pub testHttpLayer : (Request -> Effect<never, (RequestFailed), Reply>) -> Effect<never, never, { http: HttpSurface }>
-testHttpLayer = serve -> ok({ http: { send: request -> do {
+pub testLayer : (Request -> Effect<never, (RequestFailed), Reply>) -> Effect<never, never, { Self }>
+testLayer = serve -> ok({ Self: { send: request -> do {
   reply <- serve(request),
   left <- ok(Ref.new(reply.body)),
   ok({ status: reply.status, headers: reply.headers, body: replyPull(left) })
@@ -117,10 +109,10 @@ replyPull = left -> do {
   }
 }
 
--- fetchResponse sends the request and registers the body's release on the current
+-- send sends the request and registers the body's release on the current
 -- scope. A response with no body (a HEAD, a 204) has a pull that answers End.
-fetchResponse : Request -> Effect<never, (RequestFailed), Response>
-fetchResponse = request -> do {
+pub send : Request -> Effect<never, (RequestFailed), Response>
+send = request -> do {
   answer <- match start(request) {
     JsError { message: why } -> err(RequestFailed { url: request.url, message: why })
   },

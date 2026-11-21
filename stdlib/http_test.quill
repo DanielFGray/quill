@@ -3,7 +3,7 @@
 -- stdlib/http_host_test.quill sends real requests to a local server.
 import "quill/prelude"
 import "quill/http" as Http
-import "quill/http" { http, testHttpLayer, Request, Reply, Get, Post, RequestFailed }
+import "quill/http" { Request, Reply, Get, Post, RequestFailed }
 import "quill/bytes" { encode }
 import "quill/sse" as Sse
 import "quill/stream" as Stream
@@ -12,41 +12,41 @@ import "quill/resource" { scoped }
 request : Request
 request = { method: Post, url: "https://chat.example/api", headers: [{ name: "Authorization", value: "Bearer t" }], body: Some { value: "{}" } }
 
-test "the layer answers with the reply serve gives, and serve reads the request" = provide { web: testHttpLayer(r -> ok({
+test "the layer answers with the reply serve gives, and serve reads the request" = provide { Http: Http.testLayer(r -> ok({
   status: 201,
   headers: [{ name: "Content-Type", value: "text/plain" }],
   body: [encode(r.url), encode(" "), encode(Option.getOrElse(r.body, ""))]
 })) } in scoped(do {
-  response <- http.send(request),
+  response <- Http.send(request),
   texts <- Stream.collect(Http.text(response)),
   expect(response.status == 201),
   expect(String.join(texts, "") == "https://chat.example/api {}")
 })
 
-test "header compares names without case, and answers None for a missing one" = provide { web: testHttpLayer(r -> ok({
+test "header compares names without case, and answers None for a missing one" = provide { Http: Http.testLayer(r -> ok({
   status: 200,
   headers: [{ name: "Content-Type", value: "text/event-stream" }],
   body: []
 })) } in scoped(do {
-  response <- http.send(request),
+  response <- Http.send(request),
   expect(Http.header(response, "content-type") == Some { value: "text/event-stream" }),
   expect(Http.header(response, "x-missing") == None)
 })
 
-test "a stream of events reads through text and Sse.decode" = provide { web: testHttpLayer(r -> ok({
+test "a stream of events reads through text and Sse.decode" = provide { Http: Http.testLayer(r -> ok({
   status: 200,
   headers: [],
   body: [encode("event: ready\ndata: {}\n\nda"), encode("ta: h"), encode("i\n\n")]
 })) } in scoped(do {
-  response <- http.send({ method: Get, url: "https://chat.example/events", headers: [], body: None }),
+  response <- Http.send({ method: Get, url: "https://chat.example/events", headers: [], body: None }),
   events <- Stream.collect(Sse.decode(Http.text(response))),
   expect(Array.map(events, e -> e.type) == ["ready", "message"]),
   expect(Array.map(events, e -> e.data) == ["{}", "hi"])
 })
 
-test "a request serve fails ends with RequestFailed" = provide { web: testHttpLayer(r -> err(RequestFailed { url: r.url, message: "refused" })) } in do {
+test "a request serve fails ends with RequestFailed" = provide { Http: Http.testLayer(r -> err(RequestFailed { url: r.url, message: "refused" })) } in do {
   why <- match scoped(do {
-    response <- http.send(request),
+    response <- Http.send(request),
     ok("answered")
   }) {
     RequestFailed { url: url, message: message } -> ok(message)

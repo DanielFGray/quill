@@ -8,9 +8,9 @@
 -- host: browser
 -- note: design.md#env-capability and design.md#server-host. quill/env reads the host's variables through node:process, so a browser build refuses an import of it, at the import. A server build, the default, accepts the same file.
 import "quill/prelude"
-import "quill/env" { env }
+import "quill/env" as Env
 
 main = do {
-  token <- env.get("TOKEN"),
+  token <- Env.get("TOKEN"),
   ok(Option.isSome(token))
 }
