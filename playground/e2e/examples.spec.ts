@@ -40,6 +40,22 @@ for (const { key, definition } of examples.toSorted(
   });
 }
 
+// A link with no hash opens the first example by order, which is Launch control.
+test("the playground opens on the first example", async ({ page }) => {
+  const [first] = examples.toSorted(
+    (left, right) => left.definition.order - right.definition.order,
+  );
+  expect(first?.key).toBe("launch");
+  await checkExample(page, first!.definition, async () => {
+    await page.goto("/");
+    await expect(
+      page
+        .getByRole("region", { name: "Example readme" })
+        .getByRole("heading", { name: "Launch control" }),
+    ).toBeVisible();
+  });
+});
+
 test("switching to an example without a README removes the previous README", async ({ page }) => {
   await page.goto("/");
   const select = page.getByRole("combobox", { name: "Load an example" });

@@ -6,7 +6,7 @@ export default defineExample({
   title: "Launch control",
   summary:
     "Refined types the checker proves, a launch rule the engine demands, and sensors read at once.",
-  order: 35,
+  order: 0,
   checks: [
     outcome({
       exit: "success",

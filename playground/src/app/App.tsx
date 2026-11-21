@@ -26,7 +26,7 @@ import type { Session } from "./session";
 import { useTheme } from "./theme";
 import "./app.css";
 
-export function App(props: { initial: Session; runtime: AppRuntime }) {
+export function App(props: { initial: Session; initialReadme: string; runtime: AppRuntime }) {
   useTheme();
   // The workspace is built once, from the session the page opened with.
   const workspace = createWorkspace(props.initial, props.runtime);
@@ -47,7 +47,7 @@ export function App(props: { initial: Session; runtime: AppRuntime }) {
   };
   const [selectedTrace, setSelectedTrace] = createSignal<number | undefined>(undefined);
   // The open example's README as Markdown, or "" when it holds none.
-  const [readme, setReadme] = createSignal("");
+  const [readme, setReadme] = createSignal(props.initialReadme);
   const traces = createMemo(() => {
     const state = runner.state();
     const settled = workspace.settled();
