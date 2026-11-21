@@ -27,8 +27,8 @@ func TestCoreDiagnosticUsesItsEditedSourceInTextAndJSON(t *testing.T) {
 	coreSource = edited
 	files := []inspect.SourceFile{{Name: "user.quill", Source: "main = ok(1)\n"}}
 	result := inspect.Compile(inspect.Input{
-		Files:         files,
-		CheckerConfig: checker.Config{CoreSource: coreSource},
+		Files:      files,
+		CoreSource: coreSource,
 	})
 	if len(result.Diagnostics) == 0 {
 		t.Fatal("edited core produced no diagnostic")

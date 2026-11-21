@@ -80,13 +80,13 @@ type Input struct {
 	Checked bool `json:"checked,omitempty"`
 	// CheckInt checks int arithmetic results in emitted modules.
 	CheckInt bool `json:"checkInt,omitempty"`
-	// Host is the host the emitted modules run in. The playground sends "browser", which
-	// refuses a module that needs a server host (S29); left out, it is a server host,
-	// node or bun. It overrides CheckerConfig.Host, which a JSON request cannot reach.
+	// Host is the host the emitted modules run in, and the one place a caller sets it.
+	// The playground sends "browser", which refuses a module that needs a server host
+	// (S29); left out, it is a server host, node or bun.
 	Host checker.Host `json:"host,omitempty"`
-	// CheckerConfig carries per-compile checker options. It is process-local:
-	// the trace writer is not part of the JSON request or response.
-	CheckerConfig checker.Config `json:"-"`
+	// CoreSource replaces the embedded core's source for one compile. It is
+	// process-local: a JSON request cannot carry it.
+	CoreSource string `json:"-"`
 }
 
 // SourceFile is one module's name and text.
@@ -224,8 +224,7 @@ func assemble(in Input) (Result, Gaps, []emit.Unlowerable) {
 		return result, gaps, nil
 	}
 
-	config := in.CheckerConfig
-	config.Host = in.Host
+	config := checker.Config{CoreSource: in.CoreSource, Host: in.Host}
 	programs, diags := config.CheckAll(parsed)
 	for _, d := range diags {
 		result.Diagnostics = append(result.Diagnostics, checkDiagnostic(d))

@@ -27,7 +27,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"quill/internal/checker"
 	"quill/internal/inspect"
 	"quill/internal/modulepath"
 )
@@ -82,7 +81,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "usage: quill check [-json] <entry.quill>...")
 			os.Exit(2)
 		}
-		results, err := checkWithConfig(flags.Args(), checker.Config{})
+		results, err := check(flags.Args())
 		if err == nil {
 			for _, result := range results {
 				recordRun("check", result.entry, outcomeOf(result.diagnostics), result.diagnostics)
@@ -165,10 +164,6 @@ type entryCheck struct {
 // outcome, in the order given. A program with diagnostics is a result, not an error.
 // The error is for a failure to read an entry or an import.
 func check(entries []string) ([]entryCheck, error) {
-	return checkWithConfig(entries, checker.Config{})
-}
-
-func checkWithConfig(entries []string, config checker.Config) ([]entryCheck, error) {
 	entries = uniqueEntries(entries)
 	results := make([]entryCheck, 0, len(entries))
 	for _, entry := range entries {
@@ -176,7 +171,7 @@ func checkWithConfig(entries []string, config checker.Config) ([]entryCheck, err
 		if err != nil {
 			return nil, err
 		}
-		result := inspect.Compile(inspect.Input{Files: files, CheckerConfig: config})
+		result := inspect.Compile(inspect.Input{Files: files})
 		results = append(results, entryCheck{entry: entry, files: files, diagnostics: result.Diagnostics, obligations: result.Obligations})
 	}
 	return results, nil
