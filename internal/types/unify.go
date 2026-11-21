@@ -62,7 +62,7 @@ func (u *Unifier) UnifyTypes(left, right []Type) error {
 		if err != nil {
 			u.rewind(mark)
 			if m, ok := err.(*MismatchError); ok {
-				return &MismatchError{Left: left[i], Right: right[i], Path: m.Path, Reason: m.Reason, constraint: m.constraint}
+				return &MismatchError{Left: left[i], Right: right[i], Path: m.Path, Reason: m.Reason, constraint: m.constraint, modules: m.modules}
 			}
 			return err
 		}
@@ -165,10 +165,12 @@ type MismatchError struct {
 	// constraint is the id of the Distinct constraint whose failure this is, and
 	// nil for any other failure (cases.go).
 	constraint *int
+	// modules names the module labels of the pair as the checked file does.
+	modules ModuleNames
 }
 
 func (e *MismatchError) Error() string {
-	return Print(e.Left) + " and " + Print(e.Right) + " do not unify" + e.Detail()
+	return e.modules.Print(e.Left) + " and " + e.modules.Print(e.Right) + " do not unify" + e.Detail()
 }
 
 // Detail is the position and reason suffix of the message: ", at <path>" for each
@@ -255,7 +257,7 @@ func (u *Unifier) unify(left, right Type) error {
 		if other, _, ok := NamedOuter(right); ok && other == refined {
 			return nil
 		}
-		return u.mismatch(refined.Name + " is a refined type and does not unify with " + Print(right))
+		return u.mismatch(refined.Name + " is a refined type and does not unify with " + u.Modules.Print(right))
 	}
 	if _, _, ok := NamedOuter(right); ok {
 		return u.kindMismatch(left, right)
@@ -269,10 +271,10 @@ func (u *Unifier) unify(left, right Type) error {
 		if isInline && Equal(left, right) {
 			return nil
 		}
-		return u.mismatch("an inline refinement does not unify with " + Print(right))
+		return u.mismatch("an inline refinement does not unify with " + u.Modules.Print(right))
 	}
 	if _, _, ok := WhereOuter(right); ok {
-		return u.mismatch("an inline refinement does not unify with " + Print(left))
+		return u.mismatch("an inline refinement does not unify with " + u.Modules.Print(left))
 	}
 	if u.seenPair(left, right) {
 		return nil
@@ -289,7 +291,7 @@ func (u *Unifier) unifyApplyVar(left ApplyVar, right Type) error {
 	}
 	if app, ok := right.(Apply); ok {
 		if len(app.Args) < len(left.Args) {
-			return u.mismatch(Print(app) + " has fewer arguments than " + Print(left))
+			return u.mismatch(u.Modules.Print(app) + " has fewer arguments than " + u.Modules.Print(left))
 		}
 		fixed := len(app.Args) - len(left.Args)
 		if err := u.kinds.unify(u.kinds.variable(left.Head.Name), constructorKind(app.Con, fixed)); err != nil {
@@ -340,7 +342,7 @@ func (u *Unifier) unifyApplyVar(left ApplyVar, right Type) error {
 
 func (u *Unifier) checkPartial(app Apply, count int) error {
 	if count > len(app.Con.Params) {
-		return u.mismatch(Print(app) + " has more arguments than " + app.Con.Name + " takes")
+		return u.mismatch(u.Modules.Print(app) + " has more arguments than " + app.Con.Name + " takes")
 	}
 	for i := 0; i < count; i++ {
 		got, err := u.typeKind(app.Args[i])
@@ -471,7 +473,7 @@ func (u *Unifier) SettlePreconditions() []PreconditionMismatch {
 	var failed []PreconditionMismatch
 	for _, d := range deferred {
 		if reason, _ := u.preconditionDifference(d.left, d.right); reason != "" {
-			failed = append(failed, PreconditionMismatch{Site: d.site, Err: &MismatchError{Left: d.left, Right: d.right, Reason: reason}})
+			failed = append(failed, PreconditionMismatch{Site: d.site, Err: &MismatchError{Left: d.left, Right: d.right, Reason: reason, modules: u.Modules}})
 		}
 	}
 	return failed
@@ -681,7 +683,7 @@ func (u *Unifier) unifyRows(left, right Type) error {
 	leftRest, leftGrows := a.rest.(RowVar)
 	rightRest, rightGrows := b.rest.(RowVar)
 	if (len(onlyRight) > 0 && !leftGrows) || (len(onlyLeft) > 0 && !rightGrows) {
-		return u.mismatch(strayedLabels(onlyLeft, onlyRight))
+		return u.mismatch(u.strayedLabels(onlyLeft, onlyRight))
 	}
 
 	// One row variable standing for the rest of both rows. A label one row holds and
@@ -1038,7 +1040,7 @@ func (u *Unifier) adjustVar(target *variable, t Type, seen map[any]bool) error {
 			kind = "a row"
 		}
 		return u.mismatch(
-			Print(target.typ()) + " occurs in its binding, which would make " + kind + " contain itself")
+			u.Modules.Print(target.typ()) + " occurs in its binding, which would make " + kind + " contain itself")
 	}
 	if v.rigid && v.level > target.level {
 		return u.escapeMismatch(v, target)
@@ -1064,19 +1066,19 @@ func (u *Unifier) adjustVar(target *variable, t Type, seen map[any]bool) error {
 // them names the types it is about, and none of them is an error string from
 // further down that has lost the position it was found at.
 func (u *Unifier) mismatch(reason string) error {
-	return &MismatchError{
-		Left:   u.outer,
-		Right:  u.outerRight,
-		Path:   slices.Clone(u.pos),
-		Reason: reason,
-	}
+	return u.mismatchAt(slices.Clone(u.pos), reason)
+}
+
+// mismatchAt is the error for the pair Unify was given, failed at path.
+func (u *Unifier) mismatchAt(path []string, reason string) *MismatchError {
+	return &MismatchError{Left: u.outer, Right: u.outerRight, Path: path, Reason: reason, modules: u.Modules}
 }
 
 // kindMismatch is the reason for two types of different kinds, such as a named
 // type and a built-in type. The printed types do not say which kind each one is,
 // so the reason names both.
 func (u *Unifier) kindMismatch(left, right Type) error {
-	return u.mismatch(Print(left) + " is " + kindName(left) + " and " + Print(right) + " is " + kindName(right))
+	return u.mismatch(u.Modules.Print(left) + " is " + kindName(left) + " and " + u.Modules.Print(right) + " is " + kindName(right))
 }
 
 // kindName says what a type is, in the words a Quill source file uses.
@@ -1125,8 +1127,8 @@ func (u *Unifier) off() {
 // a user sees when they provide the wrong thing. The message names every such
 // label, because naming only the first leaves the reader to run the compiler
 // again to find the rest.
-func strayedLabels(expected, found []Entry) string {
-	left, right := strings.Join(printedLabels(expected), ", "), strings.Join(printedLabels(found), ", ")
+func (u *Unifier) strayedLabels(expected, found []Entry) string {
+	left, right := strings.Join(u.printedLabels(expected), ", "), strings.Join(u.printedLabels(found), ", ")
 	if left == "" {
 		left = "none"
 	}
@@ -1138,10 +1140,10 @@ func strayedLabels(expected, found []Entry) string {
 
 // printedLabels is each label as a message names it: a module label under its
 // module's name, not its path (design.md#r-is-written-as-a-union).
-func printedLabels(entries []Entry) []string {
+func (u *Unifier) printedLabels(entries []Entry) []string {
 	labels := labelsOf(entries)
 	for i, label := range labels {
-		if name, isModule := ModuleBaseName(label); isModule {
+		if name, isModule := u.Modules.Module(label); isModule {
 			labels[i] = name
 		}
 	}
@@ -1164,14 +1166,14 @@ func positionName(con Con, i int) string {
 // whatever type the caller chooses, so the definition that declares it cannot
 // fix it to one.
 func (u *Unifier) rigidMismatch(v *variable) error {
-	return u.mismatch(Print(v.typ()) + " is declared in the signature and stands for any type the caller chooses")
+	return u.mismatch(u.Modules.Print(v.typ()) + " is declared in the signature and stands for any type the caller chooses")
 }
 
 // escapeMismatch is the error for binding an older flexible variable to a type
 // that holds a younger skolem: the skolem would outlive the definition that
 // declares it.
 func (u *Unifier) escapeMismatch(skolem, older *variable) error {
-	return u.mismatch(Print(skolem.typ()) + " is declared by an inner definition and cannot escape into " + Print(older.typ()))
+	return u.mismatch(u.Modules.Print(skolem.typ()) + " is declared by an inner definition and cannot escape into " + u.Modules.Print(older.typ()))
 }
 
 // unifyCase unifies a plain type with a union: the union's row closes to the one
@@ -1181,7 +1183,7 @@ func (u *Unifier) escapeMismatch(skolem, older *variable) error {
 func (u *Unifier) unifyCase(t Type, union UnionType) error {
 	label, ok := CaseLabel(t)
 	if !ok {
-		return u.mismatch(Print(t) + " has no tag at run time, so it cannot be a case of " + Print(union))
+		return u.mismatch(u.Modules.Print(t) + " has no tag at run time, so it cannot be a case of " + u.Modules.Print(union))
 	}
 	return u.unifyRows(union.Row(), Case(label, t, RowEmpty{}))
 }

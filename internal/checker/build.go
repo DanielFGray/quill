@@ -34,17 +34,25 @@ func (c *Checker) checkBuildStep(d *syntax.BuildStepDecl) Binding {
 	return Binding{Name: d.Name, Type: c.u.Resolve(effect), Value: e}
 }
 
-// composeBuild puts the module's build into each of its own builders. Main and each
-// test run every build step before their body, so the steps' requirements and errors
-// are theirs: a step's error is main's to handle (S4) and enters a test's E, and a
-// step's needs join each builder's R (design.md#build-failure, design.md#memoized-defaults).
-func (c *Checker) composeBuild(program *Program, declarations []syntax.Decl) {
-	if len(program.BuildSteps) == 0 {
-		return
-	}
+// composeBuild puts the module's build into each of its own builders. The build is
+// each `name <- effect` and, in a resource module, each value member inference found
+// to make module state, such as `cell = Ref.new(0)`, which then runs at build and not
+// at load. A module with no member and no `<-` step is no resource module, so such a
+// value is a constant of it (design.md#build-steps). Main and each test run the build
+// before their body, so the `<-` steps' requirements and errors are theirs: a step's
+// error is main's to handle (S4) and enters a test's E, and a step's needs join each
+// builder's R (design.md#build-failure, design.md#memoized-defaults).
+func (c *Checker) composeBuild(program *Program, file *syntax.File) {
+	declarations := file.Declarations[len(c.core):]
 	steps := map[string]bool{}
 	for _, step := range program.BuildSteps {
 		steps[step.Name] = true
+	}
+	if len(steps) > 0 || c.exportsMember(file) {
+		maps.Copy(steps, c.state.members.buildSteps)
+	}
+	if len(steps) == 0 {
+		return
 	}
 	reaches := reaching(declarations, steps)
 	for _, binding := range program.Bindings {
@@ -82,6 +90,17 @@ func (c *Checker) composeBuild(program *Program, declarations []syntax.Decl) {
 	for i := range program.Tests {
 		program.Tests[i].Type = c.u.Resolve(built(program.Tests[i].Type))
 	}
+}
+
+// exportsMember reports whether the file exports a member, which makes it a resource
+// module (design.md#module-members).
+func (c *Checker) exportsMember(file *syntax.File) bool {
+	for name := range publicNames(file) {
+		if c.state.members.members[name] {
+			return true
+		}
+	}
+	return false
 }
 
 // refuseCallsWithoutDefault reports S33 where the module's own main or test reaches
@@ -201,15 +220,15 @@ func (c *Checker) refuseHostDefaultsInTests(tests []Test) {
 			if service := c.services[extend.Label]; service.defaultLayer != "" && service.hostFree {
 				continue
 			}
-			c.report(test.Span, test.Name, "S24: test "+strconv.Quote(test.Name)+" needs "+labelName(extend.Label)+", and a test runs with no host, so it builds only a default that reaches no host; supply it with provide", nil, nil)
+			c.report(test.Span, test.Name, "S24: test "+strconv.Quote(test.Name)+" needs "+c.labelName(extend.Label)+", and a test runs with no host, so it builds only a default that reaches no host; supply it with provide", nil, nil)
 		}
 	}
 }
 
 // labelName is a label as a diagnostic names it: a service by its name, a module by
-// the name the printer gives it (types.ModuleBaseName).
-func labelName(label string) string {
-	if name, isModule := types.ModuleBaseName(label); isModule {
+// the name this file prints it under.
+func (c *Checker) labelName(label string) string {
+	if name, isModule := c.scope.moduleNames.Module(label); isModule {
 		return name
 	}
 	return label

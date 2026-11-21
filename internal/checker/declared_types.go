@@ -139,6 +139,10 @@ func (c *Checker) validateTypeStructureWithArity(t types.Type, span syntax.Span,
 				c.report(span, entry.Label, "S12: duplicate row label", nil, nil)
 			}
 			seen[entry.Label] = true
+			if message, unknown := c.unknownModuleLabel(entry); unknown {
+				c.report(span, entry.Label, message, nil, nil)
+				continue
+			}
 			c.validateTypeStructureWithArity(entry.Type, span, allowPartial)
 		}
 	case types.RowCase:
@@ -181,7 +185,7 @@ func (c *Checker) checkPredicate(base types.Type, binder string, predicate synta
 	c.bindLocal(locals, binder, base)
 	checked := c.infer(predicate, locals, nil)
 	if !types.Equal(c.u.Resolve(checked.Info().Type), types.Bool) {
-		c.report(span, binder, "refinement predicate must be bool, got "+types.Print(c.u.Resolve(checked.Info().Type)), nil, nil)
+		c.report(span, binder, "refinement predicate must be bool, got "+c.print(c.u.Resolve(checked.Info().Type)), nil, nil)
 	}
 	return checked
 }

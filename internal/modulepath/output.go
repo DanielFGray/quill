@@ -57,9 +57,27 @@ func OutputNames(names []string) (map[string]string, error) {
 // Specifier is the JavaScript target relative to its importer. The common-root
 // output mapping preserves this distance for absolute and relative source names.
 func Specifier(importer, target string) (string, error) {
+	return relativeTo(importer, Stem(target)+".js")
+}
+
+// ImportPath is the path importer writes to import target, the inverse of Resolve:
+// an embedded module by its name, any other relative to the importer's directory.
+func ImportPath(importer, target string) string {
+	if syntax.EmbeddedName(target) {
+		return target
+	}
+	relative, err := relativeTo(importer, target)
+	if err != nil {
+		return target
+	}
+	return relative
+}
+
+// relativeTo is path relative to the directory of importer, as an import writes it:
+// with `./` before a path that does not leave the directory.
+func relativeTo(importer, path string) (string, error) {
 	directory := filepath.Dir(rooted(importer))
-	path := rooted(Stem(target) + ".js")
-	relative, err := filepath.Rel(directory, path)
+	relative, err := filepath.Rel(directory, rooted(path))
 	if err != nil {
 		return "", err
 	}

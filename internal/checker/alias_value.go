@@ -56,7 +56,7 @@ func (c *Checker) valueArguments(alias string, info aliasInfo, args []types.Type
 		variable, isName := args[i].(types.Var)
 		if !isName {
 			names[param.Name] = param.Name
-			c.slotProblem("alias " + alias + " takes a value in slot " + param.Name + ": write a name in scope there, not " + types.Print(args[i]))
+			c.slotProblem("alias " + alias + " takes a value in slot " + param.Name + ": write a name in scope there, not " + c.print(args[i]))
 			continue
 		}
 		name := variable.Name[strings.LastIndexByte(variable.Name, '/')+1:]
@@ -78,7 +78,7 @@ func (c *Checker) checkValueSlot(alias string, param types.Param, name string) {
 		}
 		want := c.u.Unqualified(c.expandAliases(param.Value))
 		if got := c.u.Unqualified(c.expandAliases(have)); !types.Equal(got, want) {
-			c.slotProblem("alias " + alias + " takes " + param.Name + " of type " + types.Print(want) + ", and " + name + " is " + types.Print(got))
+			c.slotProblem("alias " + alias + " takes " + param.Name + " of type " + c.print(want) + ", and " + name + " is " + c.print(got))
 		}
 		return
 	}

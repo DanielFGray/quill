@@ -253,9 +253,10 @@ VarName last as its tail: `Effect<Clock | r, e, a>` needs the module the file im
 `as Clock`. `never` there is the empty record, and `{}` is refused. A service label is
 written in braces, as the whole R, and a union holds no brace part
 (design.md#r-is-written-as-a-union). An UpperName key in a record type (P21, P25a) or a
-record literal (P44b) is a module, keyed by its identity: it names a namespace the file
-imports, and `{ Clock }` alone in a type is the module with its surface
-(design.md#label-shorthand).
+record literal (P44b) is a module, keyed by its identity, and `{ Clock }` alone in a type
+is the module with its surface (design.md#label-shorthand). A field name is lower case,
+so the parser reads every UpperName in these places as a module; that a namespace of the
+file names it is a check (S15).
 
 **An open row's tail carries a lacks-set (design.md#r-lacks-set).** Every row variable has a set of
 labels it must not contain, and in `{ io: Io | r }` that set is `{ io }`: the
@@ -374,7 +375,16 @@ P19m RuntimeDecl   ::= [ "pub" ] "import" "runtime"
                     "{" [ RuntimeMember { "," RuntimeMember } [ "," ] ] "}"
 P19n RuntimeMember ::= "type" UpperName [ TypeParams ]
                     | [ "pure"~ ] ( LowerName | UpperName ) ":" Type [ ForeignAlias ]
+P19s Self          ::= "Self"
 ```
+
+**`Self`** (P19s) is the UpperName a module writes its own label by, and it is written
+only as a record key: `{ Self }` or `{ Self: Type }` in a record type (P21, P25a), and
+`{ Self: value }` in a record literal (P44b, P45b), as in
+`pub testLayer : Array<Var> -> Effect<never, never, { Self }>`. It is reserved, so the
+parser refuses it in every other place: as a type, a value, a pattern, a part of a
+union R, a declared name, a namespace (P19p) or an imported name (P19c)
+(design.md#self). That the module has members is a check (S15).
 
 A function is a value binding whose right side is a lambda (P17, P31). There is
 no `def` and no separate function declaration, because a function has no other
@@ -776,10 +786,12 @@ qualifier without adding a second selection grammar.
 
 A Quill default is an Effect whose R record lists its dependencies and whose A
 record provides one or more services. Supply is decided in this order: an enclosing
-`provide` first, then the declaration's default, then the host. The default is
-built the first time any fiber reads the service, once per run, and released when
-main ends. An untaken branch that never reads it builds nothing. Its dependencies
-can come from host services or other defaults, built on demand the same way. A
+`provide` first, then the declaration's default, then the host. A builder builds
+each default its R holds before its body starts, in dependency order, once per run,
+and releases each in reverse order when the body ends: `main` and each `test` do the
+same (design.md#memoized-defaults). A default is built also when only an untaken
+branch reads its label. Its dependencies can come from host services or other
+defaults, built before it the same way. A
 `provide` layer has the same design.md#layer-is-an-effect shape, `Effect<Needs, e, { Provides }>`; it is
 not a function. The checker wires layer requirements to matching output labels,
 orders those layers, and leaves other requirements in R. Explicitly provided
@@ -1504,7 +1516,7 @@ S7   Types, constructors, values, and service names share one flat namespace per
      or an error, which have no members. One named like a protocol or a value
      of record type, which have members (`Sized.size`,
      `String.length`, `Option.map`, `Port.check`), is an error, and so is one
-     namespace for two modules. Its
+     namespace for two modules or two namespaces for one module. Its
      qualified names (P2a) are keys of their own and shadow nothing.
 S8   Field access applies to a record value and to a single-constructor ADT
      value. Not to a multi-constructor ADT.
@@ -1546,10 +1558,17 @@ S15  Every name in a braced ImportDecl refers to a `pub` declaration of the targ
      imports bring at different identities is unbound, and a use of it is
      rejected. A qualified name `Ns.name` refers to a `pub` declaration of the
      module imported as `Ns`; a member that is missing or not `pub` is rejected,
-     and the report quotes the import's path. A namespace alone as a type is
+     and the report quotes the import's path. A module written in R, in a record
+     type key or in a record literal key (P24a, P21, P25a, P44b) is a namespace of
+     the file whose module has members; any other is rejected, and the report
+     quotes the import's path when the namespace names a module with no members
+     (design.md#module-label). A namespace alone as a type is
      rejected (S11). A namespace alone as a value is its module's default layer, so
      it is accepted only for a module that has a default (design.md#provide-a-module);
-     any other is rejected.
+     any other is rejected. `Self` (P19s) in those keys is this file's own module, and
+     it is accepted only when the module has members. A member whose value reads a
+     value whose signature writes `{ Self }` is rejected, because the surface it reads
+     would hold it.
 S16  An import path is a StringLit resolved relative to the directory of the
      importing file's path. The module's identity is that resolved path. There
      is no declared module name distinct from the path.
@@ -1560,9 +1579,13 @@ S18  `provide` requires a closed record of layers. Each layer is an Effect with
      graph edges; the graph must be acyclic and layers build in dependency order.
      Matching services are removed from the provided Effect's R after types
      unify. Other R requirements remain, and what remains in main's R and needs
-     the host is the host contract (section 4). A record entry may be a module in
-     place of a layer: its default is the layer. A build that can fail adds its
-     error to the provide's E.
+     the host is the host contract (section 4). A lower-case key names a layer, which
+     supplies each label its A record holds. A capital key (P44b) names the module
+     label it supplies, and its value is a layer or a namespace, whose module's
+     default is the layer. That value gives one module, which has every member of
+     the label's surface, each at least as general, and may have more. Capital keys
+     whose values name one module build it once and supply each of their labels with
+     it. A build that can fail adds its error to the provide's E.
 F1   A host member's type holds no Effect, at any position: a result, a parameter, a
      callback, a record field, a returned function, the value of a Promise, or a named
      type's fields. A host member describes a JavaScript value, and Effect is a Quill

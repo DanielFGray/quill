@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: service-declarations
 -- role: must-compile
--- note: A default first read inside provide still uses the host service from the run root, then the same memoized default is read outside provide.
+-- note: main builds its default before its body, at the run root, so the default reads the host config and not the override a provide inside main supplies; the read inside the provide and the read after it get the one built default.
 service config : { now: unit -> int }
 service observer : { record: string -> unit }
 service clock : { now: unit -> int } default defaultClock

@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: self-test-layer-use-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#self, design.md#provide-a-module. From outside, the label a module writes as Self is the module, under the name this file imports it as: Vars.testLayer gives { Vars }, and the capital key supplies that label.
+import "./self-test-layer-accepted.quill" as Vars
+
+home : unit -> Effect<Vars, never, string>
+home = u -> Vars.get("HOME")
+
+test "the module's own test layer supplies its label" = provide { Vars: Vars.testLayer([{ name: "HOME", value: "/home/q" }]) } in do {
+  h <- home(()),
+  expect(h == "/home/q")
+}

@@ -156,10 +156,10 @@ service network : { receive: bytes -> int }`)
 
 func TestOrderLayersPreservesAcyclicPrefixAndNamesCycleLabels(t *testing.T) {
 	definitions := map[string]*layerDefinition{
-		"zLayer":   {name: "zLayer", needs: map[string]types.Type{}, provides: []types.Entry{{Label: "ready", Type: types.Int}}},
-		"aLayer":   {name: "aLayer", needs: map[string]types.Type{"ready": types.Int}, provides: []types.Entry{{Label: "later", Type: types.Int}}},
-		"cycleOne": {name: "cycleOne", needs: map[string]types.Type{"cycleTwo": types.Int}, provides: []types.Entry{{Label: "cycleOne", Type: types.Int}}},
-		"cycleTwo": {name: "cycleTwo", needs: map[string]types.Type{"cycleOne": types.Int}, provides: []types.Entry{{Label: "cycleTwo", Type: types.Int}}},
+		"zLayer":   {name: "zLayer", needs: map[string]types.Type{}, provides: []LayerService{{Label: "ready", Type: types.Int}}},
+		"aLayer":   {name: "aLayer", needs: map[string]types.Type{"ready": types.Int}, provides: []LayerService{{Label: "later", Type: types.Int}}},
+		"cycleOne": {name: "cycleOne", needs: map[string]types.Type{"cycleTwo": types.Int}, provides: []LayerService{{Label: "cycleOne", Type: types.Int}}},
+		"cycleTwo": {name: "cycleTwo", needs: map[string]types.Type{"cycleOne": types.Int}, provides: []LayerService{{Label: "cycleTwo", Type: types.Int}}},
 	}
 	providers := map[string]string{"ready": "zLayer", "later": "aLayer", "cycleOne": "cycleOne", "cycleTwo": "cycleTwo"}
 	ordered, cycles := orderLayers([]string{"zLayer", "aLayer", "cycleOne", "cycleTwo"}, definitions, providers)

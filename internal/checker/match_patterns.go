@@ -416,12 +416,12 @@ func (c *Checker) takeCase(pattern syntax.Pattern, union types.UnionType) (types
 			return caseType, false
 		}
 		if _, tested := c.u.CaseTests(caseType); !tested {
-			c.report(pattern.Span, "typed pattern", "S5: a typed pattern picks a case out of a union by its run-time test, and "+types.Print(caseType)+" has none", nil, nil)
+			c.report(pattern.Span, "typed pattern", "S5: a typed pattern picks a case out of a union by its run-time test, and "+c.print(caseType)+" has none", nil, nil)
 			return caseType, false
 		}
 	}
 	if err := c.u.Unify(union.Row(), types.Case(unionLabel(caseType), caseType, c.freshRow())); err != nil {
-		c.reportUnify(pattern.Span, "pattern", "S5: "+types.Print(union)+" cannot hold the case "+types.Print(caseType)+" this pattern matches: "+mismatchReason(err), union, caseType, err)
+		c.reportUnify(pattern.Span, "pattern", "S5: "+c.print(union)+" cannot hold the case "+c.print(caseType)+" this pattern matches: "+mismatchReason(err), union, caseType, err)
 		return caseType, false
 	}
 	return caseType, true

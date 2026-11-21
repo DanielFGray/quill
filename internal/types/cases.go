@@ -187,7 +187,7 @@ func (u *Unifier) suspend(id int, row Type) {
 // distinctMismatch is a failed Distinct as a unification failure, whose reason is
 // the whole message.
 func (u *Unifier) distinctMismatch(message string) *MismatchError {
-	return &MismatchError{Left: u.outer, Right: u.outerRight, Reason: message}
+	return u.mismatchAt(nil, message)
 }
 
 // reduceDistinct checks the known cases of a row, in source words, and reports
@@ -221,11 +221,11 @@ func (u *Unifier) reduceDistinct(row Type) (message string, open bool) {
 			case !taken:
 				held[test] = holder{cell.Label, value}
 			case Equal(prior.typ, value) && prior.label != cell.Label:
-				return "the union has two cases of type " + Print(value) + ", and no test tells them apart", false
+				return "the union has two cases of type " + u.Modules.Print(value) + ", and no test tells them apart", false
 			case !Equal(prior.typ, value):
 				// The pair is named in one order, so the same fault met from either
 				// case reads the same.
-				pair := []string{Print(prior.typ), Print(value)}
+				pair := []string{u.Modules.Print(prior.typ), u.Modules.Print(value)}
 				slices.Sort(pair)
 				return pair[0] + " and " + pair[1] + " are both " + test + " at run time, so no test tells them apart as cases of one union", false
 			}
@@ -245,7 +245,7 @@ func (u *Unifier) noTest(t Type) string {
 			return app.Con.Name + " has one constructor, so its values carry no tag and a union cannot tell it from another case; give it a second constructor or make it an error"
 		}
 	}
-	return Print(t) + " has no tag at run time, so it cannot be a case of a union"
+	return u.Modules.Print(t) + " has no tag at run time, so it cannot be a case of a union"
 }
 
 // DistinctOver returns, as unions, the open constraints suspended on a variable

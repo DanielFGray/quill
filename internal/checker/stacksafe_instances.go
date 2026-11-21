@@ -3,8 +3,6 @@ package checker
 import (
 	"slices"
 	"strings"
-
-	"quill/internal/types"
 )
 
 // stacksafeInstances is the instance rule (design.md#stacksafe-methods): a recursion
@@ -85,7 +83,7 @@ func (c *Checker) auditStacksafeInstances(program *Program) {
 			if !slices.Contains(instances, local[impl.Key]) || len(impl.Methods) == 0 {
 				continue
 			}
-			name := impl.Key.Protocol.Name + " " + types.Print(impl.Head)
+			name := impl.Key.Protocol.Name + " " + c.print(impl.Head)
 			c.report(impl.Methods[0].Value.Info().Span, name,
 				"the instance "+name+" is in a recursion cycle with let stacksafe "+strings.Join(functions, ", ")+
 					": an instance method cannot carry the depth, so the count restarts each time the cycle passes through it; "+

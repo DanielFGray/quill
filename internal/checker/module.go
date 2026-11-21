@@ -269,6 +269,10 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 					diagnostics = append(diagnostics, Diagnostic{File: path, Span: imp.NamespaceSpan, Name: imp.Namespace,
 						Message: "S7: namespace " + imp.Namespace + " already names " + strconv.Quote(bound.imp.Path)})
 				}
+				if named, ok := c.scope.moduleNames[target]; ok && named != imp.Namespace {
+					diagnostics = append(diagnostics, Diagnostic{File: path, Span: imp.NamespaceSpan, Name: imp.Namespace,
+						Message: "S7: " + strconv.Quote(imp.Path) + " is already imported as " + named + "; a file names one module by one namespace"})
+				}
 				c.scope.bindNamespace(imp, target, dep.publicMembers())
 			case !imp.Braced:
 				listed = brings[imp]

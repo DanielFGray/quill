@@ -19,6 +19,9 @@ type checkState struct {
 	// unionHoles names the placeholder of every union this file writes. A hole is
 	// bound to the author's union, so a service surface leaves it alone.
 	unionHoles map[string]bool
+	// selfKeys is where the module writes Self as a record key in a value. A module with
+	// no member has no label, so each is refused once members are known (grammar.md S15).
+	selfKeys []syntax.Span
 	// joinOrigins is where each case of a join came from, by the join's open tail
 	// variable and case label.
 	joinOrigins map[string]map[string]syntax.Span

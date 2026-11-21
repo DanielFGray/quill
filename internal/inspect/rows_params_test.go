@@ -10,7 +10,7 @@ import (
 // A field whose type is a parameter list reports every parameter, so
 // `(string, int) -> string` is two parameters and not one.
 func TestFieldOfReportsEveryParameter(t *testing.T) {
-	f := fieldOf("apply", types.Function([]types.Type{types.String, types.Int}, types.String))
+	f := printer{}.fieldOf("apply", types.Function([]types.Type{types.String, types.Int}, types.String))
 	if want := []string{"string", "int"}; !slices.Equal(f.Params, want) {
 		t.Fatalf("params = %q, want %q", f.Params, want)
 	}
@@ -24,7 +24,7 @@ func TestFieldOfReportsEveryParameter(t *testing.T) {
 func TestEffectOfCountsEveryParameter(t *testing.T) {
 	result := types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, types.Int)
 	fn := types.Function([]types.Type{types.String, types.Int}, result)
-	effect := effectOf(fn)
+	effect := printer{}.effectOf(fn)
 	if effect == nil {
 		t.Fatal("effectOf saw no Effect")
 	}

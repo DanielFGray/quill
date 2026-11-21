@@ -20,8 +20,11 @@ import (
 // unifier hands out is never one that has been used already, and the level of a
 // name is fixed by the first mention of it.
 type Unifier struct {
-	vars  map[string]*variable
-	trail []func()
+	// Modules names module labels, in the messages this unifier builds, as the
+	// checked file names them.
+	Modules ModuleNames
+	vars    map[string]*variable
+	trail   []func()
 	// transactions counts the open Transact calls. While it is above zero the
 	// trail belongs to the outermost one, so UnifyTypes must not clear it.
 	transactions int
@@ -208,7 +211,7 @@ func (u *Unifier) PrintDeclared(t Type) string {
 	t = u.Resolve(t)
 	p := printer{
 		visiting: map[any]bool{}, aliases: map[string]string{}, usedAliases: map[string]bool{},
-		holes: map[string]bool{},
+		holes: map[string]bool{}, modules: u.Modules,
 	}
 	walkType(t, func(node Type) {
 		if name, _, _, _, ok := variableName(node); ok && u.vars[name] != nil && u.vars[name].rigid {

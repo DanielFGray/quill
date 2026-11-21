@@ -14,7 +14,7 @@ import (
 // module's output path, so every importer that names the module gets one key
 // and the key does not hold the machine's directories (design.md#service-keys).
 func (e *emitter) labelKey(label string) string {
-	if _, isModule := types.ModuleBaseName(label); !isModule {
+	if !types.IsModuleLabel(label) {
 		return label
 	}
 	if output, found := e.moduleOutputs[label]; found {
@@ -26,7 +26,7 @@ func (e *emitter) labelKey(label string) string {
 // recordKey is a record field's key as JavaScript writes it: a module label,
 // which is a path, is quoted.
 func (e *emitter) recordKey(label string) string {
-	if _, isModule := types.ModuleBaseName(label); isModule {
+	if types.IsModuleLabel(label) {
 		return strconv.Quote(e.labelKey(label))
 	}
 	return label
@@ -112,7 +112,7 @@ func (e *emitter) closeOver(member string, typ types.Type, labels, locals []stri
 // fieldAccess reads the field label of a record value: `.label`, or `["key"]` for a
 // module label, whose key is a path.
 func (e *emitter) fieldAccess(label string) string {
-	if _, isModule := types.ModuleBaseName(label); isModule {
+	if types.IsModuleLabel(label) {
 		return "[" + strconv.Quote(e.labelKey(label)) + "]"
 	}
 	return "." + label

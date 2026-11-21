@@ -49,7 +49,7 @@ func (c *Checker) operatorConstraintKey(predicate types.Predicate) string {
 	parts := make([]string, len(predicate.Args))
 	for i, argument := range predicate.Args {
 		argument = c.u.Resolve(argument)
-		parts[i] = types.PrintHoles(argument)
+		parts[i] = c.printHoles(argument)
 		if i == 2 {
 			if _, variable := argument.(types.Var); variable {
 				parts[i] = "out"

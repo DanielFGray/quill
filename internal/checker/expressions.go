@@ -254,7 +254,7 @@ func (c *Checker) inferNamedUpdate(n *syntax.RecordExpr, base Expr, local map[st
 	}
 	failed := func() (Expr, bool) { return &Record{ExprInfo: info(c.freshType())}, true }
 	if len(constructors) > 1 {
-		c.report(n.Span, "record update", fmt.Sprintf("record update: %s has %d constructors, and only a type with one constructor has fields to update", types.Print(c.u.Resolve(base.Info().Type)), len(constructors)), nil, nil)
+		c.report(n.Span, "record update", fmt.Sprintf("record update: %s has %d constructors, and only a type with one constructor has fields to update", c.print(c.u.Resolve(base.Info().Type)), len(constructors)), nil, nil)
 		return failed()
 	}
 	con := constructors[0]
@@ -277,7 +277,7 @@ func (c *Checker) inferNamedUpdate(n *syntax.RecordExpr, base Expr, local map[st
 	bindings := []LetBinding{{Name: baseName, Value: base}}
 	known := func(label string, span syntax.Span) bool {
 		if _, declared := newFields[label]; !declared {
-			c.report(span, label, fmt.Sprintf("record update: %s has no field %s", types.Print(c.u.Resolve(base.Info().Type)), label), nil, nil)
+			c.report(span, label, fmt.Sprintf("record update: %s has no field %s", c.print(c.u.Resolve(base.Info().Type)), label), nil, nil)
 			return false
 		}
 		return true

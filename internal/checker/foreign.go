@@ -231,7 +231,7 @@ func (c *Checker) checkForeignMember(decl *syntax.ForeignDecl, member syntax.For
 		return
 	}
 	if result, found := c.foreignResultRefinement(member); found && !member.Assume {
-		c.report(member.Span, member.Name, "a foreign member cannot return a refined value that Quill has not checked: "+types.Print(result)+". Write assume on the member to state it.", result, nil)
+		c.report(member.Span, member.Name, "a foreign member cannot return a refined value that Quill has not checked: "+c.print(result)+". Write assume on the member to state it.", result, nil)
 		return
 	}
 	if member.Kind == syntax.ForeignMethod || member.Kind == syntax.ForeignProperty {

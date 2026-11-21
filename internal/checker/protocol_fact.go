@@ -621,7 +621,7 @@ func (c *Checker) validateFactCycles(implementation *syntax.ImplementDecl, proto
 func (c *Checker) implementationHead(implementation *syntax.ImplementDecl) string {
 	parts := make([]string, len(implementation.Args))
 	for i, argument := range implementation.Args {
-		parts[i] = types.Print(argument)
+		parts[i] = c.print(argument)
 	}
 	return strings.Join(parts, ", ")
 }

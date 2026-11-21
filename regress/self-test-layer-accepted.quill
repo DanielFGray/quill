@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: self-test-layer-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#self. Inside a module, Self names the module's own label, as a record key in a type and in a value. testLayer stays in the module it supplies, and its type says it gives the module's whole surface. self-test-layer-use-accepted provides it from outside.
+import "quill/prelude"
+
+import foreign js global {
+  lookup : string -> string as "String"
+}
+
+pub get : string -> Effect<never, never, string>
+pub get = name -> sync(() -> lookup(name))
+
+pub testLayer : Array<{ name: string, value: string }> -> Effect<never, never, { Self }>
+pub testLayer = vars -> ok({ Self: { get: name -> ok(Array.find(vars, v -> v.name == name) |> Option.map(v -> v.value) |> Option.getOrElse("")) } })

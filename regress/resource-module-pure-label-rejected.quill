@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: resource-module-pure-label-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S15: Base names "./protocol-orphan-base.quill", which has no members, so it has no label to write
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#module-label, grammar.md S15. Only a resource module has a label. The imported module has no members, so its namespace in R names no label.
+import "./protocol-orphan-base.quill" as Base
+
+f : unit -> Effect<Base, never, int>
+f = u -> ok(1)

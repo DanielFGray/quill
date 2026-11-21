@@ -238,13 +238,14 @@ func assemble(in Input) (Result, Gaps, []emit.Unlowerable) {
 		fr := &result.Files[i]
 		fr.Module = modulepath.Stem(outputs[file.Name]) + ".js"
 		spans := declarationSpans(file)
-		fr.Checked = checkedTree(file, program, spans)
-		fr.Bindings = bindingsOf(program, spans)
+		p := printer{modules: program.Modules}
+		fr.Checked = p.checkedTree(file, program, spans)
+		fr.Bindings = p.bindingsOf(program, spans)
 		for _, o := range program.Obligations {
 			result.Obligations = append(result.Obligations, Obligation{File: file.Name, Binding: o.Binding, Member: o.Member, Fact: o.Fact, Span: spanOf(o.Span)})
 		}
-		fr.PublicRow = capabilityRow(program.PublicRow)
-		fr.Requirements = capabilityRow(program.Requirements)
+		fr.PublicRow = p.capabilityRow(program.PublicRow)
+		fr.Requirements = p.capabilityRow(program.Requirements)
 		gaps.Assume += program.Assumptions()
 		gaps.ForeignTrust += program.ForeignTrusted()
 		maps.Copy(unfollowed, program.UnfollowedApplications)

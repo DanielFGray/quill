@@ -1,11 +1,11 @@
 -- quill-regress
 -- id: requirement-unknown-namespace-rejected
 -- outcome: REJECTED
--- phase: parse
--- diagnostic: a part of a union R is a module, written by the namespace name its file imports it under
+-- phase: check
+-- diagnostic: S15: Clock names no module
 -- feature: resource-modules
 -- role: must-reject
--- note: design.md#r-is-written-as-a-union. A part of a union R is a namespace the file imports; a capital name that no import binds names no module.
+-- note: design.md#r-is-written-as-a-union, grammar.md S15. A part of a union R is a namespace the file imports. The parser reads any capital name there as a module, and the checker refuses one that no import binds.
 import "./resource-module-counter.quill" as Counter
 
 f : unit -> Effect<Counter | Clock, never, int>

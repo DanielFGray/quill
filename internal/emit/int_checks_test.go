@@ -140,7 +140,11 @@ func emitCheckIntModules(t *testing.T, modules ...quillModule) (map[string]strin
 	js := map[string]string{}
 	for _, module := range modules {
 		js[module.name] = EmitModule(programs[module.name], absRuntime(t), Origin{Name: module.name}, Options{CheckInt: true, Tests: true}).JS
-		if err := os.WriteFile(filepath.Join(dir, strings.TrimSuffix(module.name, ".quill")+".js"), []byte(js[module.name]), 0o600); err != nil {
+		path := filepath.Join(dir, strings.TrimSuffix(module.name, ".quill")+".js")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(js[module.name]), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

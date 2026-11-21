@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: resource-module-unknown-key-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S15: Clock names no module
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#module-label, grammar.md S15. A capital key in a record literal is a module. The parser reads it as one, and the checker refuses a key that no import binds as a namespace.
+layer : Effect<never, never, int>
+layer = do {
+  r <- ok({ Clock: 1 }),
+  ok(1)
+}

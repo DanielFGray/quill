@@ -122,7 +122,7 @@ func (c *Checker) implementationInfo(declaration *syntax.ImplementDecl) (impleme
 	}
 	parts := make([]string, len(args))
 	for i, argument := range args {
-		parts[i] = types.Print(argument)
+		parts[i] = c.print(argument)
 	}
 	head := strings.Join(parts, ", ")
 	owner := c.file

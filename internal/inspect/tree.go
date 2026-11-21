@@ -194,16 +194,16 @@ func declarationSpans(file *syntax.File) map[string]syntax.Span {
 // checkedTree holds one node per binding the file declares, spanned by its
 // declaration, with the checker's own expression tree below it. An imported
 // binding belongs to another file's tree.
-func checkedTree(file *syntax.File, program *checker.Program, spans map[string]syntax.Span) *Node {
+func (p printer) checkedTree(file *syntax.File, program *checker.Program, spans map[string]syntax.Span) *Node {
 	root := &Node{Kind: "program", Text: file.Name}
 	add := func(b checker.Binding) {
 		span, declared := spans[b.Name]
 		if !declared {
 			return
 		}
-		n := &Node{Kind: "binding", Span: spanOf(span), Text: b.Name, Type: types.Print(b.Type), Effect: effectOfValue(b.Type), Public: b.Public}
+		n := &Node{Kind: "binding", Span: spanOf(span), Text: b.Name, Type: p.modules.Print(b.Type), Effect: p.effectOfValue(b.Type), Public: b.Public}
 		if b.Value != nil {
-			n.Children = []*Node{checkedExpr(b.Value, "body")}
+			n.Children = []*Node{p.checkedExpr(b.Value, "body")}
 		}
 		root.Children = append(root.Children, n)
 	}
@@ -219,9 +219,9 @@ func checkedTree(file *syntax.File, program *checker.Program, spans map[string]s
 	return root
 }
 
-func checkedExpr(e checker.Expr, role string) *Node {
+func (p printer) checkedExpr(e checker.Expr, role string) *Node {
 	info := e.Info()
-	n := &Node{Role: role, Span: spanOf(info.Span), Type: types.Print(info.Type), Effect: effectOfValue(info.Type)}
+	n := &Node{Role: role, Span: spanOf(info.Span), Type: p.modules.Print(info.Type), Effect: p.effectOfValue(info.Type)}
 	switch e := e.(type) {
 	case *checker.Name:
 		n.Kind, n.Text = "name", e.Text
@@ -232,17 +232,17 @@ func checkedExpr(e checker.Expr, role string) *Node {
 		for _, parameter := range e.Parameters {
 			n.Children = append(n.Children, &Node{Kind: "parameter", Text: parameter})
 		}
-		n.Children = append(n.Children, checkedExpr(e.Body, "body"))
+		n.Children = append(n.Children, p.checkedExpr(e.Body, "body"))
 	case *checker.Call:
 		n.Kind = "call"
-		n.Children = []*Node{checkedExpr(e.Function, "function")}
+		n.Children = []*Node{p.checkedExpr(e.Function, "function")}
 		for _, a := range e.Arguments {
-			n.Children = append(n.Children, checkedExpr(a, "argument"))
+			n.Children = append(n.Children, p.checkedExpr(a, "argument"))
 		}
 	case *checker.Construct:
 		n.Kind, n.Text = "construct", e.Constructor
 		for _, field := range e.Fields {
-			value := checkedExpr(field.Value, "value")
+			value := p.checkedExpr(field.Value, "value")
 			n.Children = append(n.Children, &Node{Kind: "field", Span: value.Span, Text: field.Label, Children: []*Node{value}})
 		}
 	case *checker.Select:
@@ -254,25 +254,25 @@ func checkedExpr(e checker.Expr, role string) *Node {
 			n.Kind, n.Text = "protocol-read", e.Protocol+"."+e.Field
 		default:
 			n.Kind, n.Text = "select", e.Field
-			n.Children = []*Node{checkedExpr(e.Value, "value")}
+			n.Children = []*Node{p.checkedExpr(e.Value, "value")}
 		}
 	case *checker.Unary:
 		n.Kind, n.Text = "unary", e.Operator.String()
-		n.Children = []*Node{checkedExpr(e.Operand, "operand")}
+		n.Children = []*Node{p.checkedExpr(e.Operand, "operand")}
 	case *checker.Binary:
 		n.Kind, n.Text = "binary", e.Operator.String()
-		n.Children = []*Node{checkedExpr(e.Left, "left"), checkedExpr(e.Right, "right")}
+		n.Children = []*Node{p.checkedExpr(e.Left, "left"), p.checkedExpr(e.Right, "right")}
 	case *checker.Match:
 		n.Kind = "match"
-		n.Children = []*Node{checkedExpr(e.Value, "scrutinee")}
+		n.Children = []*Node{p.checkedExpr(e.Value, "scrutinee")}
 		for _, arm := range e.Arms {
-			body := checkedExpr(arm.Body, "body")
+			body := p.checkedExpr(arm.Body, "body")
 			n.Children = append(n.Children, armNode(armSpan(arm.Pattern.Span, body), arm.Pattern, body))
 		}
 	case *checker.Do:
 		n.Kind = "do"
 		for _, s := range e.Steps {
-			value := checkedExpr(s.Value, "value")
+			value := p.checkedExpr(s.Value, "value")
 			n.Children = append(n.Children, &Node{Kind: "step", Span: value.Span, Text: s.Name, Children: []*Node{value}})
 		}
 	default:

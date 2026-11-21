@@ -5,7 +5,6 @@ import (
 
 	"quill/internal/checker"
 	"quill/internal/syntax"
-	"quill/internal/types"
 )
 
 // Phase names the compiler phase that reported a Diagnostic.
@@ -81,10 +80,10 @@ func parseDiagnostic(d syntax.Diagnostic) Diagnostic {
 func checkDiagnostic(d checker.Diagnostic) Diagnostic {
 	out := Diagnostic{Phase: PhaseCheck, File: d.File, Span: spanOf(d.Span), Message: d.Message, Source: d.Source}
 	if d.Left != nil {
-		out.Left = types.Print(d.Left)
+		out.Left = d.Modules.Print(d.Left)
 	}
 	if d.Right != nil {
-		out.Right = types.Print(d.Right)
+		out.Right = d.Modules.Print(d.Right)
 	}
 	return out
 }

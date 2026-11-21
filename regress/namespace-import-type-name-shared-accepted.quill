@@ -3,15 +3,15 @@
 -- outcome: ACCEPTED
 -- feature: modules
 -- role: must-compile
--- note: A namespace may share its name with a type, a constructor or an error, because none has members: Shape.area and Dot.one are the namespaces', and a bare Shape, Dot or TooBig is what the braced import brings, as in import "quill/stream" as Stream beside { Stream } (design.md#namespace-shares-type-name).
+-- note: A namespace may share its name with a type, a constructor or an error, because none has members: Shape.area and Dot.two are the namespaces', and a bare Shape, Dot or TooBig is what the braced import brings, as in import "quill/stream" as Stream beside { Stream } (design.md#namespace-shares-type-name). Each namespace names its own module, because a file names one module by one namespace (S7).
 import "namespace-import-lib.quill" as Shape
-import "namespace-import-lib.quill" as Dot
-import "namespace-import-lib.quill" as TooBig
+import "namespace-import-other-lib.quill" as Dot
+import "namespace-import-third-lib.quill" as TooBig
 import "namespace-import-lib.quill" { Shape, Dot, TooBig }
 size : Shape -> int
-size = s -> match s { Dot -> Dot.one, _ -> Shape.area(s) }
+size = s -> match s { Dot -> Dot.two, _ -> Shape.area(s) }
 limit : int -> Effect<never, TooBig, int>
-limit = n -> if n > 9 then err(TooBig { size: n }) else ok(TooBig.one)
+limit = n -> if n > 9 then err(TooBig { size: n }) else ok(TooBig.three)
 clamped : Effect<never, never, int>
 clamped = match limit(12) { TooBig { size } -> ok(size) }
 dot : Shape.Shape

@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: build-step-effect-block-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-steps. A do block of type Effect runs none of its steps when it is bound, so this one makes a new Ref at each run, not at build. It is a constant, not a build step, and it may be exported. regress/build-step-option-block-rejected.quill is the Option twin.
+pub fresh : Effect<never, never, Ref<int>>
+pub fresh = do {
+  c <- ok(Ref.new(0)),
+  ok(c)
+}

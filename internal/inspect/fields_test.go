@@ -13,7 +13,7 @@ func TestFieldOfKeepsAFunctionArgumentWhole(t *testing.T) {
 	step := types.Function([]types.Type{types.Int}, types.Int)
 	each := types.Function([]types.Type{step, types.String}, types.Unit)
 
-	f := fieldOf("each", each)
+	f := printer{}.fieldOf("each", each)
 	if want := []string{types.Print(step), "string"}; !slices.Equal(f.Params, want) {
 		t.Errorf("params = %q, want %q", f.Params, want)
 	}
@@ -26,7 +26,7 @@ func TestFieldOfKeepsAFunctionArgumentWhole(t *testing.T) {
 }
 
 func TestFieldOfAValueHasNoParams(t *testing.T) {
-	f := fieldOf("limit", types.Int)
+	f := printer{}.fieldOf("limit", types.Int)
 	if len(f.Params) != 0 || f.Params == nil || f.Result != "int" {
 		t.Errorf("field = %+v", f)
 	}

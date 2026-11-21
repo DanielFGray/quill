@@ -87,7 +87,7 @@ func (c *Checker) walkPredicateForInvalidFieldAccess(binder string, base types.T
 		c.walkPredicateForInvalidFieldAccess(binder, base, p.Value, span)
 		// If the value is the binder name, field access is invalid on non-record base
 		if name, ok := p.Value.(types.PredName); ok && name.Name == binder {
-			c.report(syntaxSpan(p.At), p.Field, "field access on non-record type "+types.Print(base), nil, nil)
+			c.report(syntaxSpan(p.At), p.Field, "field access on non-record type "+c.print(base), nil, nil)
 		}
 	case types.PredRecord:
 		for _, field := range p.Fields {

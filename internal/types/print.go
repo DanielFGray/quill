@@ -1,17 +1,34 @@
 package types
 
 import (
+	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Print renders a type on one line. The result can be read back without
 // guessing where one type ends and the next begins, and nothing is cut short: a
 // type that needs a long line gets a long line, because a shortened type says
 // something false about the type.
+//
+// It names each module label by its file's base name, as a type printed outside
+// any file must; a file's checker prints through its own ModuleNames.
 func Print(t Type) string {
-	p := printer{visiting: map[any]bool{}, aliases: map[string]string{}, usedAliases: map[string]bool{}}
+	return ModuleNames(nil).Print(t)
+}
+
+// ModuleNames is how one file names module labels when it prints a type: the path
+// of each module the file imports under a namespace, to that namespace's name. Any
+// other module prints as the PascalCase of its file's base name, and nil names every
+// module that way (design.md#r-is-written-as-a-union).
+type ModuleNames map[string]string
+
+// Print renders t as the package's Print does, with each module label named as
+// names says.
+func (names ModuleNames) Print(t Type) string {
+	p := printer{visiting: map[any]bool{}, aliases: map[string]string{}, usedAliases: map[string]bool{}, modules: names}
 	walkType(t, func(node Type) {
 		name, _, _, _, variable := variableName(node)
 		if variable && !strings.Contains(name, "/") {
@@ -75,6 +92,7 @@ type printer struct {
 	// this, so "the checker did not determine this" is readable.
 	holes     map[string]bool
 	holeCount int
+	modules   ModuleNames
 }
 
 // PrintHoles renders a type with every unbound variable shown as a hole. It is
@@ -82,9 +100,15 @@ type printer struct {
 // variable is free, so marking it `?` is honest. A scheme, whose variables are
 // quantified, must not print through this.
 func PrintHoles(t Type) string {
+	return ModuleNames(nil).PrintHoles(t)
+}
+
+// PrintHoles renders t as the package's PrintHoles does, with each module label
+// named as names says.
+func (names ModuleNames) PrintHoles(t Type) string {
 	p := printer{
 		visiting: map[any]bool{}, aliases: map[string]string{}, usedAliases: map[string]bool{},
-		holes: map[string]bool{},
+		holes: map[string]bool{}, modules: names,
 	}
 	return p.typeString(t, precArrow)
 }
@@ -310,7 +334,7 @@ func (p *printer) rowString(t Type, layout rowLayout, need int, bareUnion bool) 
 		members = slices.CompactFunc(members, func(a, b Entry) bool { return a.Label == b.Label })
 	}
 	for _, m := range members {
-		if name, isModule := ModuleBaseName(m.Label); isModule && layout.values {
+		if name, isModule := p.modules.Module(m.Label); isModule && layout.values {
 			// A module entry holds the module's own surface, so its name says it all
 			// (design.md#label-shorthand).
 			parts = append(parts, name)
@@ -458,19 +482,43 @@ func PredicateString(pred PredicateExpr, replace map[string]string) string {
 	return "<precondition>"
 }
 
-// ModuleBaseName is the name a module label prints under: the capitalised base name
-// of the module's file (design.md#r-is-written-as-a-union). A module label is keyed
-// by the module's path, and a record field never holds a `/` or ends in `.quill`, so
-// moduleLabel tells the two apart.
-func ModuleBaseName(label string) (string, bool) {
-	if !strings.Contains(label, "/") && !strings.HasSuffix(label, ".quill") {
+// ModuleLabels is each module label of a row in t, in the order a walk meets them.
+func ModuleLabels(t Type) []string {
+	var labels []string
+	walkType(t, func(node Type) {
+		if extend, ok := node.(RowExtend); ok && IsModuleLabel(extend.Label) {
+			labels = append(labels, extend.Label)
+		}
+	})
+	return labels
+}
+
+// IsModuleLabel reports whether label is a module label. A module label is keyed by
+// the module's path, and a record field never holds a `/` or ends in `.quill` or,
+// for a literate module, `.quill.md`.
+func IsModuleLabel(label string) bool {
+	return strings.Contains(label, "/") || strings.HasSuffix(label, ".quill") || strings.HasSuffix(label, ".quill.md")
+}
+
+// Module is the name label prints under, and whether label is a module label: the
+// name of the namespace the printing file imports the module under, or else the
+// PascalCase of the base name of the module's file, so resource-module-tally.quill
+// prints as ResourceModuleTally.
+func (names ModuleNames) Module(label string) (string, bool) {
+	if !IsModuleLabel(label) {
 		return "", false
 	}
-	base := strings.TrimSuffix(label[strings.LastIndex(label, "/")+1:], ".quill")
-	if base == "" {
-		return label, true
+	if name, imported := names[label]; imported {
+		return name, true
 	}
-	return strings.ToUpper(base[:1]) + base[1:], true
+	var name strings.Builder
+	base := strings.TrimSuffix(strings.TrimSuffix(path.Base(label), ".md"), ".quill")
+	for _, word := range strings.FieldsFunc(base, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		name.WriteString(strings.ToUpper(word[:1]) + word[1:])
+	}
+	return name.String(), true
 }
 
 // requirementUnion writes an R that holds a module in the union form R is written
@@ -482,7 +530,7 @@ func (p *printer) requirementUnion(record RecordType) (string, bool) {
 	var modules []string
 	var services []Entry
 	for _, m := range members {
-		if name, isModule := ModuleBaseName(m.Label); isModule {
+		if name, isModule := p.modules.Module(m.Label); isModule {
 			modules = append(modules, name)
 		} else {
 			services = append(services, m)

@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: self-without-members-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S15: Self names this module's own label, and this module has no members, so it has no label to write
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md S15, design.md#self. A module with no member has no label, so it cannot write Self.
+pub width : string -> int
+pub width = s -> String.length(s)
+
+pub layer : Effect<never, never, { Self }>
+pub layer = ok({ Self: { width: width } })

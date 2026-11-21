@@ -173,6 +173,7 @@ func newConfiguredChecker(file string, config Config, core []syntax.Decl, coreUn
 		bindingTypes: map[int]types.Type{}, clonedKinds: map[int]bindingKind{}, callTypes: map[*syntax.Call]types.Type{},
 	}
 	c.u.ExpandPreconditionFacts(c.expandedPrecondition)
+	c.u.Modules = c.scope.moduleNames
 	c.installPreludeBuiltins()
 	c.collectDeclarations(c.core)
 	c.bindCore()
@@ -200,7 +201,8 @@ func (c *Checker) diagnostic(span syntax.Span, name, message string, left, right
 			source, _ = syntax.BuiltinSource(file)
 		}
 	}
-	return Diagnostic{File: file, Span: span, Source: source, Name: name, Message: message, Left: left, Right: right}
+	note := c.sameNameNote(left, right)
+	return Diagnostic{File: file, Span: span, Source: source, Name: name, Message: message + note, Left: left, Right: right, Note: note, Modules: c.scope.moduleNames}
 }
 
 // reportUnify reports a failed unification, and it is the one way an error from
@@ -218,8 +220,9 @@ func (c *Checker) reportUnify(span syntax.Span, name, message string, a, b types
 	}
 	d := c.diagnostic(span, name, message, m.Left, m.Right)
 	d.Mismatch = m
-	d.Note = c.joinOriginNote(m.Left, m.Right)
-	d.Message += d.Note
+	origin := c.joinOriginNote(m.Left, m.Right)
+	d.Note += origin
+	d.Message += origin
 	c.diagnostics = append(c.diagnostics, d)
 	c.u.Reported(m)
 }

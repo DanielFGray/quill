@@ -96,7 +96,7 @@ func (c *Checker) refinementMessage(r types.Named, actual types.Type, value synt
 			refused = " " + call + " is false."
 		}
 	}
-	return naming + " is " + types.Print(actual) + ", and " + r.Name + " needs " + predicate + "." + refused + " Check it: " + r.Name + ".check(" + check + ") returns Option<" + r.Name + ">."
+	return naming + " is " + c.print(actual) + ", and " + r.Name + " needs " + predicate + "." + refused + " Check it: " + r.Name + ".check(" + check + ") returns Option<" + r.Name + ">."
 }
 
 // demandSite is where a `requires` demand applies: the span a diagnostic points at, the

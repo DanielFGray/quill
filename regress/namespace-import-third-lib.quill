@@ -1,0 +1,7 @@
+-- quill-regress
+-- id: namespace-import-third-lib
+-- outcome: ACCEPTED
+-- feature: modules
+-- role: must-compile
+-- note: A third support module for the namespace-import-* cases, so a file can hold three namespaces, each over its own module (S7).
+pub three = 3

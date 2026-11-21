@@ -28,9 +28,9 @@ type memberValue struct {
 	refs     []reference
 }
 
-// inferMembers classifies the file's top-level values. It reads only the syntax
-// and the identity each name means, so it runs before any body is inferred:
-// a member's type depends on the answer (design.md#build-captures).
+// inferMembers classifies the file's top-level values. It reads the syntax, the
+// identity each name means, and the type of each top-level do block, so it runs
+// after the bodies are inferred.
 func (c *Checker) inferMembers(declarations []syntax.Decl) moduleMembers {
 	values := map[string]memberValue{}
 	var order []string
@@ -46,10 +46,11 @@ func (c *Checker) inferMembers(declarations []syntax.Decl) moduleMembers {
 		}
 		order = append(order, name)
 		refs := references(body, nil)
-		if _, block := body.(*syntax.DoExpr); block {
-			// A top-level do block is an Effect value, such as a layer: to bind it runs
-			// none of its steps (design.md#build-steps), so what it references is
-			// deferred, as a lambda body's references are.
+		if _, block := body.(*syntax.DoExpr); block && c.isEffectValue(name) {
+			// A top-level do block of type Effect, such as a layer, runs none of its steps
+			// when it is bound (design.md#build-steps), so what it references is deferred,
+			// as a lambda body's references are. A do block of another monad runs its
+			// first step when it is evaluated, as references reads it.
 			refs = referencesAt(body, nil, true)
 		}
 		values[name] = memberValue{function: isFunctionDecl(declaration), refs: refs}
@@ -81,6 +82,16 @@ func (c *Checker) inferMembers(declarations []syntax.Decl) moduleMembers {
 		}
 	}
 	return result
+}
+
+// isEffectValue reports whether the top-level value name has an Effect type.
+func (c *Checker) isEffectValue(name string) bool {
+	typ, known := c.valueType(name)
+	if !known {
+		return false
+	}
+	_, _, _, isEffect := types.EffectParts(c.u.Resolve(typ))
+	return isEffect
 }
 
 // makesState reports whether a value whose references are refs makes module
@@ -162,7 +173,7 @@ func (c *Checker) refuseNonEffectMembers(file *syntax.File) {
 		if !known || c.returnsEffect(typ) {
 			continue
 		}
-		c.report(span, name, "S31: "+name+" touches a foreign import or module state, so it is a member of its module's service, and a member returns an Effect; its type is "+types.Print(c.u.Resolve(typ))+". Enter Effect with sync or trySync, or mark the export private", nil, nil)
+		c.report(span, name, "S31: "+name+" touches a foreign import or module state, so it is a member of its module's service, and a member returns an Effect; its type is "+c.print(c.u.Resolve(typ))+". Enter Effect with sync or trySync, or mark the export private", nil, nil)
 	}
 }
 

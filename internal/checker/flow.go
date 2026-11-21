@@ -50,7 +50,7 @@ func (c *Checker) flowValue(span syntax.Span, name string, expected, actual type
 	}
 	if _, record := expected.(types.RecordType); record {
 		if app, ok := actual.(types.Apply); ok && len(c.constructorsOf(constructorID(app.Con))) > 1 {
-			c.report(span, name, "S8: field access requires a record or single-constructor ADT, and "+types.Print(c.u.Resolve(actual))+" has more than one constructor. Annotate the parameter with its type", nil, nil)
+			c.report(span, name, "S8: field access requires a record or single-constructor ADT, and "+c.print(c.u.Resolve(actual))+" has more than one constructor. Annotate the parameter with its type", nil, nil)
 			return false
 		}
 	}
@@ -132,7 +132,7 @@ func (c *Checker) flowPart(span syntax.Span, name string, expected types.Type, v
 			text = "this value"
 		}
 		sentence := fmt.Sprintf("%s expects %s, but %s has type %s", name,
-			types.PrintHoles(c.u.Resolve(expected)), text, types.PrintHoles(c.u.Resolve(actual)))
+			c.printHoles(c.u.Resolve(expected)), text, c.printHoles(c.u.Resolve(actual)))
 		c.rewriteMismatch(start, span, sentence)
 	}
 	for i := start; i < len(c.diagnostics); i++ {

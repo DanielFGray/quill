@@ -847,15 +847,9 @@ process.stdout.write(JSON.stringify(events));
 func TestQuillServiceDefaultRunsUnderNode(t *testing.T) {
 	program := checkFile(t, "../../regress/service-quill-default.quill")
 	src := Emit(program, absRuntime(t))
-	assertContains(t, src, `const $defaults = new Map([`)
-	assertContains(t, src, `pick: "logger"`)
-	assertContains(t, src, `$Run(main, $services, $defaults)`)
-	if strings.Contains(src, "$Provide(main,") {
-		t.Fatal("service default lowering still wires layers at main")
-	}
-	if strings.Contains(src, "$default0 !== undefined") || strings.Contains(src, "defaultProxy") {
-		t.Fatal("service default lowering still uses a lazy proxy")
-	}
+	// main builds its defaults before its body, in dependency order, as a test does
+	// (design.md#memoized-defaults).
+	assertContains(t, src, `$Run($Scoped($FlatMap(defaultAudit, ($provided0) => $Provide($FlatMap(defaultLogger, ($provided1) => $Provide(main, "logger", $provided1.logger)), "audit", $provided0.audit))), $services)`)
 	dir := t.TempDir()
 	mod := filepath.Join(dir, "program.mjs")
 	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {
@@ -935,7 +929,9 @@ process.stdout.write(JSON.stringify(events));`
 	}
 }
 
-func TestQuillServiceDefaultDoesNotBuildOnUntakenBranch(t *testing.T) {
+// main builds each default its R reaches before its body runs, so a default that
+// only an untaken branch reads is built all the same (design.md#memoized-defaults).
+func TestQuillServiceDefaultBuildsBeforeMainBody(t *testing.T) {
 	program := checkFile(t, "../../regress/service-quill-default-eager.quill")
 	src := Emit(program, absRuntime(t))
 	dir := t.TempDir()
@@ -959,8 +955,8 @@ process.stdout.write(JSON.stringify(events));
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, output)
 	}
-	if strings.TrimSpace(string(output)) != `[]` {
-		t.Fatalf("untaken-branch default events = %q, want no builds", output)
+	if strings.TrimSpace(string(output)) != `["build audit","build logger"]` {
+		t.Fatalf("untaken-branch default events = %q, want both builds in dependency order", output)
 	}
 }
 

@@ -306,6 +306,9 @@ func (p *parser) readNamespace() (Token, *Diagnostic) {
 	if p.token().Kind != UpperName {
 		return Token{}, p.fail("P19b ImportDecl", "name the namespace with a capital name, as import \"path\" as Name")
 	}
+	if err := p.refuseSelf(p.token()); err != nil {
+		return Token{}, err
+	}
 	return p.take(), nil
 }
 
@@ -353,6 +356,9 @@ func (p *parser) readImportName() (ImportedName, *Diagnostic) {
 	tok := p.token()
 	switch tok.Kind {
 	case LowerName, UpperName:
+		if err := p.refuseSelf(tok); err != nil {
+			return ImportedName{}, err
+		}
 		p.pos++
 		return ImportedName{Span: tok.Span, Text: tok.Text, Kind: tok.Kind}, nil
 	}
@@ -1829,6 +1835,9 @@ func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
 		}
 		return v, nil
 	case UpperName, Effect, Never, Int, String, Bool, Float, Unit, Bytes:
+		if err := p.refuseSelf(token); err != nil {
+			return nil, err
+		}
 		p.pos++
 		return p.readNamedType(p.qualify(token, false))
 	}
@@ -2031,7 +2040,9 @@ func (p *parser) readRecordType() (types.Type, *Diagnostic) {
 	for p.token().Kind != Pipe {
 		var label Token
 		var err *Diagnostic
-		module := p.token().Kind == UpperName && p.namespaces[p.token().Text]
+		// A field name is lower case, so a capital key is a module. Whether a namespace
+		// names it is the checker's to say (grammar.md S15).
+		module := p.token().Kind == UpperName
 		if module {
 			label = p.take()
 		} else if label, err = p.readFieldName("P21 LabelType"); err != nil {
@@ -2645,8 +2656,9 @@ func (p *parser) readPayloadField() (PayloadField, *Diagnostic) {
 
 func (p *parser) readRecordField() (PayloadField, *Diagnostic) {
 	// A capital key is a module, written by its namespace name, as in a layer's
-	// record or a provide: `{ Clock: fake }` (design.md#module-label).
-	if token := p.token(); token.Kind == UpperName && p.namespaces[token.Text] {
+	// record or a provide: `{ Clock: fake }` (design.md#module-label). Whether a
+	// namespace names it is the checker's to say (grammar.md S15).
+	if token := p.token(); token.Kind == UpperName {
 		p.pos++
 		if _, err := p.expect(Colon, "P45b RecordField"); err != nil {
 			return PayloadField{}, err
@@ -2679,6 +2691,9 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 	token := p.token()
 	switch token.Kind {
 	case LowerName, UpperName:
+		if err := p.refuseSelf(token); err != nil {
+			return nil, err
+		}
 		p.pos++
 		token = p.qualify(token, true)
 		return &Name{ExprInfo: p.info(token.Span.Start, token.Span.End), Text: token.Text, Kind: token.Kind}, nil
@@ -3112,6 +3127,9 @@ func (p *parser) readPatternAtom() (Pattern, *Diagnostic) {
 	case IntLit, FloatLit, StringLit, Minus:
 		return p.readLiteralPattern()
 	case UpperName, True, False:
+		if err := p.refuseSelf(token); err != nil {
+			return Pattern{}, err
+		}
 		p.pos++
 		token = p.qualify(token, false)
 		pattern := Pattern{Kind: ConstructorPattern, Name: token.Text}
@@ -3459,6 +3477,9 @@ func (p *parser) expect(kind Kind, production string) (Token, *Diagnostic) {
 		}
 		return Token{}, diagnostic
 	}
+	if err := p.refuseSelf(p.token()); err != nil {
+		return Token{}, err
+	}
 	return p.take(), nil
 }
 func (p *parser) fail(production, message string) *Diagnostic {
@@ -3522,7 +3543,8 @@ func (p *parser) readTypedPattern(start Token, binding *Binding) (Pattern, *Diag
 // Console | r` (design.md#r-is-written-as-a-union). Each module is written by the
 // namespace name the file imports it under, and a row variable, if any, is the last
 // part. A service label has no place in a union: it is written in braces as the
-// whole R until `service` is deleted.
+// whole R until `service` is deleted. A capital name that no import makes a
+// namespace is the checker's to refuse (grammar.md S15).
 func (p *parser) readRequirementUnion() (types.Type, *Diagnostic) {
 	var entries []types.Entry
 	var tail types.Type = types.RowEmpty{}
@@ -3538,8 +3560,11 @@ func (p *parser) readRequirementUnion() (types.Type, *Diagnostic) {
 			}
 			break
 		}
-		if token.Kind != UpperName || !p.namespaces[token.Text] {
+		if token.Kind != UpperName {
 			return nil, p.failAt(token, "P24 AppType", "a part of a union R is a module, written by the namespace name its file imports it under, or a row variable last; a service label is written in braces as the whole R")
+		}
+		if err := p.refuseSelf(token); err != nil {
+			return nil, err
 		}
 		p.pos++
 		entries = append(entries, types.Entry{Label: token.Text, Type: types.ModuleLabel(token.Text)})

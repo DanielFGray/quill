@@ -286,6 +286,7 @@ var productionCases = []productionCase{
 	{"P19m", "import runtime { tick : unit -> int as \"Tick\" }", "runtime{tick:(unit -> int) as \"Tick\"}"},
 	{"P19n", "import runtime { type Scope }", "runtime{type Scope}"},
 	{"P19n", "import runtime { pure tick : unit -> int as \"Tick\" }", `runtime{pure tick:(unit -> int) as "Tick"}`},
+	{"P19s", "x:{ Self }", "signature x={Self:Self|never}"},
 	{"P19q", "import foreign js global { pure floor : float -> float as \"Math.floor\", pure assume half : float -> float, pure : int }", `foreign js global{pure floor:(float -> float) as "Math.floor",pure assume half:(float -> float),pure:int}`},
 	{"P19g", "import foreign js global { type Table<a>, format : Date -> string as \"formatISO\" }", `foreign js global{type Table<a>,format:(Date -> string) as "formatISO"}`},
 	{"P19h", "import foreign js global { method stamp : Date -> Date, property epochMillis : Date -> int, default parse : string -> Date }", "foreign js global{method stamp:(Date -> Date),property epochMillis:(Date -> int),default parse:(string -> Date)}"},
@@ -376,8 +377,8 @@ var productionCases = []productionCase{
 }
 
 func TestProductions(t *testing.T) {
-	if len(productionCases) != 149 {
-		t.Fatalf("have %d cases, want 149", len(productionCases))
+	if len(productionCases) != 150 {
+		t.Fatalf("have %d cases, want 150", len(productionCases))
 	}
 	for _, c := range productionCases {
 		t.Run(c.production, func(t *testing.T) {

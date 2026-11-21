@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: resource-module-provide-label-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#provide-a-module. A capital key in a provide names the label it supplies, and its value is the module that supplies it. Wider has bump, which the counter's label needs, and peek, which it does not: a module may hold more members than the label. One provide builds Wider once for both labels, so peek reads the count that bump moved.
+import "./resource-module-counter.quill" as Counter
+import "./resource-module-wider-counter.quill" as Wider
+
+read : unit -> Effect<Counter, never, int>
+read = u -> Counter.bump(())
+
+test "a wider module supplies the counter's label" = provide { Counter: Wider } in do {
+  n <- read(()),
+  expect(n == 1)
+}
+
+test "one provide builds the module once for both labels" = provide { Counter: Wider, Wider: Wider } in do {
+  n <- read(()),
+  m <- Wider.peek(()),
+  expect(n == m)
+}

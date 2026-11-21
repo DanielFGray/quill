@@ -1008,11 +1008,12 @@ could never equal `{ | r13 }`, and `measure : … -> Effect<r, never, int>; meas
 ok(0)` would be refused. The printer writes an inferred R in the union form, each module
 under the namespace name of the printing file, so a printed type reads as the author
 wrote it. A module that the printing file does not import under a namespace prints as
-the capitalised base name of its file: `Effect<Clock | Console, never, int>`. No type
+the PascalCase of the base name of its file: `Effect<Clock | Console, never, int>`, and
+`resource-module-tally.quill` prints as `ResourceModuleTally`. No type
 names a module by its path, and Quill has no inline import form for a type, such as
-TypeScript's `import(p).T`. When two modules in one printed type have the same base
-name, the diagnostic says so, names both paths, and tells the reader to import one of
-them `as Ns`.
+TypeScript's `import(p).T`. When two modules in one diagnostic print under one name, as
+two unimported modules with one base name do, the diagnostic says so, names both paths
+as the file would import them, and tells the reader to import one of them `as Ns`.
 
 **Limit until `service` is deleted.** The label of a `service` declaration is lower case,
 so the union form cannot write it. A requirement row that holds only services is written
@@ -2470,11 +2471,12 @@ shows in R. So the type of a program lists everything the program can reach.
    written mark is a promise that the checker would then have to check against the
    body ([rows are inferred](#rows-are-inferred)).
 2. <a id="module-label"></a>**A resource module has one label, its identity, and a file
-   writes it by the namespace name it imports the module under.** The checker keys the
-   label by the module's resolved path ([module paths](#module-paths)), so no module
-   declares its label. After `import "quill/clock" as Clock` a file writes
-   `Effect<Clock, never, int>`, `ok({ Clock: impl })` and `provide { Clock: fake } in
-   body`; after `import "./b/store.quill" as Replica` it writes `Replica`. To write a
+   writes it by the namespace name it imports the module under, or as `Self` inside
+   the module.** The checker keys the label by the module's resolved path ([module
+   paths](#module-paths)), so no module declares its label. After `import "quill/clock"
+   as Clock` a file writes `Effect<Clock, never, int>`, `ok({ Clock: impl })` and
+   `provide { Clock: fake } in body`; after `import "./b/store.quill" as Replica` it
+   writes `Replica`. To write a
    module in a signature, a file imports it `as Ns`. Rows compare labels by identity:
    two files that import one module as `Clock` and as `C` write one label, and two
    modules whose files are both named `store` are two labels. An inferred R prints each
@@ -2489,6 +2491,27 @@ shows in R. So the type of a program lists everything the program can reach.
    ([js-error](#js-error)). A layer that supplies the module supplies members at least as
    general as the signatures, so a `wrap` of `int -> Array<int>` does not supply
    `a -> Array<a>`.
+
+   <a id="self"></a>**Inside a module, `Self` names the module's own label**, as a record
+   key in a type and in a value: `Effect<never, never, { Self }>` and
+   `ok({ Self: members })`. So a layer that supplies the module stays in the module it
+   supplies, as `testLayer(vars)` in `quill/env` and a production layer function such
+   as `postgres(url)` do, and its type says that it gives the whole surface. From
+   outside, `Self` is the module itself, and prints under the importer's name for it:
+   after `import "quill/env" as Env`, `Env.testLayer(vars)` has type
+   `Effect<never, never, { Env }>`, and `provide { Env: Env.testLayer(vars) }` supplies
+   it. `Self` is a reserved name, valid only as a record key, so it is never a value, a
+   type, a namespace or an imported name (grammar.md P19s), and a module with no member
+   has no label to write (S15). A module calls its own members directly, so no form
+   reads its own label as a value. The surface that `{ Self }` stands for is the
+   members, which member inference finds once their bodies are typed, so the checker
+   types a value whose signature writes `{ Self }`, and each value that reads one, after
+   every other value of the module. Such a value cannot be a member: the surface it
+   reads would hold it. Prior art: Effect writes a layer on its tag class, as in
+   `static layer = Layer.effect(this, ...)` and `Effect.Service<Self>()`
+   ([Effect](https://github.com/Effect-TS/effect)), where `this` and `Self` name
+   the service the class declares. **Unmeasured cost:** a test layer in a production
+   module goes into the production bundle unless the bundler drops it as unused.
 3. <a id="memoized-defaults"></a>**The module body is the default layer, and a builder
    builds it once, before its body.** A module's build steps are its build, and what
    they make is module state. The build runs once per builder, and every member reads
@@ -2590,18 +2613,24 @@ shows in R. So the type of a program lists everything the program can reach.
    signature already states a member's surface, and a second form for the same surface
    is a second concept with nothing of its own to say. Backpack's signatures are the
    same idea: a module that states types and no implementations, which linking fills.
-9. <a id="provide-a-module"></a>**A provide takes a layer, or a module whose default is
-   the layer.** A layer supplies a module's label as it supplies any label
-   ([a layer is an effect](#layer-is-an-effect)). In place of a layer, a provide may
-   name another module: that module's default is the layer, and it supplies the label
-   whose signatures it matches. A namespace used as a value is always its module's
-   default layer, as in `provide { testClock: TestClock } in body`, and code reads a
-   provided module only through its members: no form reads a module's whole surface as
-   one value. The checker checks a layer and a module the same way,
-   against the signatures, facts included, so a test module that breaks a member's
-   result fact is refused. An implementation that takes arguments is a layer function,
-   `memoryStore(fixture)`. Two instances of one implementation, such as two pools, are
-   two thin modules, each a file whose body builds one instance. Quill has no functors:
+9. <a id="provide-a-module"></a>**A capital key in a provide names the label it
+   supplies, and its value is the module or the layer that supplies it.** In
+   `provide { Clock: TestClock } in body`, the key names the label, Clock, and the value
+   is TestClock's default layer: a namespace used as a value is always its module's
+   default layer. The value gives one module, and the checker matches its members
+   against the label's signatures, facts included, so a test module that breaks a
+   member's result fact is refused. The value may hold more members than the label
+   (width): TestClock has `adjust` and `setTime` beside Clock's `now` and `sleep`. A
+   value that gives two modules goes under a lower-case key, which names a layer that
+   supplies every label it holds ([a layer is an effect](#layer-is-an-effect)), and a
+   capital key over it is refused (grammar.md S18). One provide builds each module once,
+   however many labels it supplies: `provide { Clock: TestClock, TestClock: TestClock }
+   in body` gives the body one test clock, which its `Clock.sleep` and its
+   `TestClock.adjust` both read. Code reads a provided module only through its members:
+   no form reads a module's whole surface as one value. An implementation that takes
+   arguments is a layer function, `memoryStore(fixture)`. Two instances of one
+   implementation, such as two pools, are two thin modules, each a file whose body
+   builds one instance. Quill has no functors:
    a module is not a function of other modules. Backpack fills a signature by linking
    packages, with "explicit interfaces and recursive linking", which is a second
    language over modules; a layer function is an
@@ -4143,7 +4172,8 @@ names its module.
    public member of the module or nothing (S15), and the report quotes the path as the
    import wrote it; a member that is not `pub` is refused the same way. `Geo.Dot` with
    no `as Geo` import is refused (S11). One namespace for two modules is refused at the
-   import (S7).
+   import (S7), and so is one module under two namespaces, so a printed type has one
+   name for each module.
 5. <a id="namespace-shares-type-name"></a>**A namespace may share a type's name, not a
    name with members.** Without a namespace, the checker reads `Upper.lower` as a
    method of the protocol `Upper` (`Sized.size`) or as a field of the value `Upper`, which has a record type:

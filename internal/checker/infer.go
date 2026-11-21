@@ -248,7 +248,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				}
 				for d := inferStart; d < len(c.diagnostics); d++ {
 					if c.diagnostics[d].Part {
-						c.diagnostics[d].Message += fmt.Sprintf(" (%s expects %s for %s)", c.callName(n.Function), types.PrintHoles(c.u.Resolve(parameters[i])), parameter)
+						c.diagnostics[d].Message += fmt.Sprintf(" (%s expects %s for %s)", c.callName(n.Function), c.printHoles(c.u.Resolve(parameters[i])), parameter)
 						c.diagnostics[d].Part = false
 					}
 				}
@@ -267,8 +267,8 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					argument = "this value"
 				}
 				sentence := fmt.Sprintf("%s expects %s for %s, but %s has type %s", calleeName,
-					types.PrintHoles(c.u.Resolve(parameters[i])), parameter, argument,
-					types.PrintHoles(c.u.Resolve(av.Info().Type)))
+					c.printHoles(c.u.Resolve(parameters[i])), parameter, argument,
+					c.printHoles(c.u.Resolve(av.Info().Type)))
 				c.rewriteMismatch(diagnosticStart, arg.Info().Span, sentence)
 			}
 		}
@@ -397,6 +397,11 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				label := field.Name
 				if key, isModule := c.moduleKey(label); isModule {
 					label = key
+					if field.Name == syntax.SelfName {
+						c.state.selfKeys = append(c.state.selfKeys, field.Span)
+					}
+				} else if message, unknown := c.unknownModuleLabel(types.Entry{Label: label}); unknown {
+					c.report(field.Span, field.Name, message, nil, nil)
 				}
 				if seen[label] {
 					c.report(field.Span, field.Name, "S12: duplicate record field", nil, nil)

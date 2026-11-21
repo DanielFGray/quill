@@ -2,10 +2,10 @@
 -- id: resource-module-label-missing-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: at R: row labels differ: expected none; found
+-- diagnostic: at R: row labels differ: expected none; found Tally
 -- feature: resource-modules
 -- role: must-reject
--- note: design.md#module-label. A call of a member of another module needs that module's label, so a signature whose R is never cannot hold it.
+-- note: design.md#module-label. A call of a member of another module needs that module's label, so a signature whose R is never cannot hold it. The label prints under the namespace name the file imports the module under, Tally, not the base name of its file (design.md#r-is-written-as-a-union).
 import "./resource-module-tally.quill" as Tally
 
 once : unit -> Effect<never, never, int>

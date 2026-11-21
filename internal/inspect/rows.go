@@ -63,33 +63,39 @@ type Field struct {
 	Result string   `json:"result"`
 }
 
+// printer prints a checked program's types with each module label named as the
+// program's file names it.
+type printer struct {
+	modules types.ModuleNames
+}
+
 // bindingsOf lists the program's bindings. Span is the declaration's span, the
 // same one the checked tree's binding node has; an imported binding has none.
-func bindingsOf(program *checker.Program, spans map[string]syntax.Span) []Binding {
+func (p printer) bindingsOf(program *checker.Program, spans map[string]syntax.Span) []Binding {
 	out := make([]Binding, 0, len(program.Bindings)+1)
 	for _, b := range program.Bindings {
-		out = append(out, bindingOf(b, spans))
+		out = append(out, p.bindingOf(b, spans))
 	}
 	if program.Main != nil {
-		out = append(out, bindingOf(*program.Main, spans))
+		out = append(out, p.bindingOf(*program.Main, spans))
 	}
 	return out
 }
 
-func bindingOf(b checker.Binding, spans map[string]syntax.Span) Binding {
-	out := Binding{Name: b.Name, Type: types.Print(b.Type), Public: b.Public, Imported: b.Imported}
+func (p printer) bindingOf(b checker.Binding, spans map[string]syntax.Span) Binding {
+	out := Binding{Name: b.Name, Type: p.modules.Print(b.Type), Public: b.Public, Imported: b.Imported}
 	if declared, ok := spans[b.Name]; ok {
 		span := spanOf(declared)
 		out.Span = &span
 	}
-	out.Effect = effectOf(b.Type)
+	out.Effect = p.effectOf(b.Type)
 	return out
 }
 
 // effectOfValue splits t when t itself is an Effect, with no arrow before it: the
 // rows of a value that is an effect, as opposed to a function that returns one.
-func effectOfValue(t types.Type) *Effect {
-	if e := effectOf(t); e != nil && e.Arity == 0 {
+func (p printer) effectOfValue(t types.Type) *Effect {
+	if e := p.effectOf(t); e != nil && e.Arity == 0 {
 		return e
 	}
 	return nil
@@ -99,7 +105,7 @@ func effectOfValue(t types.Type) *Effect {
 // binding's requirements, and splits the Effect it ends in. Arity is the number
 // of parameters the peeled functions declare, so a parameter list contributes
 // every parameter it names.
-func effectOf(t types.Type) *Effect {
+func (p printer) effectOf(t types.Type) *Effect {
 	arity := 0
 	for {
 		f, ok := t.(types.Func)
@@ -115,9 +121,9 @@ func effectOf(t types.Type) *Effect {
 	}
 	return &Effect{
 		Arity: arity,
-		A:     types.Print(a),
+		A:     p.modules.Print(a),
 		E:     *errorRow(e),
-		R:     *capabilityRow(r),
+		R:     *p.capabilityRow(r),
 	}
 }
 
@@ -130,18 +136,18 @@ func errorRow(t types.Type) *ErrorRow {
 	return out
 }
 
-func capabilityRow(t types.Type) *CapabilityRow {
+func (p printer) capabilityRow(t types.Type) *CapabilityRow {
 	if t == nil {
 		return nil
 	}
 	members, tail := rowMembers(t)
 	out := &CapabilityRow{Capabilities: []Capability{}, Tail: tail}
 	for _, m := range members {
-		c := Capability{Label: m.Label, Type: types.Print(m.Type), Fields: []Field{}}
+		c := Capability{Label: m.Label, Type: p.modules.Print(m.Type), Fields: []Field{}}
 		if _, ok := m.Type.(types.RecordType); ok {
 			fields, _ := rowMembers(m.Type)
 			for _, f := range fields {
-				c.Fields = append(c.Fields, fieldOf(f.Label, f.Type))
+				c.Fields = append(c.Fields, p.fieldOf(f.Label, f.Type))
 			}
 		}
 		out.Capabilities = append(out.Capabilities, c)
@@ -177,13 +183,13 @@ func sortEntries(m []types.Entry) []types.Entry {
 
 // fieldOf reports a field's declared parameter list, so every parameter is one
 // entry and a parameter that is itself a function stays one parameter.
-func fieldOf(name string, t types.Type) Field {
-	out := Field{Name: name, Type: types.Print(t), Params: []string{}, Result: types.Print(t)}
+func (p printer) fieldOf(name string, t types.Type) Field {
+	out := Field{Name: name, Type: p.modules.Print(t), Params: []string{}, Result: p.modules.Print(t)}
 	if f, ok := t.(types.Func); ok {
 		for _, parameter := range f.Parameters() {
-			out.Params = append(out.Params, types.Print(parameter))
+			out.Params = append(out.Params, p.modules.Print(parameter))
 		}
-		out.Result = types.Print(f.Result())
+		out.Result = p.modules.Print(f.Result())
 	}
 	return out
 }

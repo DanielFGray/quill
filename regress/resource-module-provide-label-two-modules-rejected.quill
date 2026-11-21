@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: resource-module-provide-label-two-modules-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: provide: a capital key names the one module its layer supplies, and the layer for Counter supplies 2 labels
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#provide-a-module. A capital key names one label, so its layer gives one module. A layer that gives two goes under a lower-case key, which supplies every label it holds.
+import "./resource-module-counter.quill" as Counter
+import "./resource-module-wider-counter.quill" as Wider
+
+both : Effect<never, never, { Counter, Wider }>
+both = ok({ Counter: { bump: u -> ok(1) }, Wider: { bump: u -> ok(2), peek: u -> ok(2) } })
+
+test "a capital key over two modules" = provide { Counter: both } in do {
+  n <- Counter.bump(()),
+  expect(n == 1)
+}

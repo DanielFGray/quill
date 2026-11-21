@@ -22,10 +22,14 @@ type moduleScope struct {
 	// ambiguous holds the names two brace-less imports bring at different
 	// identities. Such a name is bound by neither import (S15).
 	ambiguous map[string][]string
+	// moduleNames names each module the file imports under a namespace by that
+	// namespace, so a type prints as the file writes it. A file names a module by one
+	// namespace (S7).
+	moduleNames types.ModuleNames
 }
 
 func newModuleScope() moduleScope {
-	return moduleScope{bare: map[string]DeclarationID{}, namespaces: map[string]*namespace{}}
+	return moduleScope{bare: map[string]DeclarationID{}, namespaces: map[string]*namespace{}, moduleNames: types.ModuleNames{}}
 }
 
 // lookup is the declaration name names, if the module binds it. A qualified
@@ -115,6 +119,7 @@ func (s *moduleScope) bindNamespace(imp *syntax.ImportDecl, module string, membe
 	}
 	ns.imp = imp
 	maps.Copy(ns.members, members)
+	s.moduleNames[module] = imp.Namespace
 }
 
 func (c *Checker) declare(name string, span syntax.Span, module string) {

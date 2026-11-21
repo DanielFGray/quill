@@ -515,7 +515,7 @@ func (c *Checker) checkResultFactTail(tail syntax.Expr, actual types.Type, local
 	}
 	_, unknownActual := c.u.Head(actual).(types.Var)
 	if c.proofResult(rf.expected) && !c.proofResult(actual) && !unknownActual {
-		c.report(tail.Info().Span, rf.name, fmt.Sprintf("declared Proof result (%s) cannot accept body of type %s", types.Print(rf.expected), types.Print(actual)), nil, nil)
+		c.report(tail.Info().Span, rf.name, fmt.Sprintf("declared Proof result (%s) cannot accept body of type %s", c.print(rf.expected), c.print(actual)), nil, nil)
 		return
 	}
 	flowed := c.flow(tail.Info().Span, "result", rf.expected, actual, tail)

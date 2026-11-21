@@ -124,8 +124,12 @@ func (c *Checker) defineLayerGraph(specs []layerSpec, kind string) layerGraph {
 			c.report(spec.span, spec.name, "S18: "+kind+" layer output record must provide a service", output, nil)
 			continue
 		}
-		definition.provides = providedEntries
+		if len(spec.supplies) > 0 {
+			c.supplyModuleLabels(&graph, definition, spec, kind, providedEntries)
+			continue
+		}
 		for _, provided := range providedEntries {
+			definition.provides = append(definition.provides, LayerService{Label: provided.Label, Type: provided.Type, From: provided.Label})
 			if service, declared := c.services[provided.Label]; declared {
 				// The layer's members must be at least as general as declared: the
 				// declared variables are held rigid, so a narrower member cannot bind them.
@@ -190,9 +194,7 @@ func (c *Checker) orderLayerGraph(graph *layerGraph, span syntax.Span, cyclePref
 		for _, label := range needs {
 			layer.Needs = append(layer.Needs, LayerService{Label: label, Type: definition.needs[label]})
 		}
-		for _, provided := range definition.provides {
-			layer.Provides = append(layer.Provides, LayerService{Label: provided.Label, Type: provided.Type})
-		}
+		layer.Provides = definition.provides
 		graph.layers = append(graph.layers, layer)
 	}
 }
@@ -280,7 +282,7 @@ type layerDefinition struct {
 	typ      types.Type
 	value    Expr
 	needs    map[string]types.Type
-	provides []types.Entry
+	provides []LayerService
 	errors   types.Type
 }
 
@@ -289,6 +291,9 @@ type layerSpec struct {
 	typ   types.Type
 	value Expr
 	span  syntax.Span
+	// supplies holds the module labels the capital keys of a provide name for this
+	// layer. Empty, the labels are the ones the layer's record holds.
+	supplies []string
 }
 
 type layerGraph struct {
@@ -306,11 +311,7 @@ func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]localBind
 	if layersAreRecord && !types.Equal(c.u.Resolve(layerTail), types.RowEmpty{}) {
 		c.report(n.Layers.Info().Span, "provide", "S18: provide layer record must be closed", layerTail, types.RowEmpty{})
 	}
-	specs := make([]layerSpec, 0, len(layerEntries))
-	for _, entry := range layerEntries {
-		specs = append(specs, layerSpec{name: entry.Label, typ: c.u.Resolve(entry.Type), span: n.Layers.Info().Span})
-	}
-	graph := c.buildLayerGraph(specs, n.Layers.Info().Span)
+	graph := c.buildLayerGraph(provideSpecs(layersExpr, layerEntries, c.u.Resolve, n.Layers.Info().Span), n.Layers.Info().Span)
 
 	body := c.infer(n.Body, local, nil)
 	bodyReq, bodyErr, bodyValue, bodyIsEffect := c.effectRows(body.Info().Type)
@@ -381,7 +382,7 @@ func (c *Checker) recordShape(span syntax.Span, name string, typ types.Type) ([]
 	}
 }
 
-func serviceType(entries []types.Entry, label string) types.Type {
+func serviceType(entries []LayerService, label string) types.Type {
 	for _, entry := range entries {
 		if entry.Label == label {
 			return entry.Type

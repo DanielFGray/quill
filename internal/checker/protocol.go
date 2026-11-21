@@ -97,7 +97,7 @@ func (c *Checker) validateProtocols(declarations []syntax.Decl) {
 				c.report(implementation.Span, implementation.Protocol, "protocol: implementation over a capability or row is forbidden", nil, nil)
 				continue
 			}
-			c.report(implementation.Span, implementation.Protocol, "protocol: implementation head must be a type constructor applied to distinct variables (got "+types.Print(implementation.Args[0])+")", nil, nil)
+			c.report(implementation.Span, implementation.Protocol, "protocol: implementation head must be a type constructor applied to distinct variables (got "+c.print(implementation.Args[0])+")", nil, nil)
 			continue
 		}
 		if len(implementation.Args) != len(protocol.declaration.Params) {

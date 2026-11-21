@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: resource-module-provide-label-member-missing-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: provide: Counter cannot supply Wider, because it has no member peek
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#provide-a-module. A module supplies a label only when it holds every member of the label's surface. The counter has bump and no peek, so it cannot supply Wider's label.
+import "./resource-module-counter.quill" as Counter
+import "./resource-module-wider-counter.quill" as Wider
+
+test "the counter lacks peek" = provide { Wider: Counter } in do {
+  n <- Wider.peek(()),
+  expect(n == 0)
+}

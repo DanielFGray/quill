@@ -2,9 +2,11 @@ package checker
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
+	"quill/internal/modulepath"
 	"quill/internal/syntax"
 	"quill/internal/types"
 )
@@ -32,27 +34,12 @@ type moduleLabel struct {
 // the member closes over it, so that label leaves the member's surface type and
 // joins the layer's R beside the build's own needs (design.md#build-captures).
 func (c *Checker) labelOfModule(file *syntax.File, program *Program) *moduleLabel {
-	public := publicNames(file)
-	var entries, members []types.Entry
-	captured := map[string]types.Type{}
-	for _, binding := range program.Bindings {
-		if public[binding.Name] && c.state.members.members[binding.Name] {
-			own := c.u.Resolve(binding.Type)
-			members = append(members, types.Entry{Label: binding.Name, Type: own})
-			entries = append(entries, types.Entry{Label: binding.Name, Type: captureLabels(own, captured)})
-		}
-	}
-	for name := range c.state.members.bodiless {
-		if typ, ok := c.valueType(name); ok {
-			entries = append(entries, types.Entry{Label: name, Type: c.u.Resolve(typ)})
-		}
-	}
-	if len(entries) == 0 {
+	surface, members, captured := c.moduleSurface(file, program.Bindings)
+	if surface == nil {
 		return nil
 	}
 	byLabel := func(a, b types.Entry) int { return strings.Compare(a.Label, b.Label) }
-	slices.SortFunc(entries, byLabel)
-	label := &moduleLabel{surface: closedRecord(entries)}
+	label := &moduleLabel{surface: surface}
 	if len(c.state.members.bodiless) > 0 {
 		return label
 	}
@@ -82,6 +69,33 @@ func (c *Checker) labelOfModule(file *syntax.File, program *Program) *moduleLabe
 	slices.SortFunc(members, byLabel)
 	program.LayerMembers = members
 	return label
+}
+
+// moduleSurface is the record surface of the module's label, or nil when the module
+// has no member: each exported member of bindings with its type, past the labels its
+// build reads (captured), and each member with no body. members holds each exported
+// member with its own type, labels included (design.md#build-captures).
+func (c *Checker) moduleSurface(file *syntax.File, bindings []Binding) (surface types.Type, members []types.Entry, captured map[string]types.Type) {
+	public := publicNames(file)
+	var entries []types.Entry
+	captured = map[string]types.Type{}
+	for _, binding := range bindings {
+		if public[binding.Name] && c.state.members.members[binding.Name] {
+			own := c.u.Resolve(binding.Type)
+			members = append(members, types.Entry{Label: binding.Name, Type: own})
+			entries = append(entries, types.Entry{Label: binding.Name, Type: captureLabels(own, captured)})
+		}
+	}
+	for name := range c.state.members.bodiless {
+		if typ, ok := c.valueType(name); ok {
+			entries = append(entries, types.Entry{Label: name, Type: c.u.Resolve(typ)})
+		}
+	}
+	if len(entries) == 0 {
+		return nil, nil, nil
+	}
+	slices.SortFunc(entries, func(a, b types.Entry) int { return strings.Compare(a.Label, b.Label) })
+	return closedRecord(entries), members, captured
 }
 
 // captureLabels takes each label out of the R of the Effect that typ ends with, past
@@ -164,6 +178,9 @@ func (c *Checker) moduleKey(label string) (string, bool) {
 	if label == "" || !unicode.IsUpper(rune(label[0])) {
 		return "", false
 	}
+	if label == syntax.SelfName {
+		return c.file, true
+	}
 	ns, ok := c.scope.namespaces[label]
 	if !ok {
 		return "", false
@@ -210,6 +227,22 @@ func (c *Checker) keyModuleLabels(t types.Type, expand func(types.Type) types.Ty
 	return nil, false
 }
 
+// unknownModuleLabel is the S15 report for a module label that entry writes but no
+// namespace of this file makes a label: a capital label that is no namespace, or the
+// namespace of a module with no members, whose label stays the parser's placeholder.
+// keyModuleLabels has re-keyed every other module label to a path.
+func (c *Checker) unknownModuleLabel(entry types.Entry) (string, bool) {
+	if placeholder, ok := entry.Type.(types.Apply); ok && placeholder.Con.Module == types.ModuleLabelModule {
+		if ns, named := c.scope.namespaces[placeholder.Con.Name]; named {
+			return "S15: " + placeholder.Con.Name + " names " + strconv.Quote(ns.imp.Path) + ", which has no members, so it has no label to write", true
+		}
+	}
+	if entry.Label == "" || !unicode.IsUpper(rune(entry.Label[0])) {
+		return "", false
+	}
+	return "S15: " + entry.Label + " names no module: a module is written by the namespace name its file imports it under, as in import \"...\" as " + entry.Label, true
+}
+
 // moduleDefault reads a namespace alone, as a value, as its module's default layer, so
 // `provide { Clock: Clock }` builds the module's own default (grammar.md S15,
 // design.md#provide-a-module). A module with no default gives nothing here, and the
@@ -252,4 +285,49 @@ func (c *Checker) reachesNoHost(declarations []syntax.Decl, needs []types.Entry)
 		}
 	}
 	return true
+}
+
+// print renders t with each module label named as this file names it.
+func (c *Checker) print(t types.Type) string {
+	return c.scope.moduleNames.Print(t)
+}
+
+// printHoles renders t as types.PrintHoles does, with each module label named as
+// this file names it.
+func (c *Checker) printHoles(t types.Type) string {
+	return c.scope.moduleNames.PrintHoles(t)
+}
+
+// sameNameNote is the note for a diagnostic whose types print two modules under one
+// name: two modules the file does not import under a namespace whose files share a
+// base name, or one whose base name is the namespace of another. It names both paths
+// and says how to tell them apart (design.md#r-is-written-as-a-union). A path is
+// written as this file would import it.
+func (c *Checker) sameNameNote(printed ...types.Type) string {
+	paths := map[string][]string{}
+	for _, t := range printed {
+		if t == nil {
+			continue
+		}
+		for _, label := range types.ModuleLabels(t) {
+			name, _ := c.scope.moduleNames.Module(label)
+			if !slices.Contains(paths[name], label) {
+				paths[name] = append(paths[name], label)
+			}
+		}
+	}
+	var notes []string
+	for name, labels := range paths {
+		if len(labels) < 2 {
+			continue
+		}
+		slices.Sort(labels)
+		quoted := make([]string, len(labels))
+		for i, label := range labels {
+			quoted[i] = strconv.Quote(modulepath.ImportPath(c.file, label))
+		}
+		notes = append(notes, "; "+name+" names both "+strings.Join(quoted, " and ")+": import one of them under a namespace of its own, as in import \"...\" as Ns, to tell them apart")
+	}
+	slices.Sort(notes)
+	return strings.Join(notes, "")
 }

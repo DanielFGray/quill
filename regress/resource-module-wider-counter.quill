@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: resource-module-wider-counter
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#provide-a-module. A module with the counter's member bump and one more, peek, over one Ref. resource-module-provide-label-accepted supplies the counter's label with it.
+count <- ok(Ref.new(0))
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  n <- ok(Ref.get(count)),
+  ok(Ref.set(count, n + 1)),
+  ok(n + 1)
+}
+
+pub peek : unit -> Effect<never, never, int>
+pub peek = u -> ok(Ref.get(count))

@@ -164,6 +164,10 @@ type Do struct {
 type LayerService struct {
 	Label string
 	Type  types.Type
+	// From is the label of the built record that supplies Label: Label itself, or for a
+	// capital key of a provide, the module its layer gives (design.md#provide-a-module).
+	// A need leaves it empty.
+	From string
 }
 type Layer struct {
 	Name     string
@@ -257,6 +261,8 @@ type ImportRef struct {
 
 type Program struct {
 	ModulePath string
+	// Modules names module labels as this file does when a tool prints its types.
+	Modules types.ModuleNames
 	// ModulePaths is the shared source set, including embedded imports, needed
 	// to derive the same output paths in every emitted module.
 	ModulePaths     []string
@@ -399,9 +405,12 @@ type Diagnostic struct {
 	// Mismatch is the unifier's error when this diagnostic came from a failed
 	// unification. Its message already names the pair, so Error does not repeat it.
 	Mismatch *types.MismatchError
-	// Note names where each case of a joined union came from, when the refused
-	// type is one (design.md#union-joins), as the suffix already in Message.
+	// Note is the suffix Message ends with: the paths of two modules that print under
+	// one name (design.md#r-is-written-as-a-union), and where each case of a joined
+	// union came from (design.md#union-joins).
 	Note string
+	// Modules names the module labels of Left and Right as the checked file does.
+	Modules types.ModuleNames
 	// Part marks a diagnostic about one part of a literal, which a call that
 	// received the literal names the parameter for.
 	Part bool
@@ -410,7 +419,7 @@ type Diagnostic struct {
 func (d Diagnostic) Error() string {
 	msg := d.Message
 	if d.Mismatch == nil && (d.Left != nil || d.Right != nil) {
-		msg += ": " + types.Print(d.Left) + " and " + types.Print(d.Right)
+		msg += ": " + d.Modules.Print(d.Left) + " and " + d.Modules.Print(d.Right)
 	}
 	return fmt.Sprintf("%s:%d:%d: %s", d.File, d.Span.Start.Line, d.Span.Start.Column, msg)
 }

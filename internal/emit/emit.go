@@ -678,7 +678,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		e.str("  const $services = new Map($host);\n")
 		e.emitHostContractCheck(program.HostServices)
 		e.emitHostServices(program.HostServices)
-		e.emitDefaultTable(checker.DefaultsBuilt(requirementLabels(program.Main.Type), program.DefaultLayers))
+		e.emitRunMain(program)
 		e.str("}\n")
 	}
 	bodyText := e.w.text.String()
@@ -808,37 +808,16 @@ func (e *emitter) emitHostServices(services []checker.HostService) {
 	}
 }
 
-func (e *emitter) emitDefaultTable(layers []checker.Layer) {
-	type defaultEntry struct {
-		label      string
-		layerIndex int
+// emitRunMain runs main with the defaults its R reaches. main builds each of them
+// before its body, in dependency order, as a test does (design.md#memoized-defaults),
+// so a build error fails main before its body starts, and a default shadows a host
+// entry of the same label.
+func (e *emitter) emitRunMain(program *checker.Program) {
+	run := "main"
+	if built := checker.DefaultsBuilt(requirementLabels(program.Main.Type), program.DefaultLayers); len(built) > 0 {
+		run = e.withDefaults(built, "main")
 	}
-	entries := make([]defaultEntry, 0)
-	for i, layer := range layers {
-		for _, provided := range layer.Provides {
-			entries = append(entries, defaultEntry{label: provided.Label, layerIndex: i})
-		}
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].label < entries[j].label })
-	if len(entries) == 0 {
-		e.f("  return %s(main, $services);\n", e.use("Run"))
-		return
-	}
-	for i, layer := range layers {
-		e.f("  const $layer%d = ", i)
-		e.str(e.eff(layer.Value))
-		e.str(";\n")
-	}
-	e.str("  const $defaults = new Map([\n")
-	for i, entry := range entries {
-		e.f("    [%s, { build: $layer%d, pick: %s }]", strconv.Quote(e.labelKey(entry.label)), entry.layerIndex, strconv.Quote(e.labelKey(entry.label)))
-		if i+1 < len(entries) {
-			e.str(",")
-		}
-		e.str("\n")
-	}
-	e.str("  ]);\n")
-	e.f("  return %s(main, $services, $defaults);\n", e.use("Run"))
+	e.f("  return %s(%s, $services);\n", e.use("Run"), run)
 }
 
 type layerEffectEmitter func(checker.Layer, int)
@@ -865,7 +844,7 @@ func (e *emitter) wireLayerServices(layers []checker.Layer, layerIndex int, laye
 	provided := layer.Provides[serviceIndex]
 	e.f("%s(", e.use("Provide"))
 	e.wireLayerServices(layers, layerIndex, layer, value, serviceIndex+1, emitLayer, continuation)
-	e.f(", %s, %s)", strconv.Quote(e.labelKey(provided.Label)), value+e.fieldAccess(provided.Label))
+	e.f(", %s, %s)", strconv.Quote(e.labelKey(provided.Label)), value+e.fieldAccess(provided.From))
 }
 
 func emitterModulePath(runtimeSpecifier string) string {
@@ -3943,7 +3922,7 @@ func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, w
 	for _, step := range program.BuildSteps {
 		steps[step.Name] = true
 	}
-	e.str("\nconst $build = (pick) => " + e.useEmitter("gen", "gen") + "(function* () {\n")
+	e.str("\nconst $build = ($pick) => " + e.useEmitter("gen", "gen") + "(function* () {\n")
 	picks := []string{}
 	for _, bind := range built {
 		if bind.Name == "main" {
@@ -3975,7 +3954,7 @@ func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, w
 			picks = append(picks, name)
 		}
 	}
-	e.str("return [" + strings.Join(picks, ", ") + "][pick];\n});\n")
+	e.str("return [" + strings.Join(picks, ", ") + "][$pick];\n});\n")
 	if program.Main != nil {
 		e.str("export const main = " + e.use("Scoped") + "($build(0));\n")
 	}

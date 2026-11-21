@@ -87,3 +87,144 @@ process.stdout.write(lines.join('\n'));`)
 		t.Fatalf("output = %q, want %q", output, want)
 	}
 }
+
+// TestModulesWithOneBaseNameRunApart runs two modules whose files are both named
+// store. A label is the module's identity, not its name, so the two are two labels,
+// each with its own runtime key and its own state (design.md#module-label,
+// design.md#service-keys).
+func TestModulesWithOneBaseNameRunApart(t *testing.T) {
+	store := func(first int) string {
+		return `cell <- ok(Ref.new(` + strconv.Itoa(first) + `))
+
+pub take : unit -> Effect<never, never, int>
+pub take = u -> do {
+  n <- ok(Ref.get(cell)),
+  ok(Ref.set(cell, n + 1)),
+  ok(n)
+}
+`
+	}
+	js, run := emitCheckIntModules(t,
+		quillModule{"a/store.quill", store(1)},
+		quillModule{"b/store.quill", store(100)},
+		quillModule{"main.quill", `import "./a/store.quill" as Left
+import "./b/store.quill" as Right
+
+main = do {
+  a <- Left.take(()),
+  b <- Right.take(()),
+  c <- Left.take(()),
+  ok(a * 10000 + b * 10 + c)
+}
+`})
+	assertContains(t, js["main.quill"], `$Service("a/store.quill")`)
+	assertContains(t, js["main.quill"], `$Service("b/store.quill")`)
+	output := run(`import { $run } from './main.js';
+const exit = await $run();
+process.stdout.write(exit.isSuccess() ? String(exit.value()[0]) : 'failed ' + exit.cause());`)
+	if want := "11002"; output != want {
+		t.Fatalf("output = %q, want %q", output, want)
+	}
+}
+
+// TestInferredBuildStepRunsAtEachBuild runs a module whose state is `cell =
+// Ref.new(0)`, with no `<-`. Member inference finds it a build step, so it runs at
+// each build and not when the module loads: main and each test start from a fresh
+// cell (design.md#build-steps).
+func TestInferredBuildStepRunsAtEachBuild(t *testing.T) {
+	js, run := emitCheckIntModules(t, quillModule{"count.quill", `cell = Ref.new(0)
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  ok(Ref.set(cell, Ref.get(cell) + 1)),
+  ok(Ref.get(cell))
+}
+
+test "a first test starts from a fresh cell" = do {
+  n <- bump(()),
+  expect(n == 1)
+}
+
+test "a second test starts from its own cell" = do {
+  n <- bump(()),
+  expect(n == 1)
+}
+
+pick : int -> int = n -> n * 10
+
+main = do {
+  a <- bump(()),
+  b <- bump(()),
+  ok(pick(a) + b)
+}
+`})
+	// The build selects a builder by its parameter, and the builders read the
+	// module's values by their source names, so that parameter must not shadow
+	// a source value named pick.
+	assertContains(t, js["count.quill"], "const $build = ")
+	output := run(`import { Run } from ` + strconv.Quote(absRuntime(t)) + `;
+import { $run, $tests } from './count.js';
+const exit = await $run();
+const lines = [exit.isSuccess() ? 'main ' + exit.value()[0] : 'main failed ' + exit.cause()];
+for (const test of $tests) {
+  const result = await Run(test.effect, new Map());
+  lines.push(test.name + ': ' + (result.isSuccess() ? 'ok' : 'failed ' + result.cause()));
+}
+process.stdout.write(lines.join('\n'));`)
+	want := "main 12\na first test starts from a fresh cell: ok\na second test starts from its own cell: ok"
+	if output != want {
+		t.Fatalf("output = %q, want %q", output, want)
+	}
+}
+
+// TestProvideBuildsAModuleOnceForEveryLabelItSupplies runs a provide whose two
+// capital keys name one module: the wider counter supplies its own label and the
+// counter's, and one build serves both, so peek reads the count bump moved
+// (design.md#provide-a-module). Two builds would give peek a second Ref at 0.
+func TestProvideBuildsAModuleOnceForEveryLabelItSupplies(t *testing.T) {
+	_, run := emitCheckIntModules(t,
+		quillModule{"counter.quill", `count <- ok(Ref.new(0))
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  n <- ok(Ref.get(count)),
+  ok(Ref.set(count, n + 1)),
+  ok(n + 1)
+}
+`},
+		quillModule{"wider.quill", `count <- ok(Ref.new(0))
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  n <- ok(Ref.get(count)),
+  ok(Ref.set(count, n + 10)),
+  ok(n + 10)
+}
+
+pub peek : unit -> Effect<never, never, int>
+pub peek = u -> ok(Ref.get(count))
+`},
+		quillModule{"main.quill", `import "counter.quill" as Counter
+import "wider.quill" as Wider
+
+read : unit -> Effect<Counter, never, int>
+read = u -> Counter.bump(())
+
+test "one build for both labels" = provide { Counter: Wider, Wider: Wider } in do {
+  n <- read(()),
+  m <- Wider.peek(()),
+  expect(n == 10 and m == 10)
+}
+`})
+	output := run(`import { Run } from ` + strconv.Quote(absRuntime(t)) + `;
+import { $tests } from './main.js';
+const lines = [];
+for (const test of $tests) {
+  const result = await Run(test.effect, new Map());
+  lines.push(test.name + ': ' + (result.isSuccess() ? 'ok' : 'failed ' + result.cause()));
+}
+process.stdout.write(lines.join('\n'));`)
+	if want := "one build for both labels: ok"; output != want {
+		t.Fatalf("output = %q, want %q", output, want)
+	}
+}

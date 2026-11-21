@@ -154,7 +154,7 @@ func (c *Checker) recordBlockMonad(span syntax.Span, value Expr, isEffect bool, 
 // earlier steps: an Effect block lowers to a generator, and any other Monad goes
 // through its dictionary, so one block cannot hold both.
 func (c *Checker) reportBlockMix(span syntax.Span, name string, state *blockInference, value Expr) {
-	message := "a block cannot sequence " + types.Print(c.u.Resolve(state.first)) + " and " + types.Print(c.u.Resolve(value.Info().Type))
+	message := "a block cannot sequence " + c.print(c.u.Resolve(state.first)) + " and " + c.print(c.u.Resolve(value.Info().Type))
 	c.report(span, name, message, nil, nil)
 }
 

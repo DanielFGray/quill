@@ -26,6 +26,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	// unions are known before aliases are collected and bound after.
 	c.state.pendingUnions = map[string]syntax.Union{}
 	c.state.unionHoles = map[string]bool{}
+	c.scope.moduleNames[c.file] = syntax.SelfName
 	for _, u := range file.Unions {
 		if name, ok := variableOf(u.Result); ok {
 			c.state.unionHoles[name] = true
@@ -166,7 +167,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 		c.foreign = append(c.foreign, c.bindForeignValues(fd, c.declarationOrigin(fd))...)
 	}
-	c.state.members = c.inferMembers(file.Declarations[len(c.core):])
 	c.checkAliasCycles()
 	for _, name := range signedNames(file.Declarations) {
 		own := c.own(name)
@@ -406,7 +406,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		service.typ = c.u.Resolve(service.typ)
 		c.services[label] = service
 	}
-	program := &Program{ModulePath: c.file, Foreign: c.resolvedForeign(), foreignTrusted: c.foreignTrusted, Refinements: map[string]Refinement{}, BodilessFacts: map[FactKey]bool{}, dataShape: c.dataShape}
+	program := &Program{ModulePath: c.file, Modules: c.scope.moduleNames, Foreign: c.resolvedForeign(), foreignTrusted: c.foreignTrusted, Refinements: map[string]Refinement{}, BodilessFacts: map[FactKey]bool{}, dataShape: c.dataShape}
 	for key, fact := range c.allFacts {
 		if fact.body == nil {
 			program.BodilessFacts[key] = true
@@ -415,12 +415,16 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	// Values are inferred in dependency order, then listed in source order.
 	checked := map[int]Binding{}
 	typingOrder, hazardOrder, hazardCycles := c.valueOrders(file.Declarations)
+	typingOrder, selfAt, late := c.selfOrder(file.Declarations, typingOrder)
 	program.Order = hazardOrder
 	c.totality.recordGroups(hazardOrder)
 	for _, cycle := range hazardCycles {
 		c.report(declarationSpans[cycle[0]], cycle[0], "S17: eager value cycle: "+strings.Join(cycle, " -> "), nil, nil)
 	}
-	for _, group := range typingOrder {
+	for g, group := range typingOrder {
+		if g == selfAt {
+			c.resolveSelf(file, checked, late)
+		}
 		// Inside a group a member without a signature is still being inferred, so a
 		// use must share its type rather than instantiate a copy of a free variable.
 		for _, i := range group {
@@ -472,6 +476,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		c.resolveTypes(program.BuildSteps[i].Value, c.u.Resolver())
 		c.elaborateDictionaries(program.BuildSteps[i].Value, nil)
 	}
+	c.state.members = c.inferMembers(file.Declarations[len(c.core):])
 	// Implementation methods use the same finalized top-level schemes as other
 	// bodies. Checking them before values are inferred leaves constrained aliases
 	// without their predicates in scope.
@@ -497,7 +502,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			program.Tests = append(program.Tests, c.checkTest(test))
 		}
 	}
-	c.composeBuild(program, file.Declarations[len(c.core):])
+	c.composeBuild(program, file)
 	c.rangePositions(program)
 	for i := range program.Implementations {
 		for j := range program.Implementations[i].Methods {
@@ -521,6 +526,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	}
 	c.auditLemmaReferences(program)
 	c.refuseNonEffectMembers(file)
+	c.refuseSelfWithoutMembers(file, late)
 	c.refuseCallsWithoutDefault(file.Declarations[len(c.core):])
 	defaultSpecs, defaultFor := c.serviceLayerSpecs(program.Bindings)
 	mainRequirements := []string{}
@@ -540,10 +546,10 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.refuseHostDefaultsInTests(program.Tests)
 	if program.Main != nil {
 		if _, errRow, _, ok := types.EffectParts(c.u.Resolve(program.Main.Type)); ok && !types.Equal(c.u.Resolve(errRow), types.RowEmpty{}) {
-			c.report(mainSpan, "main", "S4: main leaves a typed error unhandled: "+types.Print(c.u.Resolve(errRow)), c.u.Resolve(errRow), types.RowEmpty{})
+			c.report(mainSpan, "main", "S4: main leaves a typed error unhandled: "+c.print(c.u.Resolve(errRow)), c.u.Resolve(errRow), types.RowEmpty{})
 		}
 		if errors := c.defaultBuildErrors(mainSpan, mainRequirements, program.DefaultLayers); !types.Equal(errors, types.RowEmpty{}) {
-			c.report(mainSpan, "main", "S4: main builds a default that can fail with "+types.Print(errors)+"; provide the module inside a match that handles the error (design.md#build-failure)", errors, types.RowEmpty{})
+			c.report(mainSpan, "main", "S4: main builds a default that can fail with "+c.print(errors)+"; provide the module inside a match that handles the error (design.md#build-failure)", errors, types.RowEmpty{})
 		}
 	}
 	program.HostServices = c.hostContract(mainRequirements, defaultFor, program.DefaultLayers, mainSpan)
@@ -579,7 +585,7 @@ func (c *Checker) checkTest(d *syntax.TestDecl) Test {
 
 // hostContract is what main still needs after every provide around it and
 // every declaration default: the labels the embedding program must pass when it
-// runs main (design.md#host-contract). A default is built at first read from the run root, so the
+// runs main (design.md#host-contract). main builds each default it reaches at the run root, so the
 // needs of a default main reaches are in the contract too, and the walk follows
 // them to the label that supplies each one.
 func (c *Checker) hostContract(mainRequirements []string, defaultFor map[string]string, layers []Layer, mainSpan syntax.Span) []HostService {
@@ -846,7 +852,7 @@ func (c *Checker) auditResidualTypes(file *syntax.File, program *Program) {
 		}
 		if types.HasFreeVariable(c.u.Resolve(binding.Type)) {
 			c.report(spans[binding.Name], binding.Name,
-				"the type of "+binding.Name+" is not fully determined; annotate it ("+types.PrintHoles(c.u.Resolve(binding.Type))+")",
+				"the type of "+binding.Name+" is not fully determined; annotate it ("+c.printHoles(c.u.Resolve(binding.Type))+")",
 				binding.Type, nil)
 		}
 	}

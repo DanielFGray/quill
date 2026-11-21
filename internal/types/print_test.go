@@ -234,3 +234,31 @@ func TestPrintRepeatsASharedFunction(t *testing.T) {
 		t.Errorf("Print() = %q, want %q", got, want)
 	}
 }
+
+// A module label prints under the namespace the printing file imports it under,
+// and otherwise as the PascalCase of its file's base name
+// (design.md#r-is-written-as-a-union). A label with no path is no module.
+func TestModuleNamesNameAModuleByNamespaceOrBaseName(t *testing.T) {
+	names := ModuleNames{"lib/resource-module-tally.quill": "Tally"}
+	cases := []struct {
+		names ModuleNames
+		label string
+		want  string
+	}{
+		{names, "lib/resource-module-tally.quill", "Tally"},
+		{nil, "lib/resource-module-tally.quill", "ResourceModuleTally"},
+		{names, "quill/test_clock", "TestClock"},
+		{nil, "quill/clock", "Clock"},
+		{nil, "posts/store.quill.md", "Store"},
+		{nil, "store.quill", "Store"},
+		{nil, "store.quill.md", "Store"},
+	}
+	for _, c := range cases {
+		if got, ok := c.names.Module(c.label); !ok || got != c.want {
+			t.Errorf("Module(%q) = %q, %v; want %q", c.label, got, ok, c.want)
+		}
+	}
+	if _, ok := names.Module("count"); ok {
+		t.Error("a service label printed as a module")
+	}
+}

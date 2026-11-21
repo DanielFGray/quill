@@ -233,7 +233,7 @@ func (c *Checker) reportRefusal(refusal *types.QRefusal) {
 			message = r.Name + " needs " + c.predicateText(r) + " at a part of " + c.typeHolding(r.Name, demand) + ", and a value without it reaches that part."
 		}
 	default:
-		message = "this value must imply " + types.Print(c.u.Resolve(demand.expected))
+		message = "this value must imply " + c.print(c.u.Resolve(demand.expected))
 	}
 	if len(refusal.Path) > 1 {
 		steps := []string{c.describeEnd(refusal.Source)}
@@ -282,9 +282,9 @@ func (c *Checker) describeEnd(end types.QEnd) string {
 // part of a value shows the part's refinement and not the base the solver left.
 func (c *Checker) typeHolding(name string, site *flowSite) string {
 	for _, t := range []types.Type{site.actual, site.expected} {
-		if printed := types.Print(c.u.Resolve(t)); strings.Contains(printed, name) {
+		if printed := c.print(c.u.Resolve(t)); strings.Contains(printed, name) {
 			return printed
 		}
 	}
-	return types.Print(c.u.Resolve(site.expected))
+	return c.print(c.u.Resolve(site.expected))
 }

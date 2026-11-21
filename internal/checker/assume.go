@@ -307,7 +307,7 @@ func (c *Checker) checkAssumedForeign(member syntax.ForeignMember) bool {
 		c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: member.Name, Fact: types.PredicateString(predicate, nil), Span: member.Span, Declaration: true})
 	}
 	if result, found := c.foreignResultRefinement(member); found && len(stated) == 0 {
-		c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: member.Name, Fact: types.Print(result), Span: member.Span, Declaration: true})
+		c.obligations = append(c.obligations, Obligation{Module: c.file, Binding: member.Name, Fact: c.print(result), Span: member.Span, Declaration: true})
 	}
 	return true
 }

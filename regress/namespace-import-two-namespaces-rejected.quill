@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: namespace-import-two-namespaces-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: is already imported as Geo
+-- feature: modules
+-- role: must-reject
+-- note: A file names one module by one namespace, so a printed type names the module one way. A second namespace for the same module is refused at the second import (design.md#namespace-imports).
+import "namespace-import-lib.quill" as Geo
+import "namespace-import-lib.quill" as Shapes
+main = ok(1)

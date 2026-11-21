@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: build-step-option-block-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S34: cells is a build step
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#build-steps, grammar.md S34. A do block of a monad other than Effect runs its first step when it is evaluated, so this one makes a Ref and is a build step, and a build step is not exported. The checker decides by the block's type, not by its syntax: regress/build-step-effect-block-accepted.quill is the Effect twin.
+import "quill/prelude"
+
+pub cells : Option<Ref<int>>
+pub cells = do {
+  c <- Some({ value: Ref.new(0) }),
+  Some({ value: c })
+}

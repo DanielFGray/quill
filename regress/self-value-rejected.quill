@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: self-value-rejected
+-- outcome: REJECTED
+-- phase: parse
+-- diagnostic: Self names this module's own label and is written only as a record key
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md P19s, design.md#self. Self is reserved, and is written only as a record key. A module calls its own members directly, so Self is never a value.
+import foreign js global {
+  lookup : string -> string as "String"
+}
+
+pub get : string -> Effect<never, never, string>
+pub get = name -> sync(() -> lookup(name))
+
+again : string -> Effect<never, never, string>
+again = name -> Self.get(name)
