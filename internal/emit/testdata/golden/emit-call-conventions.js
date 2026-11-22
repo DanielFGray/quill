@@ -7,3 +7,5 @@ export const sum = /* @__PURE__ */ combine(10, 5);
 export const spaced = /* @__PURE__ */ identity(combine(1, 2));
 
 export const nested = /* @__PURE__ */ identity(identity(7));
+
+export function $entry() {}

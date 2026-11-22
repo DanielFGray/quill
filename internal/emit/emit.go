@@ -49,10 +49,6 @@ type Options struct {
 	Tests    bool // Export test Effects and their source-order list.
 	Checked  bool // Assert discharged demands at run time.
 	CheckInt bool // Check each int arithmetic result against the safe-integer contract.
-	// Entries exports $entry, which gives any entry a runner runs by name with the defaults
-	// its run reads built (design.md#run-entry). A build for a runner that picks a
-	// binding sets it; a production build runs main alone, through $run.
-	Entries bool
 }
 
 func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, options Options) Module {
@@ -95,7 +91,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 	e.importedMarked = renameKeys(program.ImportedMarked, renamedTop)
 	e.lemmas = program.Lemmas
 	e.linear = analyzeLinear(program)
-	e.file(program, options)
+	e.file(program, options.Tests)
 	return Module{JS: e.w.text.String(), Map: e.w.sourceMap(), Refused: e.refused}
 }
 
@@ -537,8 +533,7 @@ func walkFields(fields []checker.RecordField, fn func(checker.Expr) bool) {
 	}
 }
 
-func (e *emitter) file(program *checker.Program, options Options) {
-	withTests := options.Tests
+func (e *emitter) file(program *checker.Program, withTests bool) {
 	e.refuseUntestedExpressions(program)
 	bindings := make(map[string]checker.Binding, len(program.Bindings)+1)
 	e.valueReferences = map[checker.DeclarationID]bool{}
@@ -647,7 +642,7 @@ func (e *emitter) file(program *checker.Program, options Options) {
 			}
 		}
 	}
-	e.emitBuild(program, built, options)
+	e.emitBuild(program, built, withTests)
 	if len(program.LayerMembers) > 0 && len(e.built) == 0 {
 		e.str("\nexport const $layer = " + e.layerValue(program) + ";\n")
 	}
@@ -680,16 +675,14 @@ func (e *emitter) file(program *checker.Program, options Options) {
 			e.f("export { %s as %s };\n", local, source)
 		}
 	}
-	if options.Entries {
-		e.emitEntry(program)
-	}
+	e.emitEntry(program)
 	if program.Main != nil {
 		e.str("\n")
 		e.str("export function $run($host = new Map()) {\n")
 		e.str("  const $services = new Map($host);\n")
 		e.emitHostContractCheck(program.HostServices)
 		e.emitHostServices(program.HostServices)
-		e.f("  return %s(%s, $services);\n", e.use("Run"), e.entryRun(program, program.Entries[0]))
+		e.f("  return %s($entry(\"main\"), $services);\n", e.use("Run"))
 		e.str("}\n")
 	}
 	bodyText := e.w.text.String()
@@ -822,6 +815,10 @@ func (e *emitter) emitHostServices(services []checker.HostService) {
 // emitEntry writes $entry(name): the Effect a runner runs for the entry the source
 // names, or undefined for a name that is not an entry (design.md#run-entry).
 func (e *emitter) emitEntry(program *checker.Program) {
+	if len(program.Entries) == 0 {
+		e.str("\nexport function $entry() {}\n")
+		return
+	}
 	e.str("\nexport function $entry($binding) {\n  switch ($binding) {\n")
 	for _, entry := range program.Entries {
 		e.f("    case %s: return %s;\n", strconv.Quote(entry.Name), e.entryRun(program, entry))
@@ -3965,8 +3962,7 @@ func (e *emitter) testText(layer string, i int, test checker.Test) string {
 // layer takes the Scope of its builder, so each builder of the module's
 // label builds it once, and a release a step registers runs when its builder ends
 // (design.md#build-steps, design.md#memoized-defaults).
-func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, options Options) {
-	withTests := options.Tests
+func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, withTests bool) {
 	if len(e.built) == 0 {
 		return
 	}
@@ -4028,16 +4024,14 @@ func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, o
 	// An entry the build makes is picked after the tests, so the picks above keep
 	// their indices. A value the build makes is never over the label (composeBuild),
 	// so it needs no own label.
-	if options.Entries {
-		for _, entry := range program.Entries {
-			local := entry.Name
-			if renamed, ok := e.renamedTop[local]; ok {
-				local = renamed
-			}
-			if local != "main" && e.built[local] {
-				e.entryPicks[local] = len(picks)
-				picks = append(picks, local)
-			}
+	for _, entry := range program.Entries {
+		local := entry.Name
+		if renamed, ok := e.renamedTop[local]; ok {
+			local = renamed
+		}
+		if local != "main" && e.built[local] {
+			e.entryPicks[local] = len(picks)
+			picks = append(picks, local)
 		}
 	}
 	e.str("return [" + strings.Join(picks, ", ") + "][$pick];\n});\n")

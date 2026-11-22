@@ -17,3 +17,5 @@ export const total = /* @__PURE__ */ $Array.fold([1, 2, 3], 0, (a, x) => a + x);
 export const size = /* @__PURE__ */ $Array.length([1, 2, 3]);
 
 export const head = /* @__PURE__ */ $Array.get([1, 2, 3], 0);
+
+export function $entry() {}

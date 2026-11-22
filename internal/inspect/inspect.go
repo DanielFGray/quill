@@ -80,9 +80,6 @@ type Input struct {
 	Checked bool `json:"checked,omitempty"`
 	// CheckInt checks int arithmetic results in emitted modules.
 	CheckInt bool `json:"checkInt,omitempty"`
-	// Entries selects a build for a runner that picks a binding: each emitted module
-	// also exports $entry (design.md#run-entry). A production build leaves it false.
-	Entries bool `json:"entries,omitempty"`
 	// Host is the host the emitted modules run in, and the one place a caller sets it.
 	// The playground sends "browser", which refuses a module that needs a server host
 	// (S29); left out, it is a server host, node or bun.
@@ -254,7 +251,7 @@ func assemble(in Input) (Result, Gaps, []emit.Unlowerable) {
 		if len(diags) == 0 {
 			origin := emit.Origin{Name: file.Name, Source: file.Source, Declarations: spans}
 			module := emit.EmitModule(program, in.Runtime, origin, emit.Options{
-				Tests: in.Tests, Checked: in.Checked, CheckInt: in.CheckInt, Entries: in.Entries,
+				Tests: in.Tests, Checked: in.Checked, CheckInt: in.CheckInt,
 			})
 			fr.Emitted = module.JS
 			fr.SourceMap = module.Map.JSON()

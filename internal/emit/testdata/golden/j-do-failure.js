@@ -9,11 +9,18 @@ export const work = $gen(function* () {
 
 export const main = $CatchTag(work, ["Stop"], ($err) => { { const m = $err.message; return $FlatMap($Service("out"), ($cap) => $Succeed($cap.printLine("stopped: " + m))); } });
 
+export function $entry($binding) {
+  switch ($binding) {
+    case "main": return main;
+    case "work": return work;
+  }
+}
+
 export function $run($host = new Map()) {
   const $services = new Map($host);
   const $missing = ["out"].filter(($label) => !$services.has($label));
   if ($missing.length > 0) throw new Error(`run: the host did not supply ${$missing.join(", ")}`);
   const $host0 = $services.get("out");
   $services.set("out", { "printLine": ($a0) => $host0["printLine"]($a0) });
-  return $Run(main, $services);
+  return $Run($entry("main"), $services);
 }

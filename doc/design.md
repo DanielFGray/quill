@@ -2690,23 +2690,23 @@ shows in R. So the type of a program lists everything the program can reach.
     (`Program.Entries`) with the labels its run reads: the binding's R, the build's R
     when the run builds the module, and, when the run supplies the module's own label
     ([over-label](#over-label)), the labels the default captures in its place. The
-    binding's own type does not change, because importers and tools read it. A build
-    for a runner that picks a binding (`quill build -entries`, and the playground)
-    exports `$entry(name)`. It gives the entry's Effect with each default in that list
-    built first, by the same emitter code that `$run` uses for main. An entry that the
-    build makes is a pick of a fresh build; an entry that supplies its own label outside
-    the build builds the module's layer. For a name that is not an entry, `$entry` gives
-    `undefined`. The runner does not build defaults: the emitter is the one place that
-    knows which defaults a run reads. The playground's picker lists the bindings that
-    inspection marks `runnable`, which are the entries. `$entry` does not check the
-    [host contract](#host-contract): the runner supplies the host from its recorded
-    stubs, and a label that they lack shows as a lookup fault in the run. A production
-    build exports `$run` alone. **Stated cost:** over the 22 programs under `examples/`
-    and `program/` with a `main` that `quill build` accepts, `-entries` adds 2,238 bytes
-    to the entry modules' 68,850 (813 to 20,455 at `gzip -9 -n`), 94 to 132 bytes for
-    each. Bundled with the runtime by `bun build --minify --target=node` (bun 1.4.5),
-    26 programs grow by 1,413 bytes to 380,089 (521 to 126,731 at `gzip -9 -n`), 0 to
-    85 bytes each.
+    binding's own type does not change, because importers and tools read it. Every
+    module exports `$entry(name)`. It gives the entry's Effect with each default in that
+    list built first, and `$run` runs `$entry("main")`, so main and every other entry
+    are built by the same emitted code. An entry that the build makes is a pick of a
+    fresh build; an entry that supplies its own label outside the build builds the
+    module's layer. For a name that is not an entry, `$entry` gives `undefined`. The
+    runner does not build defaults: the emitter is the one place that knows which
+    defaults a run reads. The playground's picker lists the bindings that inspection
+    marks `runnable`, which are the entries. `$entry` does not check the [host
+    contract](#host-contract): the runner supplies the host from its recorded stubs,
+    and a label that they lack shows as a lookup fault in the run; `$run` checks it.
+    One build shape serves production and the runner. **Stated cost:** over the 20
+    programs under `examples/` and `program/` with a `main` that `quill build` accepts
+    and `bun build --minify --target=node` (bun 1.4.5) bundles with the runtime,
+    `$entry` adds 1,428 bytes to 337,527 (0.42%; 553 to 112,800 at `gzip -9 -n`), 68 to
+    93 bytes for each program. Unbundled, all their emitted modules grow by 2,642 bytes
+    to 79,081. A module with no entry exports `function $entry() {}`.
 
 Prior art. Wyvern's modules are "first-class, statically typed capabilities", and a
 module's authority shows in its interface, so a reader can examine "the capabilities
@@ -5004,9 +5004,9 @@ Quill source names cannot contain `$`. Generated entry, runtime imports and emit
 helpers use `$`-prefixed local names. Source export names and declared JavaScript
 targets stay unchanged.
 
-1. A module with `main` exports `$run`. Embedders import `{ $run }`. A build for a
-   runner also exports `$entry` ([run entry](#run-entry)). The name `run` remains
-   available for a Quill export, not an alternate generated entry.
+1. A module with `main` exports `$run`. Embedders import `{ $run }`. Every module
+   exports `$entry` ([run entry](#run-entry)), which `$run` calls for main. The name
+   `run` remains available for a Quill export, not an alternate generated entry.
 2. Runtime imports use aliases such as `Perform as $Perform` and `Run as $Run`.
    Emitter helpers use the same form, such as `option as $Option` and `gen as $gen`.
 3. The existing binding allocator also renames source locals that would hide a

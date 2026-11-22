@@ -9,6 +9,12 @@ export const main = $gen(function* () {
   return $FlatMap($Service("out"), ($cap) => $Succeed($cap.printLine(line.text)));
 });
 
+export function $entry($binding) {
+  switch ($binding) {
+    case "main": return main;
+  }
+}
+
 export function $run($host = new Map()) {
   const $services = new Map($host);
   const $missing = ["file", "out"].filter(($label) => !$services.has($label));
@@ -17,5 +23,5 @@ export function $run($host = new Map()) {
   $services.set("file", { "readFile": ($a0) => $host0["readFile"]($a0) });
   const $host1 = $services.get("out");
   $services.set("out", { "printLine": ($a0) => $host1["printLine"]($a0) });
-  return $Run(main, $services);
+  return $Run($entry("main"), $services);
 }

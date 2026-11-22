@@ -6,3 +6,9 @@ export const title = $gen(function* () {
   const n = yield* $FlatMap($Service("count"), ($cap) => $Succeed($cap.countChars(name)));
   return $FlatMap($Service("render"), ($cap) => $Succeed($cap.describe(name, n)));
 });
+
+export function $entry($binding) {
+  switch ($binding) {
+    case "title": return title;
+  }
+}

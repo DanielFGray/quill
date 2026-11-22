@@ -24,7 +24,6 @@ if (input === undefined) {
         "run",
         "./cmd/quill",
         "build",
-        "-entries",
         "-runtime",
         pathToFileURL(runtimePath).href,
         "-o",

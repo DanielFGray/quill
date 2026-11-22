@@ -9,7 +9,13 @@ export const main = $gen(function* () {
   return $Succeed(sum);
 });
 
+export function $entry($binding) {
+  switch ($binding) {
+    case "main": return main;
+  }
+}
+
 export function $run($host = new Map()) {
   const $services = new Map($host);
-  return $Run(main, $services);
+  return $Run($entry("main"), $services);
 }

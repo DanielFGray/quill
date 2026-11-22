@@ -34,7 +34,13 @@ export const pair = [1, 2];
 
 export const main = $Succeed({ cell: step("Empty", "Press"), pair: pair});
 
+export function $entry($binding) {
+  switch ($binding) {
+    case "main": return main;
+  }
+}
+
 export function $run($host = new Map()) {
   const $services = new Map($host);
-  return $Run(main, $services);
+  return $Run($entry("main"), $services);
 }

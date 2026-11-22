@@ -50,7 +50,7 @@ export const example = (file: string): QuillSource => ({
 /** Emitted modules for the sources, named by the file they are imported as (`lib.quill` is `lib.js`). */
 export const emit = async (runtime: string, files: ReadonlyArray<QuillSource>) => {
   const result = Schema.decodeUnknownSync(Compiled)(
-    JSON.parse(quillCompile(JSON.stringify({ runtime, files, checkInt: true, entries: true }))),
+    JSON.parse(quillCompile(JSON.stringify({ runtime, files, checkInt: true }))),
   );
   if (result.error !== undefined) throw new Error(result.error);
   const problems = result.diagnostics ?? [];

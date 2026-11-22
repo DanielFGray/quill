@@ -48,7 +48,6 @@ export const layerFrom = (
           files,
           runtime: runtimeSpecifier,
           checkInt: true,
-          entries: true,
           host: "browser",
         };
         const json = yield* Effect.try({

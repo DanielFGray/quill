@@ -5,3 +5,5 @@ export const doubled = /* @__PURE__ */ $Option.map({ _tag: "Some", value: 3 }, (
 export const double = (x) => x + x;
 
 export const empty = /* @__PURE__ */ $Option.map({ _tag: "None" }, double);
+
+export function $entry() {}

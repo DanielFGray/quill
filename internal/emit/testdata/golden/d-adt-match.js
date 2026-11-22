@@ -9,3 +9,5 @@ export const area = (shape) => {
 };
 
 export const total = /* @__PURE__ */ area({ _tag: "Rect", width: 2.0, height: 3.0 });
+
+export function $entry() {}

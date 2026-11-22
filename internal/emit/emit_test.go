@@ -849,7 +849,8 @@ func TestQuillServiceDefaultRunsUnderNode(t *testing.T) {
 	src := Emit(program, absRuntime(t))
 	// main builds its defaults before its body, in dependency order, as a test does
 	// (design.md#memoized-defaults).
-	assertContains(t, src, `$Run($Scoped($FlatMap(defaultAudit, ($provided0) => $Provide($FlatMap(defaultLogger, ($provided1) => $Provide(main, "logger", $provided1.logger)), "audit", $provided0.audit))), $services)`)
+	assertContains(t, src, `case "main": return $Scoped($FlatMap(defaultAudit, ($provided0) => $Provide($FlatMap(defaultLogger, ($provided1) => $Provide(main, "logger", $provided1.logger)), "audit", $provided0.audit)));`)
+	assertContains(t, src, `$Run($entry("main"), $services)`)
 	dir := t.TempDir()
 	mod := filepath.Join(dir, "program.mjs")
 	if err := os.WriteFile(mod, []byte(src), 0o644); err != nil {

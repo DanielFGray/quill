@@ -128,8 +128,6 @@ export const Input = Schema.Struct({
   files: Schema.Array(SourceFile),
   runtime: Schema.String,
   checkInt: Schema.optionalKey(Schema.Boolean),
-  // Each emitted module also exports $entry, through which the runner runs a binding.
-  entries: Schema.optionalKey(Schema.Boolean),
   host: Schema.optionalKey(Schema.Literals(["browser"])),
 });
 export type Input = typeof Input.Type;
