@@ -1,0 +1,8 @@
+-- quill-regress
+-- id: resource-module-bodiless
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#bodiless-member. A pub member with a signature and no body gives the module a label and no default layer. The cases named resource-module-bodiless-* import it.
+pub send : string -> Effect<never, never, unit>

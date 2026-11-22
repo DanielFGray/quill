@@ -106,8 +106,9 @@ Fixed in the checker or the language:
 - **P8 — a service with polymorphic members** (`sql.call`): each member's type
   variables are its own, instantiated per call (design.md#services).
 - **P9 — a layer member that reads another service**: `postgresStores` reads `sql`
-  once with `db <- sql`, and its members close over `db`
-  (design.md#service-read-as-value).
+  once with `db <- sql`, and its members close over `db`. The read exists only
+  for `service` declarations (grammar.md section 4), and the move of posts to module
+  form (ts-2b53dd) replaces it with a build capture (design.md#build-captures).
 - **P10 — a layer member lambda gets no expected type**: a block's last expression
   gets the block's expected type.
 - **P11 — a fact with a body cannot run as a boolean**: `canSee(viewer, p)` expands

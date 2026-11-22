@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: layer-lazy-fallible-build-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: lazy builds a module at its first read, so it takes only a module whose build cannot fail
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#build-failure. A lazy build runs at a read, where its failure has no place to go, so lazy refuses a module whose build may fail. The diagnostic names the idiom: a build step holds the setup as a cached effect, and each member that needs it runs that effect.
+import "quill/layer" { lazy }
+import "./resource-module-config.quill" as Config
+
+port : Effect<never, (Config.Missing), int>
+port = provide { Config: lazy(Config) } in Config.current(())

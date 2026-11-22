@@ -93,6 +93,11 @@ func (c *Checker) unboundMessage(name, fallback string, candidates []string) str
 // (design.md#namespace-imports).
 func (c *Checker) namespaceMessage(name string) string {
 	if ns, ok := c.scope.namespaces[name]; ok {
+		if _, resource := c.services[ns.module]; resource {
+			// A namespace as a value is its module's default layer, and moduleDefault found
+			// none: a member with no body has no default (design.md#bodiless-member).
+			return "S11: " + name + " has no default layer, because a pub member of " + strconv.Quote(ns.imp.Path) + " has no body; supply " + name + " in a provide with a module or a layer that gives it, as provide { " + name + ": fake } in body"
+		}
 		return "S11: " + name + " is the namespace of " + strconv.Quote(ns.imp.Path) + ", not a value or a type: name one of its members, as " + name + ".member"
 	}
 	dot := strings.IndexByte(name, '.')

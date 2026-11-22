@@ -1,5 +1,5 @@
 {
-  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, optional named effect definitions, an optional scheduler script, and a literal expected exit. Named effects are constructed once in definition order before the program; an effect node references that same description. Source metadata identifies upstream tests and labels each relationship as translation, inspired-by or control. Only translations establish coverage of that upstream contract. Service entries use key and value. Default entries use key, a program and an optional pick field for a service record; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes include effect name and defer of with an optional thunk-evaluation note; defer constructs its effect inside an ordinary FlatMap continuation, followed by succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all with effects and concurrency, where effects is a list or a record whose labels are kept as own fields (__proto__ included), allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, remove, values, keys-entries, ref-identity, cyclic-ref, zero-in-data, nan-in-data and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are literal value, array items, arrayFlatMap of with, arraySort of by (a stable sort of a copy, ordered by the number in the field named by), arrayZip left right (pairs by position up to the shorter length), same left right for reference identity, arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. arrayFlatMap calls the runtime prelude helper; its mapper reads an argument record containing value and index. Values are null, numbers, strings, booleans, arrays, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. Nested groups in an expected order constrain phase membership without constraining sibling order; the groups must cover the complete trace. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons. Program nodes lateCallback value or error, adopt promise and as, captureSync error and as, runWith of, runExitWith of, and makeRunner cross the boundary: lateCallback is a host operation the harness answers on a later turn, adopt is a host answer tested for a thenable once per call, captureSync is a host call that throws before it answers, perform is a WHOLE host call, runWith and runExitWith run an Effect from outside the scheduler in the caller's Scope with the caller's row, and makeRunner hands the runner to the harness so a script can call it with a runWith, runExitWith or forkWith step. The outcomes of those steps are reported as hostCalls, one per step but forkWith: resolved with a value, or rejected with an error name and, for a RunFailure, its reasons. perform takes promise, value, throw and as: it makes the call, captures what it throws and adopts what it answers, on the one channel as names, and a throw is the whole answer so a promise beside it is never adopted. as names the channel a host failure takes: defect when the declared E is never, a typed failure otherwise. Values include JsError, a host error the boundary turns into a typed JsError failure or a JsError defect. A JsError is reported as its name, its message and hasStack, because a stack's text is not the same on two runs and a case states the fact of carrying one rather than its text. A script step drains the machine for one turn of the event loop, which is what lets a case prove the host drives the scheduler, and runs a program through a runner the program left behind. Generator-based do blocks use the same fiber loop and are exercised by the generator tests. Generator nodes sequence yielded Effects and return a final Effect through the fiber loop.",
+  "about": "The JavaScript runner executes each case and checks its literal expected result. A case contains a program, host services, optional service defaults, optional named effect definitions, an optional scheduler script, and a literal expected exit. Named effects are constructed once in definition order before the program; an effect node references that same description. Source metadata identifies upstream tests and labels each relationship as translation, inspired-by or control. Only translations establish coverage of that upstream contract. Service entries use key and value. Default entries use key, a program and an optional pick field for a service record; a lookup miss builds that program once per run, concurrent readers share the build, and an explicit provide shadows it. Program nodes include effect name and defer of with an optional thunk-evaluation note; defer constructs its effect inside an ordinary FlatMap continuation, followed by succeed value, fail error, die defect, interrupt, zeroEffect, step value/error/throw, callback, Deferred completion and await, note name then, onInterrupt of finalizer, map of with, flatMap of then, catch of then, catchTag of on then, bracket acquire use release, provide key value of, service key, nestedBrackets depth ending, deepChain links, ref value by name, dataMap name depth, all with effects and concurrency, where effects is a list or a record whose labels are kept as own fields (__proto__ included), allResults/forEach with effects and concurrency, zipWith/race/raceFirst with two effects, raceAll with effects, withConcurrency of, orDie of, and deferred completion value or failure for one-shot completion and await. List concurrency is sequential, bounded with a positive limit, unbounded or inherit. dataMap names structural, remove, values, keys-entries, ref-identity, cyclic-ref, zero-in-data, nan-in-data and deep run the corresponding data-key contract with insert/lookup/equality and absent-key negative controls; deep builds two independent depth-long keys. Value nodes are literal value, array items, arrayFlatMap of with, arraySort of by (a stable sort of a copy, ordered by the number in the field named by), arrayZip left right (pairs by position up to the shorter length), same left right for reference identity, arg, field of name, add of by, mul of by, prefix of text, and clock from an hour. arrayFlatMap calls the runtime prelude helper; its mapper reads an argument record containing value and index. Values are null, numbers, strings, booleans, arrays, Clock, Log, NotFound or Invalid. Continuations contain a note and a return. Script steps wake a callback operation or cancel a fiber. Expected kinds are success, typed-failure, defect, interruption and multi-cause, with a value, interruption by, or runtime defect message. Release counts, order and per-run counts are literal assertions. Nested groups in an expected order constrain phase membership without constraining sibling order; the groups must cover the complete trace. A case with observed true installs the runtime's observer for the whole case and states the events it reports, in order, without sites: raised value (and defect), caught tag, passed tag and handles, and lookup key. Concurrency nodes: scoped/uninterruptible/interruptible/mask/restore of; onExit of finalizer; addFinalizer finalizer; acquireRelease acquire release; forkChild/forkDetach/forkScoped/forkIn of name, where forkIn uses the current Scope; join/await/interruptFiber name, with await reporting the observed exit kind; interruptAll names; throw for a throwing finalizer builder. Named callback nodes and Deferred awaits can be completed by script wake.name. Multi-cause exits list every reason in reasons. Program nodes lateCallback value or error, adopt promise and as, captureSync error and as, runWith of, runExitWith of, and makeRunner cross the boundary: lateCallback is a host operation the harness answers on a later turn, adopt is a host answer tested for a thenable once per call, captureSync is a host call that throws before it answers, perform is a WHOLE host call, runWith and runExitWith run an Effect from outside the scheduler in the caller's Scope with the caller's row, and makeRunner hands the runner to the harness so a script can call it with a runWith, runExitWith or forkWith step. The outcomes of those steps are reported as hostCalls, one per step but forkWith: resolved with a value, or rejected with an error name and, for a RunFailure, its reasons. perform takes promise, value, throw and as: it makes the call, captures what it throws and adopts what it answers, on the one channel as names, and a throw is the whole answer so a promise beside it is never adopted. as names the channel a host failure takes: defect when the declared E is never, a typed failure otherwise. Values include JsError, a host error the boundary turns into a typed JsError failure or a JsError defect. A JsError is reported as its name, its message and hasStack, because a stack's text is not the same on two runs and a case states the fact of carrying one rather than its text. A script step drains the machine for one turn of the event loop, which is what lets a case prove the host drives the scheduler, and runs a program through a runner the program left behind. Generator-based do blocks use the same fiber loop and are exercised by the generator tests. Generator nodes sequence yielded Effects and return a final Effect through the fiber loop. Layer nodes: provideLayers layers of, where each layer is a key and an of, builds each layer value once through one memo, so two layers that name one named effect share a build; fresh of is a layer that no memo keeps; provideLazy key layer of provides key from a build of layer that runs at the first read of key, in the provide's Scope. cached of use makes the cached form of of, and each cachedRun inside use runs it: one run for every caller, its exit kept unless it was interrupted.",
   "upstream": {
     "effect-layer": {
       "project": "Effect",
@@ -7,6 +7,14 @@
       "revision": "f9f7a5a16e1f7685b6653a71cd0265ad027c69df",
       "file": "packages/effect/test/Layer.test.ts",
       "url": "https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/test/Layer.test.ts",
+      "license": "MIT"
+    },
+    "effect-effect": {
+      "project": "Effect",
+      "version": "4.0.2",
+      "revision": "f9f7a5a16e1f7685b6653a71cd0265ad027c69df",
+      "file": "packages/effect/test/Effect.test.ts",
+      "url": "https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/test/Effect.test.ts",
       "license": "MIT"
     }
   },
@@ -6936,6 +6944,934 @@
         "order": [
           "after sleep"
         ]
+      }
+    },
+    {
+      "name": "a provide builds one layer value once under two keys",
+      "why": "Two keys that give one layer value share its build, so both labels read one instance (design.md#provide-a-module).",
+      "source": {
+        "suite": "effect-layer",
+        "relationship": "inspired-by",
+        "tests": [
+          "sharing with merge"
+        ],
+        "difference": "Quill shares by the layer value within one provide's keys, not across a merge of layers."
+      },
+      "effects": {
+        "layer": {
+          "tag": "note",
+          "name": "build",
+          "then": {
+            "tag": "succeed",
+            "value": 5
+          }
+        }
+      },
+      "program": {
+        "tag": "provideLayers",
+        "layers": [
+          {
+            "key": "a",
+            "of": {
+              "tag": "effect",
+              "name": "layer"
+            }
+          },
+          {
+            "key": "b",
+            "of": {
+              "tag": "effect",
+              "name": "layer"
+            }
+          }
+        ],
+        "of": {
+          "tag": "all",
+          "concurrency": "sequential",
+          "effects": [
+            {
+              "tag": "service",
+              "key": "a"
+            },
+            {
+              "tag": "service",
+              "key": "b"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          5,
+          5
+        ],
+        "order": [
+          "build"
+        ],
+        "releases": {
+          "build": 1
+        }
+      }
+    },
+    {
+      "name": "a provide builds two equal layer values twice",
+      "why": "The memo keys a build by the layer value, not by what the layer does, so two values with one body are two builds.",
+      "source": {
+        "suite": "effect-layer",
+        "relationship": "control",
+        "tests": [
+          "sharing with merge"
+        ]
+      },
+      "effects": {
+        "one": {
+          "tag": "note",
+          "name": "build",
+          "then": {
+            "tag": "succeed",
+            "value": 5
+          }
+        },
+        "two": {
+          "tag": "note",
+          "name": "build",
+          "then": {
+            "tag": "succeed",
+            "value": 5
+          }
+        }
+      },
+      "program": {
+        "tag": "provideLayers",
+        "layers": [
+          {
+            "key": "a",
+            "of": {
+              "tag": "effect",
+              "name": "one"
+            }
+          },
+          {
+            "key": "b",
+            "of": {
+              "tag": "effect",
+              "name": "two"
+            }
+          }
+        ],
+        "of": {
+          "tag": "all",
+          "concurrency": "sequential",
+          "effects": [
+            {
+              "tag": "service",
+              "key": "a"
+            },
+            {
+              "tag": "service",
+              "key": "b"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          5,
+          5
+        ],
+        "order": [
+          "build",
+          "build"
+        ],
+        "releases": {
+          "build": 2
+        }
+      }
+    },
+    {
+      "name": "a fresh layer under two keys builds once for each key",
+      "why": "fresh is a layer that no memo keeps, so each label a provide supplies with it gets its own build.",
+      "source": {
+        "suite": "effect-layer",
+        "relationship": "inspired-by",
+        "tests": [
+          "fresh with merge"
+        ],
+        "difference": "Quill applies fresh to a layer value under the keys of one provide."
+      },
+      "effects": {
+        "layer": {
+          "tag": "fresh",
+          "of": {
+            "tag": "note",
+            "name": "build",
+            "then": {
+              "tag": "succeed",
+              "value": 5
+            }
+          }
+        }
+      },
+      "program": {
+        "tag": "provideLayers",
+        "layers": [
+          {
+            "key": "a",
+            "of": {
+              "tag": "effect",
+              "name": "layer"
+            }
+          },
+          {
+            "key": "b",
+            "of": {
+              "tag": "effect",
+              "name": "layer"
+            }
+          }
+        ],
+        "of": {
+          "tag": "all",
+          "concurrency": "sequential",
+          "effects": [
+            {
+              "tag": "service",
+              "key": "a"
+            },
+            {
+              "tag": "service",
+              "key": "b"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          5,
+          5
+        ],
+        "order": [
+          "build",
+          "build"
+        ],
+        "releases": {
+          "build": 2
+        }
+      }
+    },
+    {
+      "name": "a lazy layer that nothing reads is never built",
+      "why": "lazy builds at the first read of its label, so a body that does not read it runs no build (design.md#build-strategies).",
+      "program": {
+        "tag": "provideLazy",
+        "key": "svc",
+        "layer": {
+          "tag": "note",
+          "name": "build",
+          "then": {
+            "tag": "succeed",
+            "value": 5
+          }
+        },
+        "of": {
+          "tag": "succeed",
+          "value": 0
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": 0,
+        "order": []
+      }
+    },
+    {
+      "name": "a lazy layer is built at its first read and once for concurrent readers",
+      "why": "Every read after the first, and every reader that arrives during the build, waits on the one build.",
+      "program": {
+        "tag": "provideLazy",
+        "key": "svc",
+        "layer": {
+          "tag": "note",
+          "name": "build",
+          "then": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "yieldNow"
+            },
+            "then": {
+              "return": {
+                "tag": "succeed",
+                "value": 5
+              }
+            }
+          }
+        },
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "note",
+            "name": "before"
+          },
+          "then": {
+            "return": {
+              "tag": "all",
+              "concurrency": "unbounded",
+              "effects": [
+                {
+                  "tag": "service",
+                  "key": "svc"
+                },
+                {
+                  "tag": "service",
+                  "key": "svc"
+                },
+                {
+                  "tag": "service",
+                  "key": "svc"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          5,
+          5,
+          5
+        ],
+        "order": [
+          "before",
+          "build"
+        ],
+        "releases": {
+          "build": 1
+        }
+      }
+    },
+    {
+      "name": "a lazy layer's resource is released when its provide ends",
+      "why": "The build runs in the provide's Scope, so its release waits for the provide's body, not for the read that started it.",
+      "program": {
+        "tag": "flatMap",
+        "of": {
+          "tag": "provideLazy",
+          "key": "svc",
+          "layer": {
+            "tag": "acquireRelease",
+            "acquire": {
+              "tag": "note",
+              "name": "acquire",
+              "then": {
+                "tag": "succeed",
+                "value": 5
+              }
+            },
+            "release": {
+              "tag": "note",
+              "name": "release"
+            }
+          },
+          "of": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "service",
+              "key": "svc"
+            },
+            "then": {
+              "return": {
+                "tag": "note",
+                "name": "used"
+              }
+            }
+          }
+        },
+        "then": {
+          "return": {
+            "tag": "note",
+            "name": "after"
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": null,
+        "order": [
+          "acquire",
+          "used",
+          "release",
+          "after"
+        ],
+        "releases": {
+          "acquire": 1,
+          "release": 1
+        }
+      }
+    },
+    {
+      "name": "Effect cached: runs the effect once for concurrent callers",
+      "why": "Concurrent runs of a cached effect join one run of its argument and all receive its value.",
+      "source": {
+        "suite": "effect-effect",
+        "relationship": "inspired-by",
+        "tests": [
+          "runs the effect once for concurrent callers"
+        ],
+        "difference": "The run parks on a yield, not on a Deferred that the test completes, and the callers run in one all, not as forked fibers."
+      },
+      "program": {
+        "tag": "cached",
+        "of": {
+          "tag": "note",
+          "name": "setup",
+          "then": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "yieldNow"
+            },
+            "then": {
+              "return": {
+                "tag": "succeed",
+                "value": 1
+              }
+            }
+          }
+        },
+        "use": {
+          "tag": "all",
+          "concurrency": "unbounded",
+          "effects": [
+            {
+              "tag": "cachedRun"
+            },
+            {
+              "tag": "cachedRun"
+            },
+            {
+              "tag": "cachedRun"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          1,
+          1,
+          1
+        ],
+        "order": [
+          "setup"
+        ],
+        "releases": {
+          "setup": 1
+        }
+      }
+    },
+    {
+      "name": "Effect cached: replays failures",
+      "why": "A failed run is kept: a later run answers with the same failure and does not run the argument again.",
+      "source": {
+        "suite": "effect-effect",
+        "relationship": "translation",
+        "tests": [
+          "replays failures"
+        ]
+      },
+      "program": {
+        "tag": "cached",
+        "of": {
+          "tag": "note",
+          "name": "setup",
+          "then": {
+            "tag": "fail",
+            "error": {
+              "tag": "NotFound",
+              "key": "boom"
+            }
+          }
+        },
+        "use": {
+          "tag": "all",
+          "concurrency": "sequential",
+          "effects": [
+            {
+              "tag": "catch",
+              "of": {
+                "tag": "cachedRun"
+              },
+              "then": {
+                "return": {
+                  "tag": "succeed",
+                  "value": "caught"
+                }
+              }
+            },
+            {
+              "tag": "catch",
+              "of": {
+                "tag": "cachedRun"
+              },
+              "then": {
+                "return": {
+                  "tag": "succeed",
+                  "value": "caught"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          "caught",
+          "caught"
+        ],
+        "order": [
+          "setup"
+        ],
+        "releases": {
+          "setup": 1
+        }
+      }
+    },
+    {
+      "name": "Effect cached: interrupting a waiter leaves the owner running",
+      "why": "A caller that leaves a shared run does not stop it while another caller still waits on it, and the run's value is kept.",
+      "source": {
+        "suite": "effect-effect",
+        "relationship": "translation",
+        "tests": [
+          "interrupting a waiter leaves the owner running"
+        ],
+        "difference": "The run parks on yields, not on a Deferred that the test completes."
+      },
+      "program": {
+        "tag": "cached",
+        "of": {
+          "tag": "note",
+          "name": "setup",
+          "then": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "yieldNow"
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "yieldNow"
+                },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": {
+                      "tag": "yieldNow"
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "flatMap",
+                        "of": {
+                          "tag": "yieldNow"
+                        },
+                        "then": {
+                          "return": {
+                            "tag": "flatMap",
+                            "of": {
+                              "tag": "yieldNow"
+                            },
+                            "then": {
+                              "return": {
+                                "tag": "flatMap",
+                                "of": {
+                                  "tag": "yieldNow"
+                                },
+                                "then": {
+                                  "return": {
+                                    "tag": "succeed",
+                                    "value": 42
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "use": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "forkChild",
+            "name": "owner",
+            "of": {
+              "tag": "cachedRun"
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "yieldNow"
+              },
+              "then": {
+                "return": {
+                  "tag": "flatMap",
+                  "of": {
+                    "tag": "forkChild",
+                    "name": "waiter",
+                    "of": {
+                      "tag": "cachedRun"
+                    }
+                  },
+                  "then": {
+                    "return": {
+                      "tag": "flatMap",
+                      "of": {
+                        "tag": "yieldNow"
+                      },
+                      "then": {
+                        "return": {
+                          "tag": "flatMap",
+                          "of": {
+                            "tag": "interruptFiber",
+                            "name": "waiter"
+                          },
+                          "then": {
+                            "return": {
+                              "tag": "flatMap",
+                              "of": {
+                                "tag": "join",
+                                "name": "owner"
+                              },
+                              "then": {
+                                "return": {
+                                  "tag": "cachedRun"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": 42,
+        "order": [
+          "setup"
+        ],
+        "releases": {
+          "setup": 1
+        }
+      }
+    },
+    {
+      "name": "Effect cached: a run that every caller left starts again",
+      "why": "When the last caller of a run is interrupted, the run is interrupted and not kept, so the next caller runs the effect again.",
+      "source": {
+        "suite": "effect-effect",
+        "relationship": "inspired-by",
+        "tests": [
+          "shares a run until every caller is interrupted, then starts fresh"
+        ],
+        "difference": "One caller leaves, not two, and the run parks on yields; the case does not call during the abandoned run's finalizer."
+      },
+      "program": {
+        "tag": "cached",
+        "of": {
+          "tag": "note",
+          "name": "setup",
+          "then": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "yieldNow"
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "yieldNow"
+                },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": {
+                      "tag": "yieldNow"
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "flatMap",
+                        "of": {
+                          "tag": "yieldNow"
+                        },
+                        "then": {
+                          "return": {
+                            "tag": "flatMap",
+                            "of": {
+                              "tag": "yieldNow"
+                            },
+                            "then": {
+                              "return": {
+                                "tag": "flatMap",
+                                "of": {
+                                  "tag": "yieldNow"
+                                },
+                                "then": {
+                                  "return": {
+                                    "tag": "succeed",
+                                    "value": 1
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "use": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "forkChild",
+            "name": "first",
+            "of": {
+              "tag": "cachedRun"
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "yieldNow"
+              },
+              "then": {
+                "return": {
+                  "tag": "flatMap",
+                  "of": {
+                    "tag": "interruptFiber",
+                    "name": "first"
+                  },
+                  "then": {
+                    "return": {
+                      "tag": "cachedRun"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": 1,
+        "order": [
+          "setup",
+          "setup"
+        ],
+        "releases": {
+          "setup": 2
+        }
+      }
+    },
+    {
+      "name": "a lazy layer's build outlives the interrupted reader that started it",
+      "why": "The build runs as a fiber in the provide's Scope, so interrupting the first reader leaves it running, and the next read waits on that one build.",
+      "program": {
+        "tag": "provideLazy",
+        "key": "svc",
+        "layer": {
+          "tag": "note",
+          "name": "build",
+          "then": {
+            "tag": "flatMap",
+            "of": {
+              "tag": "yieldNow"
+            },
+            "then": {
+              "return": {
+                "tag": "flatMap",
+                "of": {
+                  "tag": "yieldNow"
+                },
+                "then": {
+                  "return": {
+                    "tag": "flatMap",
+                    "of": {
+                      "tag": "yieldNow"
+                    },
+                    "then": {
+                      "return": {
+                        "tag": "flatMap",
+                        "of": {
+                          "tag": "yieldNow"
+                        },
+                        "then": {
+                          "return": {
+                            "tag": "flatMap",
+                            "of": {
+                              "tag": "yieldNow"
+                            },
+                            "then": {
+                              "return": {
+                                "tag": "flatMap",
+                                "of": {
+                                  "tag": "yieldNow"
+                                },
+                                "then": {
+                                  "return": {
+                                    "tag": "succeed",
+                                    "value": 5
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "forkChild",
+            "name": "reader",
+            "of": {
+              "tag": "service",
+              "key": "svc"
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "yieldNow"
+              },
+              "then": {
+                "return": {
+                  "tag": "flatMap",
+                  "of": {
+                    "tag": "interruptFiber",
+                    "name": "reader"
+                  },
+                  "then": {
+                    "return": {
+                      "tag": "service",
+                      "key": "svc"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": 5,
+        "order": [
+          "build"
+        ],
+        "releases": {
+          "build": 1
+        }
+      }
+    },
+    {
+      "name": "Effect cached: a run that interrupts itself is not kept",
+      "why": "An interrupted exit is never kept, also when the run interrupts itself, so the next caller runs the effect again.",
+      "source": {
+        "suite": "effect-effect",
+        "relationship": "inspired-by",
+        "tests": [
+          "skips the ttl callback on interruption and invokes it once on the next successful run"
+        ],
+        "difference": "Effect.cached has no time to live here, and the effect interrupts itself at each run."
+      },
+      "program": {
+        "tag": "cached",
+        "of": {
+          "tag": "note",
+          "name": "setup",
+          "then": {
+            "tag": "interrupt"
+          }
+        },
+        "use": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "forkChild",
+            "name": "a",
+            "of": {
+              "tag": "cachedRun"
+            }
+          },
+          "then": {
+            "return": {
+              "tag": "flatMap",
+              "of": {
+                "tag": "await",
+                "name": "a"
+              },
+              "then": {
+                "return": {
+                  "tag": "flatMap",
+                  "of": {
+                    "tag": "forkChild",
+                    "name": "b",
+                    "of": {
+                      "tag": "cachedRun"
+                    }
+                  },
+                  "then": {
+                    "return": {
+                      "tag": "await",
+                      "name": "b"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": "interruption",
+        "order": [
+          "setup",
+          "setup"
+        ],
+        "releases": {
+          "setup": 2
+        }
       }
     }
   ]

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: layer-lazy-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-strategies. lazy from quill/layer takes a layer whose build cannot fail, and the provide builds it at the first read of its label.
+import "quill/layer" { lazy }
+import "./resource-module-counter.quill" as Counter
+
+test "lazy is a layer for a module key" = provide { Counter: lazy(Counter) } in do {
+  n <- Counter.bump(()),
+  expect(n == 1)
+}

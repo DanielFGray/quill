@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: resource-module-bodiless-call-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#bodiless-member. An importer calls a bodiless member through the module's label, as it calls any member, and a provide supplies the label with a module that has the member's signature.
+import "./resource-module-bodiless.quill" as Mail
+import "./resource-module-bodiless-sink.quill" as Sink
+
+notify : string -> Effect<Mail, never, unit>
+notify = to -> Mail.send(to)
+
+test "a module supplies the label of a module that has no default" = provide { Mail: Sink } in notify("ann")

@@ -122,6 +122,14 @@ func (c *Checker) copyCallType(from, to *syntax.Call) *syntax.Call {
 	return to
 }
 
+// argumentHints is the sentence a refused argument of each declaration ends with,
+// for a refusal whose signature alone does not say what to write instead.
+var argumentHints = map[DeclarationID]string{
+	// lazy takes a build that cannot fail, because a read that builds the module has
+	// no E to put the build's error in (design.md#build-failure).
+	{Module: "quill/layer", Name: "lazy"}: "lazy builds a module at its first read, so it takes only a module whose build cannot fail. Keep a setup that may fail in the module: a build step holds it as setup <- cached(connect(url)), with cached from quill/resource, and each member that needs it runs setup, so the member's E holds the error",
+}
+
 func (c *Checker) callName(function syntax.Expr) string {
 	switch function := function.(type) {
 	case *syntax.Name:

@@ -1,0 +1,13 @@
+-- A source for tests that is down: each fetch fails, and it counts the attempts.
+import "source.quill" as Source
+
+attempts <- ok(Ref.new(0))
+
+pub fetch : unit -> Effect<never, (Source.Unavailable), Array<string>>
+pub fetch = u -> do {
+  ok(Ref.set(attempts, Ref.get(attempts) + 1)),
+  err(Source.Unavailable { why: "down" })
+}
+
+pub count : unit -> Effect<never, never, int>
+pub count = u -> ok(Ref.get(attempts))

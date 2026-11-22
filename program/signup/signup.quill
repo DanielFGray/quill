@@ -1,0 +1,12 @@
+-- Sign-up: a name the directory knows is taken, and a new name gets a welcome mail.
+import "mail.quill" as Mail
+import "directory.quill" as Directory
+import "source.quill" as Source
+
+pub error Taken { name: string }
+
+pub register : string -> Effect<Mail | Directory, (Taken | Source.Unavailable), unit>
+pub register = name -> do {
+  taken <- Directory.known(name),
+  if taken then err(Taken { name: name }) else Mail.send(name, "welcome")
+}

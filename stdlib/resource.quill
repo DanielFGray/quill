@@ -39,7 +39,15 @@ pub import runtime {
   pure makeDeferred : unit -> Effect<never, never, Deferred<a>> as "MakeDeferred",
   pure awaitDeferred : Deferred<a> -> Effect<never, never, a> as "DeferredAwait",
   pure succeedDeferred : (Deferred<a>, a) -> Effect<never, never, bool> as "DeferredSucceed",
-  pure doneDeferred : (Deferred<a>, Exit<a>) -> Effect<never, never, bool> as "DeferredDone"
+  pure doneDeferred : (Deferred<a>, Exit<a>) -> Effect<never, never, bool> as "DeferredDone",
+
+  -- cached gives an effect that runs its argument once, at its own first run, and
+  -- answers every later run with that exit, a failure included; concurrent runs share
+  -- the one run, and a run that every caller left is interrupted and not kept. A build
+  -- step holds a setup that may fail as `setup <- cached(connect(url))`, and each
+  -- member that needs it runs setup, so the member's E holds the setup's error
+  -- (design.md#build-failure). Effect's Effect.cached.
+  pure cached : Effect<r, e, a> -> Effect<never, never, Effect<r, e, a>> as "Cached"
 }
 
 -- usingScope makes a scope for use, and closes it with the exit of use however use

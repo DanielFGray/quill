@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: service-declarations
 -- role: must-compile
--- note: design.md#services item "reading a service as a value". A layer binds a dependency with `cfg <- config` and its methods close over it, so `server` names no `config` and `server.describe` needs only `server`. The test runs it: `quill test -runtime runtime/js/index.js regress/service-read-as-value-accepted.quill` prints the text "port 80".
+-- note: grammar.md section 4 and design.md#r-is-written-as-a-union ("Limit until `service` is deleted"). A layer binds a `service` dependency with `cfg <- config` and its methods close over it, so `server` names no `config` and `server.describe` needs only `server`. This read of a whole service surface exists only for `service` declarations: a module is read only through its members (design.md#provide-a-module), and the service migration (ts-2b53dd) deletes this read with `service`. The test runs it: `quill test -runtime runtime/js/index.js regress/service-read-as-value-accepted.quill` prints the text "port 80".
 service config : { port: unit -> int }
 service server : { describe: unit -> string }
 

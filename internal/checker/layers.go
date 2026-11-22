@@ -124,7 +124,7 @@ func (c *Checker) defineLayerGraph(specs []layerSpec, kind string) layerGraph {
 			c.report(spec.span, spec.name, "S18: "+kind+" layer output record must provide a service", output, nil)
 			continue
 		}
-		if len(spec.supplies) > 0 {
+		if spec.supplies != "" {
 			c.supplyModuleLabels(&graph, definition, spec, kind, providedEntries)
 			continue
 		}
@@ -291,9 +291,9 @@ type layerSpec struct {
 	typ   types.Type
 	value Expr
 	span  syntax.Span
-	// supplies holds the module labels the capital keys of a provide name for this
-	// layer. Empty, the labels are the ones the layer's record holds.
-	supplies []string
+	// supplies is the module label the capital key of a provide names for this layer.
+	// Empty, the labels are the ones the layer's record holds.
+	supplies string
 }
 
 type layerGraph struct {
@@ -311,7 +311,7 @@ func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]localBind
 	if layersAreRecord && !types.Equal(c.u.Resolve(layerTail), types.RowEmpty{}) {
 		c.report(n.Layers.Info().Span, "provide", "S18: provide layer record must be closed", layerTail, types.RowEmpty{})
 	}
-	graph := c.buildLayerGraph(provideSpecs(layersExpr, layerEntries, c.u.Resolve, n.Layers.Info().Span), n.Layers.Info().Span)
+	graph := c.buildLayerGraph(provideSpecs(layerEntries, c.u.Resolve, n.Layers.Info().Span), n.Layers.Info().Span)
 
 	body := c.infer(n.Body, local, nil)
 	bodyReq, bodyErr, bodyValue, bodyIsEffect := c.effectRows(body.Info().Type)

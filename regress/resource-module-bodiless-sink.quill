@@ -1,0 +1,11 @@
+-- quill-regress
+-- id: resource-module-bodiless-sink
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#provide-a-module. A module with the member signature of resource-module-bodiless, and a build step, so it has a default layer that a provide can give for that label.
+sent <- ok(Ref.new(0))
+
+pub send : string -> Effect<never, never, unit>
+pub send = to -> ok(Ref.set(sent, Ref.get(sent) + 1))

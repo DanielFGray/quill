@@ -98,6 +98,35 @@ func TestRunTestsChecksIntArithmetic(t *testing.T) {
 	}
 }
 
+// The sign-up program's tests supply its modules with fakes in a provide, and show
+// the build strategies at run time: one build for each layer value, fresh, lazy, and a
+// cached load in a build step (design.md#build-strategies, design.md#build-failure).
+func TestSignupProgramTests(t *testing.T) {
+	requireNode(t)
+	var out bytes.Buffer
+	status, err := runTests([]string{"../../program/signup/signup_test.quill"}, runtimePath, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != 0 {
+		t.Fatalf("status %d; output:\n%s", status, out.String())
+	}
+	for _, name := range []string{
+		"a new name gets a welcome mail, which the fake outbox keeps",
+		"a name the directory knows is taken",
+		"the directory loads its names once for every lookup",
+		"lookups that start while the names load wait for that one load",
+		"a directory that cannot load fails each lookup and tries once",
+		"fresh gives the mail label an outbox of its own",
+		"a lazy report that nothing reads is never built",
+		"a lazy report is built at its first read, once",
+	} {
+		if !strings.Contains(out.String(), "ok signup_test.quill: "+name+"\n") {
+			t.Errorf("no ok line for %q; output:\n%s", name, out.String())
+		}
+	}
+}
+
 // Two entries with one file name in different directories are two programs: both
 // run, and the output names each path before its lines. Before entries were
 // loaded separately, the second one's output replaced the first's.

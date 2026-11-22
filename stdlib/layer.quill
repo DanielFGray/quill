@@ -1,0 +1,12 @@
+-- How a provide builds a layer (design.md#build-strategies). A provide builds each
+-- layer value once, however many labels it supplies, so
+-- provide { Clock: TestClock, TestClock: TestClock } gives one clock under both labels.
+-- fresh(M) is a layer that a provide builds again for each label it supplies with it.
+-- lazy(M) builds M at its first read, a member call or a build that captures its label,
+-- and not when the provide starts; a module that is never read is never built. lazy
+-- takes only a layer whose build cannot fail: a setup that may fail goes in the module
+-- itself, held by quill/resource's cached.
+pub import runtime {
+  pure fresh : Effect<r, e, a> -> Effect<r, e, a> as "Fresh",
+  pure lazy : Effect<r, never, a> -> Effect<r, never, a> as "Lazy"
+}

@@ -1,0 +1,16 @@
+-- The names already signed up. Loading them may fail, so the load is not a build step
+-- of its own: a build step that fails would fail the builder, and the module could not
+-- be built lazily. The build holds the load as a cached effect instead, and each
+-- lookup runs it, so the first lookup loads the names, every later one reads the same
+-- answer, a failure included, and the lookup's E holds the failure
+-- (design.md#build-failure).
+import "quill/resource" { cached }
+import "source.quill" as Source
+
+names <- cached(Source.fetch(()))
+
+pub known : string -> Effect<Source, (Source.Unavailable), bool>
+pub known = name -> do {
+  all <- names,
+  ok(Array.any(all, n -> n == name))
+}

@@ -595,6 +595,17 @@ func collectExports(file *syntax.File, program *Program, c *Checker) map[string]
 		}
 		out[b.Name] = export{typ: b.Type, qualified: qualified, public: true, marked: program.Marked[b.Name]}
 	}
+	// A bodiless member has a signature and no binding, and an importer calls it
+	// through the module's label like any other member (design.md#bodiless-member).
+	for name := range c.state.members.bodiless {
+		if typ, ok := c.valueType(name); ok {
+			qualified := types.Qualified{Type: typ}
+			if scheme := c.schemeOf(name); scheme != nil {
+				qualified = *scheme
+			}
+			out[name] = export{typ: typ, qualified: qualified, public: true}
+		}
+	}
 	// A pub foreign block exports its value members as Quill values. Types are
 	// exported by the type-head loop below from identities and inferred params
 	// (design.md#foreign-export). Use program.Foreign's resolved Type so union

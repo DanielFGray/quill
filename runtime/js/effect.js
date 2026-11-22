@@ -1,4 +1,4 @@
-import { OnExit, readDefault } from './scope.js';
+import { OnExit, LazyCell, readDefault } from './scope.js';
 import { FailCause, DieCause, InterruptCause } from './cause.js';
 import { watching, emit } from './observe.js';
 
@@ -450,8 +450,9 @@ function OnInterrupt(self, finalizer) {
   });
 }
 
-// Service reads one entry from the row. A provided value wins, then the host,
-// then a default from the run's table. Effect 4.0.0 packages/effect/src/Context.ts get falls back to
+// Service reads one entry from the row. A provided value wins, and a lazy one is
+// built at this read (scope.js Lazy); then the host, then a default from the run's
+// table. Effect 4.0.0 packages/effect/src/Context.ts get falls back to
 // a Reference's default; Layer.ts MemoMap builds that default once. A row with
 // no entry and no default is a bug in the host rather than a failure a program
 // should handle, so the read dies.
@@ -473,7 +474,7 @@ function Service(key) {
       for (let i = fiber.provided.length - 1; i >= 0; i--) {
         const entry = fiber.provided[i];
         if (entry.key === key) {
-          return valueProgram(entry.value);
+          return entry.value instanceof LazyCell ? entry.value.read() : valueProgram(entry.value);
         }
       }
       if (fiber.host.has(key)) {

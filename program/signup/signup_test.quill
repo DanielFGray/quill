@@ -1,0 +1,90 @@
+-- Tests for the sign-up program. Each provides fake modules for the labels the
+-- program reads: Outbox for Mail, and GoodSource or DownSource for Source. Run them
+-- with: quill test -runtime runtime/js/index.js program/signup/signup_test.quill
+import "quill/layer" { fresh, lazy }
+import "quill/concurrency" { forEach, Unbounded }
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+import "mail.quill" as Mail
+import "source.quill" as Source
+import "outbox.quill" as Outbox
+import "good_source.quill" as GoodSource
+import "down_source.quill" as DownSource
+import "slow_source.quill" as SlowSource
+import "directory.quill" as Directory
+import "report.quill" as Report
+import "signup.quill" { register, Taken }
+
+test "a new name gets a welcome mail, which the fake outbox keeps" = do {
+  sent <- provide { Mail: Outbox, Outbox: Outbox, Source: GoodSource, Directory: Directory } in do {
+    register("cy"),
+    Outbox.messages(())
+  },
+  expect(sent == ["cy: welcome"])
+}
+
+test "a name the directory knows is taken" = do {
+  outcome <- match (provide { Mail: Outbox, Source: GoodSource, Directory: Directory } in do {
+    register("ann"),
+    ok("registered")
+  }) {
+    Taken { name } -> ok("taken: " ++ name),
+    Source.Unavailable { why } -> ok("unavailable: " ++ why)
+  },
+  expect(outcome == "taken: ann")
+}
+
+test "the directory loads its names once for every lookup" = do {
+  fetches <- provide { Mail: Outbox, Source: GoodSource, GoodSource: GoodSource, Directory: Directory } in do {
+    register("cy"),
+    register("di"),
+    GoodSource.count(())
+  },
+  expect(fetches == 1)
+}
+
+test "lookups that start while the names load wait for that one load" = do {
+  fetches <- provide { Mail: Outbox, Source: SlowSource, SlowSource: SlowSource, Directory: Directory, Clock: TestClock, TestClock: TestClock } in do {
+    forEach([0, 1, 2], (i) ->
+      if i == 0 then register("cy")
+      else if i == 1 then register("di")
+      else TestClock.adjust(10),
+      { concurrency: Unbounded }),
+    SlowSource.count(())
+  },
+  expect(fetches == 1)
+}
+
+test "a directory that cannot load fails each lookup and tries once" = do {
+  attempts <- provide { Mail: Outbox, Source: DownSource, DownSource: DownSource, Directory: Directory } in do {
+    first <- match (do { register("cy"), ok("registered") }) { Taken { name } -> ok(name), Source.Unavailable { why } -> ok(why) },
+    second <- match (do { register("di"), ok("registered") }) { Taken { name } -> ok(name), Source.Unavailable { why } -> ok(why) },
+    n <- DownSource.count(()),
+    ok([first, second, Int.toString(n)])
+  },
+  expect(attempts == ["down", "down", "1"])
+}
+
+test "fresh gives the mail label an outbox of its own" = do {
+  sent <- provide { Mail: fresh(Outbox), Outbox: Outbox, Source: GoodSource, Directory: Directory } in do {
+    register("cy"),
+    Outbox.messages(())
+  },
+  expect(sent == [])
+}
+
+test "a lazy report that nothing reads is never built" = do {
+  sent <- provide { Mail: Outbox, Outbox: Outbox, Report: lazy(Report) } in Outbox.messages(()),
+  expect(sent == [])
+}
+
+test "a lazy report is built at its first read, once" = do {
+  seen <- provide { Mail: Outbox, Outbox: Outbox, Report: lazy(Report) } in do {
+    before <- Outbox.messages(()),
+    a <- Report.summary(()),
+    b <- Report.summary(()),
+    after <- Outbox.messages(()),
+    ok([Int.toString(Array.length(before)), a, b, ...after])
+  },
+  expect(seen == ["0", "report read 1", "report read 2", "ops: report started"])
+}

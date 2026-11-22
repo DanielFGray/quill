@@ -1,0 +1,6 @@
+-- The source of the names a directory knows. Fetching them may fail, and nothing in
+-- this module says how: the host or a provide supplies fetch
+-- (design.md#bodiless-member).
+pub error Unavailable { why: string }
+
+pub fetch : unit -> Effect<never, (Unavailable), Array<string>>

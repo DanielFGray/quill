@@ -2588,22 +2588,47 @@ shows in R. So the type of a program lists everything the program can reach.
    dependents share it. **Stated cost:** an eager default is built when its label is
    in the builder's R, also when the branch that reads it does not run.
    <a id="build-strategies"></a>Another strategy is a layer function over a module,
-   given to a provide: `fresh(M)` makes a new instance of `M` at each use, as Effect's
-   `Layer.fresh` does, and `lazy(M)` builds `M` at its first read, as Effect's
-   `Layer.suspend` defers a layer's build and a `Context.Reference` computes its
-   default "lazily and cached on the reference". A keyed `LayerMap` waits for a program
-   that needs one ([layer resources](#layer-resources)). Sources:
-   [`Layer.ts`](https://github.com/Effect-TS/effect/blob/effect%404.1.4/packages/effect/src/Layer.ts)
-   and [`Context.ts`](https://github.com/Effect-TS/effect/blob/effect%404.1.4/packages/effect/src/Context.ts),
-   Effect 4.1.4.
+   given to a provide. `quill/layer` has two. `fresh(M)` is a layer that no provide
+   shares, so each key it is given under is a build of its own, as Effect's
+   `Layer.fresh` builds its layer with a new MemoMap. `lazy(M)` builds `M` at the
+   first read of its label: the provide builds nothing for it before the body, and the
+   first member call, or the first build that captures the label ([build
+   captures](#build-captures)), builds it in the provide's Scope, under the provide's
+   services. Every later read, and every read that arrives while the build runs, waits
+   on that one build, and the release runs when the provide's body ends. Effect's
+   `Context.Reference` computes its default "lazily and cached on the reference" in the
+   same way. Effect's `Layer.suspend` is not this strategy: it only delays the choice
+   of a layer, and its provide still builds that layer before the body. `lazy` takes
+   only a module whose build cannot fail ([build failure](#build-failure)). The tests
+   of `program/signup` use both strategies. **Stated cost, measured 2026-11-22:** a
+   service read checks whether the provided value is a lazy cell, and a provide of more
+   than one layer builds through a memo. `bench/interleaved-runtime.mjs` gives 35.20 ms
+   for 100,000 service reads against 35.41 ms before (9 samples, ranges 28.50–41.88 and
+   28.27–46.20 ms), so no cost shows. Over the 20 programs under `examples/` and
+   `program/` with a `main`, bundled by `bun build --minify --target=node` (bun 1.4.5),
+   the total grows by 2,166 bytes to 341,121 (0.64%; 853 to 114,206 at `gzip -9 -n`):
+   150 to 152 bytes for each program that reads a service, which bundles the lazy cell,
+   338 for `program/posts`, which also has a provide of several layers, and 0 to 5 for
+   the rest. A keyed `LayerMap` waits for a program that
+   needs one ([layer resources](#layer-resources)). Sources:
+   [`Layer.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Layer.ts) (`fresh`, `suspend`, `MemoMap`) and
+   [`Context.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Context.ts) (`Reference`), Effect 4.0.2, revision f9f7a5a.
 4. <a id="build-failure"></a>**A build may hold a resource and may fail, and its error
    belongs to the builder.** A build step may call `acquireRelease`, and the release
    runs when the builder's body ends. A build step may fail, and its error enters the E
    of the builder: `main`, the `provide` that builds the module, or the test. It never
-   enters the E of a member call. This holds under every strategy: an eager build fails
-   before the body starts, and a `lazy(M)` build that fails at a read in the middle of
-   the body is still a failure of the `provide` that holds it, not of the read. A
-   default that can fail under `main` puts its error in main's E, so
+   enters the E of a member call. So `lazy(M)` takes only a module whose build cannot
+   fail, whose layer's E is `never`: a lazy build runs at a read in the middle of the
+   body, where a failure belongs to neither the read nor the provide, and the checker
+   refuses any other module. A setup that may fail and that a module wants to put off
+   stays in the module as a cached effect: a build step holds `setup <-
+   cached(connect(url))`, with `cached` from `quill/resource`, and each member that
+   needs it runs `setup`. The first run does the setup; every later run, and every run
+   that arrives while it runs, answers with the same exit, a failure included; and the
+   member's E holds the error, where the caller handles it. `cached` translates
+   Effect's `Effect.cached` ([`internal/effect.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/internal/effect.ts), Effect
+   4.0.2, revision f9f7a5a) with no time to live, and `program/signup`'s Directory
+   uses it. A default that can fail under `main` puts its error in main's E, so
    [S4](#main-error-row-empty) makes the author handle it: the author provides the
    module inside a `match` that handles the error. A test's E is any row (grammar.md
    S24). Effect's `Layer.effect` types a layer's failure at the same place, in the
@@ -2663,10 +2688,15 @@ shows in R. So the type of a program lists everything the program can reach.
    (width): TestClock has `adjust` and `setTime` beside Clock's `now` and `sleep`. A
    value that gives two modules goes under a lower-case key, which names a layer that
    supplies every label it holds ([a layer is an effect](#layer-is-an-effect)), and a
-   capital key over it is refused (grammar.md S18). One provide builds each module once,
-   however many labels it supplies: `provide { Clock: TestClock, TestClock: TestClock }
-   in body` gives the body one test clock, which its `Clock.sleep` and its
-   `TestClock.adjust` both read. Code reads a provided module only through its members:
+   capital key over it is refused (grammar.md S18). One provide builds each layer value
+   once, however many labels it supplies: `provide { Clock: TestClock, TestClock:
+   TestClock } in body` gives the body one test clock, which its `Clock.sleep` and its
+   `TestClock.adjust` both read. The run keys each build by the layer value, as the
+   MemoMap of Effect's [`Layer.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Layer.ts) (Effect 4.0.2, revision f9f7a5a) keys
+   a build by the layer's reference. So two keys share a build when their values are
+   one value, a namespace or a named layer, and two calls of a layer function, such as
+   `memoryStore(a)` under two keys, are two values and two builds. A provide makes
+   one memo for each run of it, so two runs share nothing. Code reads a provided module only through its members:
    no form reads a module's whole surface as one value. An implementation that takes
    arguments is a layer function, `memoryStore(fixture)`. Two instances of one
    implementation, such as two pools, are two thin modules, each a file whose body
@@ -4248,8 +4278,11 @@ names its module.
 4. **Errors.** A namespace alone is not a type (S11), so `f : Time -> int` is refused
    with a hint to name a member. A namespace used as a value is always its module's
    default layer ([provide a module](#provide-a-module)), so it is a value only for a
-   module that has a default. Any other namespace as a value, such as `x = Time` for a
-   module with no members, is refused with the same hint (S15). `Time.nope` names a
+   module that has a default. The namespace of a module with a member that has no body
+   ([bodiless member](#bodiless-member)) is refused with the reason, and the refusal
+   names the provide that supplies the label: `provide { Mail: fake } in body`. Any
+   other namespace as a value, such as `x = Time` for a module with no members, is
+   refused with the same hint as a type (S15). `Time.nope` names a
    public member of the module or nothing (S15), and the report quotes the path as the
    import wrote it; a member that is not `pub` is refused the same way. `Geo.Dot` with
    no `as Geo` import is refused (S11). One namespace for two modules is refused at the

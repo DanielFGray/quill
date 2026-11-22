@@ -1,0 +1,13 @@
+-- A source for tests that knows two names and counts its fetches.
+import "source.quill" as Source
+
+fetches <- ok(Ref.new(0))
+
+pub fetch : unit -> Effect<never, (Source.Unavailable), Array<string>>
+pub fetch = u -> do {
+  ok(Ref.set(fetches, Ref.get(fetches) + 1)),
+  ok(["ann", "bo"])
+}
+
+pub count : unit -> Effect<never, never, int>
+pub count = u -> ok(Ref.get(fetches))

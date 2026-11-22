@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: layer-fresh-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-strategies. fresh from quill/layer takes a layer and gives a layer of the same type that a provide does not share, so each key it is given under is a build of its own.
+import "quill/layer" { fresh }
+import "./resource-module-counter.quill" as Counter
+
+test "fresh is a layer for a module key" = provide { Counter: fresh(Counter) } in do {
+  n <- Counter.bump(()),
+  expect(n == 1)
+}

@@ -1,0 +1,4 @@
+-- Mail sends one message. Its member has no body, so the module has no default: the
+-- host or a provide supplies it (design.md#bodiless-member). A test supplies it with
+-- outbox.quill.
+pub send : (to: string, body: string) -> Effect<never, never, unit>

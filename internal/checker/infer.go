@@ -270,6 +270,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 					c.printHoles(c.u.Resolve(parameters[i])), parameter, argument,
 					c.printHoles(c.u.Resolve(av.Info().Type)))
 				c.rewriteMismatch(diagnosticStart, arg.Info().Span, sentence)
+				if name, ok := fn.(*Name); ok && argumentHints[name.Declaration] != "" && diagnosticStart < len(c.diagnostics) && c.diagnostics[diagnosticStart].Mismatch != nil {
+					c.diagnostics[diagnosticStart].Message += ". " + argumentHints[name.Declaration]
+				}
 			}
 		}
 		for i, arg := range n.Arguments {

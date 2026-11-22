@@ -1583,9 +1583,16 @@ S18  `provide` requires a closed record of layers. Each layer is an Effect with
      supplies each label its A record holds. A capital key (P44b) names the module
      label it supplies, and its value is a layer or a namespace, whose module's
      default is the layer. That value gives one module, which has every member of
-     the label's surface, each at least as general, and may have more. Capital keys
-     whose values name one module build it once and supply each of their labels with
-     it. A build that can fail adds its error to the provide's E.
+     the label's surface, each at least as general, and may have more. Keys whose
+     values are one layer value, such as one namespace or one named layer, build it
+     once in each run of the provide and supply each of their labels with it. Two
+     layer values are two builds, also when they give one module, as two calls of a
+     layer function are. `fresh(l)` from `quill/layer` is a layer that is never
+     shared, so each key it is under has a build of its own. `lazy(l)` from
+     `quill/layer` accepts only a layer whose E is `never`; it builds `l` at the first
+     read of its label, in the provide's scope, and a body that never reads the label
+     builds nothing for it (design.md#build-strategies). A build that can fail adds
+     its error to the provide's E.
 F1   A host member's type holds no Effect, at any position: a result, a parameter, a
      callback, a record field, a returned function, the value of a Promise, or a named
      type's fields. A host member describes a JavaScript value, and Effect is a Quill

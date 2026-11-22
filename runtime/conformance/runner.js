@@ -272,6 +272,28 @@ function build(ctx, node, arg) {
       );
     case 'provide':
       return rt.Provide(build(ctx, node.of, arg), node.key, buildValue(node.value));
+    // provideLayers is a provide of several layers, each a program whose value is the
+    // service: the run builds each layer value once through one memo, as an emitted
+    // provide of two or more keys does. fresh of is a layer no memo keeps. A named
+    // effect is one value, so two layers that name it share a build.
+    case 'provideLayers':
+      return rt.Scoped(rt.FlatMap(rt.LayerMemo(), (memo) => provideLayers(ctx, node, memo, 0)));
+    case 'fresh':
+      return rt.Fresh(build(ctx, node.of, arg));
+    // provideLazy provides key from a lazy build of layer: the build runs at the first
+    // read of key, in the provide's Scope, under the provide's row.
+    case 'provideLazy':
+      return rt.Scoped(rt.FlatMap(rt.Lazy(rt.Map(build(ctx, node.layer, arg), (value) => ({ [node.key]: value }))),
+        (record) => rt.Provide(build(ctx, node.of, arg), node.key, record[node.key])));
+    // cached makes a cached form of of and builds use with it in hand; each cachedRun
+    // inside use runs that one cached effect.
+    case 'cached':
+      return rt.FlatMap(rt.Cached(build(ctx, node.of, arg)), (cached) => withRestore(ctx, restore, () => {
+        ctx.cached = cached;
+        return build(ctx, node.use, null);
+      }));
+    case 'cachedRun':
+      return ctx.cached;
     case 'service':
       return rt.Service(node.key);
     case 'onInterrupt':
@@ -295,6 +317,13 @@ function build(ctx, node, arg) {
       return rt.Succeed(readValue(ctx, node, arg));
   }
   throw new Error(`the corpus has no program tagged ${JSON.stringify(node.tag)}`);
+}
+
+function provideLayers(ctx, node, memo, index) {
+  if (index === node.layers.length) return build(ctx, node.of, null);
+  const layer = node.layers[index];
+  return rt.FlatMap(rt.Built(memo, build(ctx, layer.of, null)), (value) =>
+    rt.Provide(provideLayers(ctx, node, memo, index + 1), layer.key, value));
 }
 
 function namedEffect(ctx, name) {

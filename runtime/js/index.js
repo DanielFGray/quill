@@ -76,7 +76,10 @@ export { DataEqual, Unreachable } from './data.js';
 export { MapNew, MapHas, MapGet, MapSet, MapRemove, MapValues, MapKeys, MapEntries } from './value_map.js';
 
 // The bracket and the row it holds.
-export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, MakeScope, ScopeAddFinalizer, ScopeClose, CurrentScope, InScope, Captured, WithCaptured } from './scope.js';
+export { AcquireUseRelease, AcquireRelease, AddFinalizer, Scoped, Provide, OnExit, Scope, NewScope, ScopeKey, MakeScope, ScopeAddFinalizer, ScopeClose, CurrentScope, InScope, Captured, WithCaptured, Lazy } from './scope.js';
+// How a provide builds its layers: once per layer value, fresh, or cached by hand.
+export { LayerMemo, Built, Fresh } from './layer.js';
+export { Cached } from './cached.js';
 export { Restore, Unmask, Uninterruptible, Interruptible, UninterruptibleMask } from './mask.js';
 export { ForkChild, ForkIn, ForkScoped, ForkDetach, InterruptAll, InterruptFibers, MakeRunner, RunWith, RunExitWith, ForkWith, RunnerClosed, RunFailure } from './fork.js';
 export { Deferred, NewDeferred, MakeDeferred, DeferredAwait, DeferredSucceed, DeferredDone } from './deferred.js';

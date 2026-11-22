@@ -3758,16 +3758,24 @@ func (e *emitter) provide(n *checker.Provide) string {
 		wired.WriteString(e.use("Succeed") + "(" + e.js(n.LayersExpr) + ")")
 	}
 	wired.WriteString(", ($layers) => ")
+	// Two keys may give one layer value, which the run builds once through a memo
+	// (design.md#provide-a-module). A provide of one layer has nothing to share.
+	layer := func(layer checker.Layer, _ int) { e.str("$layers" + e.fieldAccess(layer.Name)) }
+	closing := "))"
+	if len(n.Layers) > 1 {
+		wired.WriteString(e.use("FlatMap") + "(" + e.use("LayerMemo") + "(), ($memo) => ")
+		layer = func(layer checker.Layer, _ int) {
+			e.str(e.use("Built") + "($memo, $layers" + e.fieldAccess(layer.Name) + ")")
+		}
+		closing = ")))"
+	}
 	// Reuse the statement-based wiring through a scratch writer.
 	saved := e.w
 	e.w = newWriter(nil)
-	e.wireLayers(n.Layers, 0,
-		func(layer checker.Layer, _ int) { e.str("$layers" + e.fieldAccess(layer.Name)) },
-		func() { e.str(body) },
-	)
+	e.wireLayers(n.Layers, 0, layer, func() { e.str(body) })
 	wired.WriteString(e.w.text.String())
 	e.w = saved
-	wired.WriteString("))")
+	wired.WriteString(closing)
 	return wired.String()
 }
 
