@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"quill/internal/inspect"
 	"quill/internal/testutil"
 	"strings"
 	"testing"
@@ -10,7 +11,7 @@ import (
 func TestBuildAcceptsGuardedMatchPatterns(t *testing.T) {
 	entry := filepath.Join(t.TempDir(), "main.quill")
 	writeFixture(t, entry, "value = match true { true if true -> 1, _ -> 0 }\nmain = ok(value)\n")
-	if err := build(entry, "./runtime.js", t.TempDir(), false, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: "./runtime.js"}, t.TempDir()); err != nil {
 		t.Fatalf("build should lower guarded match arms, got %v", err)
 	}
 }
@@ -27,7 +28,7 @@ floatZero = value -> match value { -0.0 -> 1, _ -> 2 }
 main = ok(imageType("jpg") + integer(9) + floatZero(0.0))
 `
 	writeFixture(t, entry, source)
-	if err := build(entry, "./runtime.js", t.TempDir(), false, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: "./runtime.js"}, t.TempDir()); err != nil {
 		t.Fatalf("build should lower literal patterns, got %v", err)
 	}
 }
@@ -42,7 +43,7 @@ value = match WrapItem {item: TokenValue {value: 1}} {
 main = ok(value)
 `
 	writeFixture(t, entry, source)
-	if err := build(entry, "./runtime.js", t.TempDir(), false, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: "./runtime.js"}, t.TempDir()); err != nil {
 		t.Fatalf("build should lower nested constructor patterns, got %v", err)
 	}
 }

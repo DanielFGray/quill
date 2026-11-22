@@ -1,6 +1,6 @@
 // Command quill checks Quill modules and compiles them to JavaScript.
 //
-//	quill build -runtime <specifier> [-o dir] [-checked] [-check-int] entry.quill
+//	quill build -runtime <specifier> [-o dir] [-checked] [-check-int] [-entries] entry.quill
 //	quill check [-json] <entry.quill>...
 //	quill test -runtime <path> <entry.quill>...
 //	quill dump-syntax <entry.quill>
@@ -11,6 +11,8 @@
 // The runtime specifier is written into each module's import as given, so it is
 // resolved from the output directory: a relative path, an absolute path, or a
 // URL the page serves. Diagnostics print as file:line:col and the exit code is 1.
+// With -entries, each module also exports $entry, through which a runner runs any
+// binding it picks (design.md#run-entry).
 //
 // With QUILL_LOG set to a file path, every check, build and test run appends one JSON line
 // to it: the entry file, its hash, the outcome and the diagnostics. `quill log stats <log>`
@@ -33,7 +35,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 || (os.Args[1] != "build" && os.Args[1] != "check" && os.Args[1] != "test" && os.Args[1] != "dump-syntax" && os.Args[1] != "log") {
-		fmt.Fprintln(os.Stderr, "usage: quill build -runtime <specifier> [-o dir] [-checked] [-check-int] entry.quill | quill check [-json] <entry.quill>... | quill test -runtime <path> <entry.quill>... | quill dump-syntax <entry.quill> | quill log stats <log>")
+		fmt.Fprintln(os.Stderr, "usage: quill build -runtime <specifier> [-o dir] [-checked] [-check-int] [-entries] entry.quill | quill check [-json] <entry.quill>... | quill test -runtime <path> <entry.quill>... | quill dump-syntax <entry.quill> | quill log stats <log>")
 		os.Exit(2)
 	}
 	if os.Args[1] == "log" {
@@ -102,25 +104,27 @@ func main() {
 	out := flags.String("o", ".", "the output directory")
 	checked := flags.Bool("checked", false, "assert every demand the checker discharged at run time")
 	checkInt := flags.Bool("check-int", false, "check int arithmetic results at run time")
+	entries := flags.Bool("entries", false, "export $entry, through which a runner runs any binding it picks")
 	_ = flags.Parse(os.Args[2:])
 	if *runtime == "" || flags.NArg() != 1 {
 		flags.Usage()
 		os.Exit(2)
 	}
-	if err := build(flags.Arg(0), *runtime, *out, *checked, *checkInt); err != nil {
+	if err := build(flags.Arg(0), inspect.Input{Runtime: *runtime, Checked: *checked, CheckInt: *checkInt, Entries: *entries}, *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-// build compiles entry and writes each module's JavaScript. checked selects the
-// checked emission (design.md#checked-run).
-func build(entry, runtime, out string, checked, checkInt bool) error {
+// build compiles entry with the options in input, whose Files it fills, and writes each
+// module's JavaScript.
+func build(entry string, input inspect.Input, out string) error {
 	files, err := inspect.LoadFiles(entry)
 	if err != nil {
 		return err
 	}
-	result := inspect.Compile(inspect.Input{Files: files, Runtime: runtime, Checked: checked, CheckInt: checkInt})
+	input.Files = files
+	result := inspect.Compile(input)
 	recordRun("build", entry, outcomeOf(result.Diagnostics), result.Diagnostics)
 	if len(result.Diagnostics) > 0 {
 		return fmt.Errorf("%s", inspect.Render(result.Diagnostics, files))

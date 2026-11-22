@@ -66,7 +66,7 @@ func TestCoreDiagnosticUsesItsEditedSourceInTextAndJSON(t *testing.T) {
 
 func TestBuildWritesEachModuleWithItsRuntimeImport(t *testing.T) {
 	out := t.TempDir()
-	if err := build("../../testdata/j-do-failure.quill", "/rt/index.js", out, false, false); err != nil {
+	if err := build("../../testdata/j-do-failure.quill", inspect.Input{Runtime: "/rt/index.js"}, out); err != nil {
 		t.Fatal(err)
 	}
 	js, err := os.ReadFile(filepath.Join(out, "j-do-failure.js"))
@@ -92,10 +92,10 @@ func TestCheckIntFlagAddsChecksOnlyWhenRequested(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := build(entry, runtime, plain, false, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: runtime}, plain); err != nil {
 		t.Fatal(err)
 	}
-	if err := build(entry, runtime, checked, false, true); err != nil {
+	if err := build(entry, inspect.Input{Runtime: runtime, CheckInt: true}, checked); err != nil {
 		t.Fatal(err)
 	}
 	plainJS, err := os.ReadFile(filepath.Join(plain, "numbers.js"))
@@ -182,7 +182,7 @@ func requireDiagnostic(t *testing.T, results []entryCheck, file string, line, co
 }
 
 func TestBuildReportsDiagnosticsWithTheirPosition(t *testing.T) {
-	err := build("../../testdata/g-rejected.quill", "rt", t.TempDir(), false, false)
+	err := build("../../testdata/g-rejected.quill", inspect.Input{Runtime: "rt"}, t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "g-rejected.quill:21:8: S4") {
 		t.Fatalf("want the S4 diagnostic at its position, got %v", err)
 	}
@@ -200,7 +200,7 @@ main = ok(())
 	if err := os.WriteFile(entry, []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := build(entry, "rt", t.TempDir(), false, false)
+	err := build(entry, inspect.Input{Runtime: "rt"}, t.TempDir())
 	if err == nil {
 		t.Fatal("build accepted a cycle through a protocol dictionary")
 	}
@@ -240,7 +240,7 @@ func TestBuildReportsParseDiagnosticForImportLikeText(t *testing.T) {
 	if err := os.WriteFile(entry, []byte(phantomImportLikeSource()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := build(entry, "rt", t.TempDir(), false, false)
+	err := build(entry, inspect.Input{Runtime: "rt"}, t.TempDir())
 	if err == nil {
 		t.Fatal("a malformed entry built successfully")
 	}
@@ -260,7 +260,7 @@ func TestBuildLoadsIndentedImports(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	if err := build(filepath.Join(dir, "entry.quill"), "/rt/index.js", out, false, false); err != nil {
+	if err := build(filepath.Join(dir, "entry.quill"), inspect.Input{Runtime: "/rt/index.js"}, out); err != nil {
 		t.Fatalf("an indented import did not load: %v", err)
 	}
 	for _, name := range []string{"entry.js", "lib.js"} {
@@ -308,7 +308,7 @@ func TestLiterateModulesImportAndRun(t *testing.T) {
 		t.Fatalf("loaded files %v, want entry and lib.quill.md", fileNames(files))
 	}
 	out := t.TempDir()
-	if err := build(entry, runtime, out, false, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: runtime}, out); err != nil {
 		t.Fatalf("build literate module graph: %v", err)
 	}
 	for _, name := range []string{"entry.js", "lib.js"} {
@@ -350,7 +350,7 @@ func TestBuildAndTestRejectModuleOutputCollisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	err = build(entry, runtime, out, false, false)
+	err = build(entry, inspect.Input{Runtime: runtime}, out)
 	if err == nil || !strings.Contains(err.Error(), strconv.Quote(filepath.Join(dir, "lib.quill"))) || !strings.Contains(err.Error(), strconv.Quote(filepath.Join(dir, "lib.quill.md"))) {
 		t.Fatalf("build error does not name both colliding sources: %v", err)
 	}
@@ -371,7 +371,7 @@ func TestBuildReportsMalformedSourceDiagnostics(t *testing.T) {
 	if err := os.WriteFile(entry, []byte("x =\nmain = ok(())\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := build(entry, "rt", t.TempDir(), false, false)
+	err := build(entry, inspect.Input{Runtime: "rt"}, t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "entry.quill:") {
 		t.Fatalf("want the entry's parse diagnostic, got %v", err)
 	}
@@ -451,7 +451,7 @@ func TestBuildNestedTransitiveModulesExecute(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	if err := build(entry, runtime, out, false, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: runtime}, out); err != nil {
 		t.Fatalf("a nested transitive import did not build: %v", err)
 	}
 	for _, name := range []string{"entry.js", "lib/a.js", "lib/b.js", "entry.js.map", "lib/a.js.map", "lib/b.js.map"} {
@@ -541,7 +541,7 @@ func TestBuildImportsOutsideEntryDirectory(t *testing.T) {
 				t.Fatalf("loaded %d modules, want %d: %v", len(files), len(outputs), err)
 			}
 			out := filepath.Join(dir, "output")
-			if err := build(entry, runtime, out, false, false); err != nil {
+			if err := build(entry, inspect.Input{Runtime: runtime}, out); err != nil {
 				t.Fatal(err)
 			}
 			// Source directories must not receive outputs from parent imports.
@@ -628,7 +628,7 @@ main = ok(shift({ x: 1, y: 0 }))
 				t.Fatal(err)
 			}
 			out := filepath.Join(dir, "out")
-			if err := build(entry, runtime, out, false, false); err != nil {
+			if err := build(entry, inspect.Input{Runtime: runtime}, out); err != nil {
 				t.Fatal(err)
 			}
 			writeDriveModule(t, out)
@@ -694,7 +694,7 @@ main = ok(read(Lib.origin) + read(Lib.Value { number: Lib.count }) + count + sha
 				}
 			}
 			out := filepath.Join(dir, "out")
-			if err := build(entry, runtime, out, false, false); err != nil {
+			if err := build(entry, inspect.Input{Runtime: runtime}, out); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(filepath.Join(out, "package.json"), []byte(`{"type":"module"}`), 0o600); err != nil {
@@ -729,10 +729,10 @@ func fileNames(files []inspect.SourceFile) []string {
 func TestCheckedBuildWithNoDemandEqualsTheUncheckedBuild(t *testing.T) {
 	const entry = "../../testdata/j-do-failure.quill"
 	plain, checked := t.TempDir(), t.TempDir()
-	if err := build(entry, "/rt/index.js", plain, false, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: "/rt/index.js"}, plain); err != nil {
 		t.Fatal(err)
 	}
-	if err := build(entry, "/rt/index.js", checked, true, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: "/rt/index.js", Checked: true}, checked); err != nil {
 		t.Fatal(err)
 	}
 	want, err := os.ReadFile(filepath.Join(plain, "j-do-failure.js"))

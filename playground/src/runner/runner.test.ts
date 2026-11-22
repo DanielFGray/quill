@@ -236,6 +236,111 @@ main = do {
     ]);
   }, 15_000);
 
+  // The runner runs what $entry gives: the binding with the defaults its run reads built
+  // first, as $run builds them for main (design.md#run-entry).
+  const runs = (source: string, binding?: string) =>
+    Effect.runPromise(
+      start(
+        [{ name: "main.quill", source }],
+        "main.js",
+        `export default () => ({})`,
+        binding === undefined ? {} : { binding },
+      ),
+    ).then((report) => report.ending);
+
+  it("builds the clock's default for main", async () => {
+    const source = `import "quill/clock" as Clock
+main = do {
+  Clock.sleep(1),
+  ok(7)
+}`;
+    expect(await runs(source)).toEqual({ kind: "success", value: { _tag: "number", value: 7 } });
+  });
+
+  it("builds the clock's default for a named Effect value", async () => {
+    const source = `import "quill/clock" as Clock
+main = ok(0)
+later = do {
+  Clock.sleep(1),
+  ok(8)
+}`;
+    expect(await runs(source, "later")).toEqual({
+      kind: "success",
+      value: { _tag: "number", value: 8 },
+    });
+  });
+
+  it("supplies the module's own label from its build to a named Effect value over it", async () => {
+    const source = `count <- ok(Ref.new(4))
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  ok(Ref.set(count, Ref.get(count) + 1)),
+  ok(Ref.get(count))
+}
+main = ok(0)
+twice = do {
+  a <- bump(()),
+  b <- bump(()),
+  ok(a * 10 + b)
+}`;
+    expect(await runs(source, "twice")).toEqual({
+      kind: "success",
+      value: { _tag: "number", value: 56 },
+    });
+  });
+
+  it("runs a named Effect value that reads a build step as a pick of a fresh build", async () => {
+    const source = `count <- ok(Ref.new(4))
+main = ok(0)
+peek = sync(() -> Ref.get(count) * 100)`;
+    expect(await runs(source, "peek")).toEqual({
+      kind: "success",
+      value: { _tag: "number", value: 400 },
+    });
+  });
+
+  it("builds the defaults that the module's build reads, for each named Effect value", async () => {
+    const source = `import "quill/clock" as Clock
+count <- do {
+  Clock.sleep(1),
+  ok(Ref.new(3))
+}
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  ok(Ref.set(count, Ref.get(count) + 1)),
+  ok(Ref.get(count))
+}
+main = ok(0)
+peek = sync(() -> Ref.get(count) * 10)
+bumped = bump(())`;
+    expect(await runs(source, "peek")).toEqual({
+      kind: "success",
+      value: { _tag: "number", value: 30 },
+    });
+    expect(await runs(source, "bumped")).toEqual({
+      kind: "success",
+      value: { _tag: "number", value: 4 },
+    });
+  });
+
+  it("supplies the module's own label to a named Effect value over it", async () => {
+    const source = `import foreign js global {
+  absolute : int -> int as "Math.abs"
+}
+pub size : int -> Effect<never, never, int>
+pub size = n -> sync(() -> absolute(n))
+pub sizePlus = n -> do {
+  s <- size(n),
+  ok(s + 1)
+}
+main = ok(0)
+nine = sizePlus(0 - 8)`;
+    expect(await runs(source, "nine")).toEqual({
+      kind: "success",
+      value: { _tag: "number", value: 9 },
+    });
+  });
+
   it("reports LoadFailed when the host source is not a module of the right shape", async () => {
     const error = await fails(jDoFailure(`export default 3`));
     expect(error).toMatchObject({ _tag: "LoadFailed", what: "host" });

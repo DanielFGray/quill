@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"quill/internal/inspect"
 	"strings"
 	"testing"
 
@@ -100,7 +101,7 @@ main = do {
 	}
 	writeFixture(t, filepath.Join(bindingsDir, "foreign-fixture.mjs"), string(fixture))
 	out := t.TempDir()
-	if err := build(filepath.Join(src, "app.quill"), runtime, out, false, false); err != nil {
+	if err := build(filepath.Join(src, "app.quill"), inspect.Input{Runtime: runtime}, out); err != nil {
 		t.Fatalf("build refused: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(out, "bindings"), 0o755); err != nil {

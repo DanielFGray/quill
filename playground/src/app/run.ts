@@ -11,12 +11,12 @@ import type { AppRuntime, Workspace } from "./workspace";
 export const timeoutMs = 5000;
 
 /**
- * The bindings of a module that can be run: Effects that take no arguments and that the module
- * defines itself. `main` comes first, because it is the program; the rest keep source order.
+ * The bindings of a module that can be run, as the compiler marks them (design.md#run-entry).
+ * `main` comes first, because it is the program; the rest keep source order.
  */
 export const runnables = (file: FileResult): ReadonlyArray<Binding> =>
   file.bindings
-    .filter((b) => b.imported !== true && b.effect?.arity === 0)
+    .filter((b) => b.runnable === true)
     .toSorted((a, b) => Number(b.name === "main") - Number(a.name === "main"));
 
 /**

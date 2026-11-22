@@ -94,6 +94,8 @@ export const Binding = Schema.Struct({
   // imported binding, which the file does not declare.
   span: Schema.optionalKey(Span),
   effect: Schema.optionalKey(Effect),
+  // The runner can run the binding by name: the module's $entry gives it.
+  runnable: Schema.optionalKey(Schema.Boolean),
 });
 export type Binding = typeof Binding.Type;
 
@@ -126,6 +128,8 @@ export const Input = Schema.Struct({
   files: Schema.Array(SourceFile),
   runtime: Schema.String,
   checkInt: Schema.optionalKey(Schema.Boolean),
+  // Each emitted module also exports $entry, through which the runner runs a binding.
+  entries: Schema.optionalKey(Schema.Boolean),
   host: Schema.optionalKey(Schema.Literals(["browser"])),
 });
 export type Input = typeof Input.Type;

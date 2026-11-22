@@ -506,7 +506,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	c.composeBuild(program, file)
-	c.supplyOwnLabel(program, file)
+	c.settleRuns(program, file)
 	c.rangePositions(program)
 	for i := range program.Implementations {
 		for j := range program.Implementations[i].Methods {

@@ -123,6 +123,32 @@ describe("execute", () => {
     });
   });
 
+  it("reports a module with no $entry as a load failure", async () => {
+    const entryUrl = publish({ "main.js": `export const main = 1;\n` });
+    const result = await execute(
+      { entryUrl, runtimeUrl, hostSource: "", binding: "main" },
+      () => {},
+    );
+    expect(result).toEqual({
+      kind: "loadFailed",
+      what: "module",
+      message: "the module exports no $entry, so it was not built to be run",
+    });
+  });
+
+  it("reports a name that $entry does not give as a load failure", async () => {
+    const entryUrl = publish({ "main.js": `export const $entry = () => undefined;\n` });
+    const result = await execute(
+      { entryUrl, runtimeUrl, hostSource: "", binding: "greeting" },
+      () => {},
+    );
+    expect(result).toEqual({
+      kind: "loadFailed",
+      what: "module",
+      message: '"greeting" is not an Effect of the module, so it cannot be run',
+    });
+  });
+
   it("reports a module that cannot be found as a load failure", async () => {
     const entryUrl = publish({});
     const result = await execute(

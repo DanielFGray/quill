@@ -93,24 +93,77 @@ func (c *Checker) composeBuild(program *Program, file *syntax.File) {
 	}
 }
 
-// supplyOwnLabel takes the module's own label out of the R of its main and of each of
-// its tests, and marks each one it took it from. A value over the label reads the
-// module's own members through it, and a module's own builders build its default,
-// so they supply the label from that same build. That build reads each label its
-// members capture (design.md#build-captures), so those labels take its place in R. A
-// module with a bodiless member has no default, so its label stays for a provide or
-// the host (design.md#over-label).
-func (c *Checker) supplyOwnLabel(program *Program, file *syntax.File) {
-	if len(c.state.members.bodiless) > 0 || len(c.state.members.overLabel) == 0 {
-		return
+// settleRuns settles how each run of the module reads it: main, each test, and each
+// entry a runner runs by name (Program.Entries).
+//
+// It takes the module's own label out of the R of main and of each test, and marks
+// each one it took it from. A value over the label reads the module's own members
+// through it, and a module's own builders build its default, so they supply the label
+// from that same build. That build reads each label its members capture
+// (design.md#build-captures), so those labels take its place in R. A module with a
+// bodiless member has no default, so its label stays for a provide or the host
+// (design.md#over-label).
+//
+// An entry other than main keeps its binding's type, which importers and tools read,
+// and records only the labels its run reads. Its R is read, never unified: a value
+// whose R is still a variable needs nothing.
+func (c *Checker) settleRuns(program *Program, file *syntax.File) {
+	supplies := len(c.state.members.bodiless) == 0 && len(c.state.members.overLabel) > 0
+	var captured map[string]types.Type
+	if supplies {
+		_, _, captured = c.moduleSurface(file, program.Bindings)
 	}
-	_, _, captured := c.moduleSurface(file, program.Bindings)
+	own := func(typ types.Type) (types.Type, bool) {
+		if !supplies {
+			return typ, false
+		}
+		return c.ownLabelSupplied(typ, captured)
+	}
 	if program.Main != nil {
-		program.Main.Type, program.MainSuppliesOwnLabel = c.ownLabelSupplied(program.Main.Type, captured)
+		var mainOwn bool
+		program.Main.Type, mainOwn = own(program.Main.Type)
+		program.Entries = append(program.Entries, Entry{Name: "main", Requirements: RequirementLabels(c.u.Resolve(program.Main.Type)), SuppliesOwnLabel: mainOwn})
 	}
 	for i := range program.Tests {
-		program.Tests[i].Type, program.Tests[i].SuppliesOwnLabel = c.ownLabelSupplied(program.Tests[i].Type, captured)
+		program.Tests[i].Type, program.Tests[i].SuppliesOwnLabel = own(program.Tests[i].Type)
 	}
+	built := map[string]bool{}
+	for _, name := range program.Built {
+		built[name] = true
+	}
+	for _, binding := range program.Bindings {
+		if binding.Imported || len(binding.Dictionaries) > 0 {
+			continue
+		}
+		requirements, _, _, isEffect := types.EffectParts(c.u.Resolve(binding.Type))
+		if !isEffect {
+			continue
+		}
+		entry := Entry{Name: binding.Name}
+		typ := binding.Type
+		if _, open := requirements.(types.Var); !open {
+			typ, entry.SuppliesOwnLabel = own(typ)
+		}
+		entry.Requirements = RequirementLabels(c.u.Resolve(typ))
+		// A run that builds the module runs every build step first.
+		if (built[binding.Name] || entry.SuppliesOwnLabel) && program.Build != nil {
+			entry.Requirements = append(entry.Requirements, RequirementLabels(program.Build)...)
+		}
+		program.Entries = append(program.Entries, entry)
+	}
+}
+
+// RequirementLabels is the labels in the R of the Effect typ, a resolved type. An open
+// tail adds none.
+func RequirementLabels(typ types.Type) []string {
+	requirements, _, _, _ := types.EffectParts(typ)
+	var labels []string
+	if record, ok := requirements.(types.RecordType); ok {
+		for extend, ok := record.Row().(types.RowExtend); ok; extend, ok = extend.Tail().(types.RowExtend) {
+			labels = append(labels, extend.Label)
+		}
+	}
+	return labels
 }
 
 // ownLabelSupplied is typ, an Effect, with this module's label in its R replaced by

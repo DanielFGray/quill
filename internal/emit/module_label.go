@@ -129,19 +129,7 @@ func (e *emitter) fieldAccess(label string) string {
 
 // testDefaults is the defaults, of defaults, that test builds: those its R reaches.
 func testDefaults(test checker.Test, defaults []checker.Layer) []checker.Layer {
-	return checker.DefaultsBuilt(requirementLabels(test.Type), defaults)
-}
-
-// requirementLabels is the labels in the R of the Effect typ.
-func requirementLabels(typ types.Type) []string {
-	requirements, _, _, _ := types.EffectParts(typ)
-	var labels []string
-	if record, ok := requirements.(types.RecordType); ok {
-		for extend, ok := record.Row().(types.RowExtend); ok; extend, ok = extend.Tail().(types.RowExtend) {
-			labels = append(labels, extend.Label)
-		}
-	}
-	return labels
+	return checker.DefaultsBuilt(checker.RequirementLabels(test.Type), defaults)
 }
 
 // withDefaults is body, a test's Effect, run in a Scope after it builds each of

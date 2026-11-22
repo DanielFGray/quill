@@ -49,6 +49,10 @@ type Options struct {
 	Tests    bool // Export test Effects and their source-order list.
 	Checked  bool // Assert discharged demands at run time.
 	CheckInt bool // Check each int arithmetic result against the safe-integer contract.
+	// Entries exports $entry, which gives any entry a runner runs by name with the defaults
+	// its run reads built (design.md#run-entry). A build for a runner that picks a
+	// binding sets it; a production build runs main alone, through $run.
+	Entries bool
 }
 
 func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, options Options) Module {
@@ -91,7 +95,7 @@ func emit(program *checker.Program, runtimeSpecifier string, origin *Origin, opt
 	e.importedMarked = renameKeys(program.ImportedMarked, renamedTop)
 	e.lemmas = program.Lemmas
 	e.linear = analyzeLinear(program)
-	e.file(program, options.Tests)
+	e.file(program, options)
 	return Module{JS: e.w.text.String(), Map: e.w.sourceMap(), Refused: e.refused}
 }
 
@@ -137,6 +141,8 @@ type emitter struct {
 	assumed map[string]bool
 	// renamedTop maps each top-level binding renameReserved renamed to its new name.
 	renamedTop map[string]string
+	// entryPicks is the $build pick of each entry the build makes (design.md#run-entry).
+	entryPicks map[string]int
 	// built holds the module's values that each build makes (checker.Program.Built).
 	// They are consts of the $build generator, not of the module, and main and each
 	// test read them from a build they run first (design.md#build-steps).
@@ -531,7 +537,8 @@ func walkFields(fields []checker.RecordField, fn func(checker.Expr) bool) {
 	}
 }
 
-func (e *emitter) file(program *checker.Program, withTests bool) {
+func (e *emitter) file(program *checker.Program, options Options) {
+	withTests := options.Tests
 	e.refuseUntestedExpressions(program)
 	bindings := make(map[string]checker.Binding, len(program.Bindings)+1)
 	e.valueReferences = map[checker.DeclarationID]bool{}
@@ -552,6 +559,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 		e.topLevel["main"] = true
 	}
 	e.built = map[string]bool{}
+	e.entryPicks = map[string]int{}
 	for _, name := range program.Built {
 		e.built[name] = true
 	}
@@ -639,7 +647,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 			}
 		}
 	}
-	e.emitBuild(program, built, withTests)
+	e.emitBuild(program, built, options)
 	if len(program.LayerMembers) > 0 && len(e.built) == 0 {
 		e.str("\nexport const $layer = " + e.layerValue(program) + ";\n")
 	}
@@ -672,13 +680,16 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 			e.f("export { %s as %s };\n", local, source)
 		}
 	}
+	if options.Entries {
+		e.emitEntry(program)
+	}
 	if program.Main != nil {
 		e.str("\n")
 		e.str("export function $run($host = new Map()) {\n")
 		e.str("  const $services = new Map($host);\n")
 		e.emitHostContractCheck(program.HostServices)
 		e.emitHostServices(program.HostServices)
-		e.emitRunMain(program)
+		e.f("  return %s(%s, $services);\n", e.use("Run"), e.entryRun(program, program.Entries[0]))
 		e.str("}\n")
 	}
 	bodyText := e.w.text.String()
@@ -808,19 +819,42 @@ func (e *emitter) emitHostServices(services []checker.HostService) {
 	}
 }
 
-// emitRunMain runs main with the defaults its R reaches. main builds each of them
-// before its body, in dependency order, as a test does (design.md#memoized-defaults),
-// so a build error fails main before its body starts, and a default shadows a host
-// entry of the same label.
-func (e *emitter) emitRunMain(program *checker.Program) {
-	run := "main"
-	if program.MainSuppliesOwnLabel && len(e.built) == 0 {
-		run = e.ownSupplied("$layer", run)
+// emitEntry writes $entry(name): the Effect a runner runs for the entry the source
+// names, or undefined for a name that is not an entry (design.md#run-entry).
+func (e *emitter) emitEntry(program *checker.Program) {
+	e.str("\nexport function $entry($binding) {\n  switch ($binding) {\n")
+	for _, entry := range program.Entries {
+		e.f("    case %s: return %s;\n", strconv.Quote(entry.Name), e.entryRun(program, entry))
 	}
-	if built := checker.DefaultsBuilt(requirementLabels(program.Main.Type), program.DefaultLayers); len(built) > 0 {
+	e.str("  }\n}\n")
+}
+
+// entryRun is the Effect that runs entry with the defaults its run reads. The run
+// builds each of them before the binding, in dependency order, as a test does
+// (design.md#memoized-defaults), so a build error fails the run before the binding
+// starts, and a default shadows a host entry of the same label. An entry the build
+// makes is that build's pick; one that supplies its own label outside the build builds
+// the module's layer, in a Scope when the layer is a build.
+func (e *emitter) entryRun(program *checker.Program, entry checker.Entry) string {
+	local := entry.Name
+	if renamed, ok := e.renamedTop[local]; ok {
+		local = renamed
+	}
+	run := local
+	switch {
+	case e.built[local] && local == "main":
+		// main is exported as its pick, so it reads as itself.
+	case e.built[local]:
+		run = e.use("Scoped") + "($build(" + strconv.Itoa(e.entryPicks[local]) + "))"
+	case entry.SuppliesOwnLabel && len(e.built) > 0:
+		run = e.use("Scoped") + "(" + e.ownSupplied("$layer", local) + ")"
+	case entry.SuppliesOwnLabel:
+		run = e.ownSupplied("$layer", local)
+	}
+	if built := checker.DefaultsBuilt(entry.Requirements, program.DefaultLayers); len(built) > 0 {
 		run = e.withDefaults(built, run)
 	}
-	e.f("  return %s(%s, $services);\n", e.use("Run"), run)
+	return run
 }
 
 type layerEffectEmitter func(checker.Layer, int)
@@ -3931,7 +3965,8 @@ func (e *emitter) testText(layer string, i int, test checker.Test) string {
 // layer takes the Scope of its builder, so each builder of the module's
 // label builds it once, and a release a step registers runs when its builder ends
 // (design.md#build-steps, design.md#memoized-defaults).
-func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, withTests bool) {
+func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, options Options) {
+	withTests := options.Tests
 	if len(e.built) == 0 {
 		return
 	}
@@ -3959,7 +3994,8 @@ func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, w
 	// A builder that supplies its own label reads the members record this build gives
 	// as its layer, so the build binds that record once.
 	layer := e.layerValue(program)
-	ownSupplied := program.MainSuppliesOwnLabel
+	mainOwn := program.Main != nil && program.Entries[0].SuppliesOwnLabel
+	ownSupplied := mainOwn
 	for _, test := range program.Tests {
 		ownSupplied = ownSupplied || (withTests && test.SuppliesOwnLabel)
 	}
@@ -3967,7 +4003,7 @@ func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, w
 		e.str("const $layerIn = " + layer + ";\n")
 		layer = "$layerIn"
 	}
-	if program.Main != nil && program.MainSuppliesOwnLabel {
+	if mainOwn {
 		e.str("const $mainOwn = " + e.ownSupplied(layer, "main") + ";\n")
 		picks = append(picks, "$mainOwn")
 	} else if program.Main != nil {
@@ -3987,6 +4023,21 @@ func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, w
 				e.str(";\n")
 			}
 			picks = append(picks, name)
+		}
+	}
+	// An entry the build makes is picked after the tests, so the picks above keep
+	// their indices. A value the build makes is never over the label (composeBuild),
+	// so it needs no own label.
+	if options.Entries {
+		for _, entry := range program.Entries {
+			local := entry.Name
+			if renamed, ok := e.renamedTop[local]; ok {
+				local = renamed
+			}
+			if local != "main" && e.built[local] {
+				e.entryPicks[local] = len(picks)
+				picks = append(picks, local)
+			}
 		}
 	}
 	e.str("return [" + strings.Join(picks, ", ") + "][$pick];\n});\n")

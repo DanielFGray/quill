@@ -153,9 +153,7 @@
                   "fields": [
                     {
                       "name": "printLine",
-                      "params": [
-                        "string"
-                      ],
+                      "params": ["string"],
                       "result": "unit",
                       "type": "string -\u003e unit"
                     }
@@ -168,6 +166,7 @@
           },
           "name": "main",
           "public": false,
+          "runnable": true,
           "span": {
             "end": {
               "col": 2,
@@ -444,9 +443,7 @@
                                         "fields": [
                                           {
                                             "name": "printLine",
-                                            "params": [
-                                              "string"
-                                            ],
+                                            "params": ["string"],
                                             "result": "unit",
                                             "type": "string -\u003e unit"
                                           }
@@ -520,9 +517,7 @@
                                 "fields": [
                                   {
                                     "name": "printLine",
-                                    "params": [
-                                      "string"
-                                    ],
+                                    "params": ["string"],
                                     "result": "unit",
                                     "type": "string -\u003e unit"
                                   }
@@ -659,9 +654,7 @@
                         "fields": [
                           {
                             "name": "printLine",
-                            "params": [
-                              "string"
-                            ],
+                            "params": ["string"],
                             "result": "unit",
                             "type": "string -\u003e unit"
                           }
@@ -701,9 +694,7 @@
                     "fields": [
                       {
                         "name": "printLine",
-                        "params": [
-                          "string"
-                        ],
+                        "params": ["string"],
                         "result": "unit",
                         "type": "string -\u003e unit"
                       }
@@ -1284,9 +1275,7 @@
             "fields": [
               {
                 "name": "printLine",
-                "params": [
-                  "string"
-                ],
+                "params": ["string"],
                 "result": "unit",
                 "type": "string -\u003e unit"
               }

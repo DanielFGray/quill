@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"quill/internal/inspect"
 	"strings"
 	"testing"
 
@@ -73,7 +74,7 @@ func buildChecked(t *testing.T, entry string) string {
 		t.Fatal(err)
 	}
 	out := t.TempDir()
-	if err := build(entry, runtime, out, true, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: runtime, Checked: true}, out); err != nil {
 		t.Fatalf("checked build refused: %v", err)
 	}
 	return out

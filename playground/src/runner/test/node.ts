@@ -4,7 +4,7 @@
 // Worker is a worker_threads thread running the bundled `execute`.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import { Effect, Layer } from "effect";
@@ -53,7 +53,11 @@ export const nodeLayer = async () => {
             writeFileSync(join(root, "package.json"), '{"type":"module"}');
             const dir = join(root, runId);
             mkdirSync(dir);
-            for (const { name, js } of modules) writeFileSync(join(dir, name), js);
+            // A stdlib module is named by its path, such as quill/clock.js.
+            for (const { name, js } of modules) {
+              mkdirSync(dirname(join(dir, name)), { recursive: true });
+              writeFileSync(join(dir, name), js);
+            }
             return dir;
           }),
           (dir) => Effect.sync(() => rmSync(join(dir, ".."), { recursive: true, force: true })),

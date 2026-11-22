@@ -24,6 +24,7 @@ if (input === undefined) {
         "run",
         "./cmd/quill",
         "build",
+        "-entries",
         "-runtime",
         pathToFileURL(runtimePath).href,
         "-o",
@@ -40,7 +41,9 @@ if (input === undefined) {
     // An example keeps its host stubs beside its entry; a program with none runs against
     // the services example's stubs.
     const besideEntry = join(dirname(source), "host.js");
-    const hostPath = existsSync(besideEntry) ? besideEntry : join(root, "examples/services/host.js");
+    const hostPath = existsSync(besideEntry)
+      ? besideEntry
+      : join(root, "examples/services/host.js");
     const hostSource = readFileSync(hostPath, "utf8");
     const events: Array<TimelineEvent> = [];
     const result = await execute(

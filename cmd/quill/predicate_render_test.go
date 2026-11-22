@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"quill/internal/inspect"
 	"strings"
 	"testing"
 
@@ -115,7 +116,7 @@ main = ok(())
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	if err := build(filepath.Join(dir, "fact.quill"), runtime, out, true, false); err != nil {
+	if err := build(filepath.Join(dir, "fact.quill"), inspect.Input{Runtime: runtime, Checked: true}, out); err != nil {
 		t.Fatal(err)
 	}
 	probe := `import * as m from "./fact.js";
@@ -180,7 +181,7 @@ main = ok(())
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	if err := build(filepath.Join(dir, "op.quill"), runtime, out, true, false); err != nil {
+	if err := build(filepath.Join(dir, "op.quill"), inspect.Input{Runtime: runtime, Checked: true}, out); err != nil {
 		t.Fatal(err)
 	}
 	probe := `import * as m from "./op.js";

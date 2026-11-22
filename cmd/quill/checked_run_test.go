@@ -190,7 +190,7 @@ main = ok(accept(7))
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	if err := build(filepath.Join(dir, "trip.quill"), runtime, out, true, false); err != nil {
+	if err := build(filepath.Join(dir, "trip.quill"), inspect.Input{Runtime: runtime, Checked: true}, out); err != nil {
 		t.Fatal(err)
 	}
 	probe := `import { at2, accept } from "./trip.js";
@@ -240,7 +240,7 @@ main = ok(gate({ xs: [] }, []))
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	if err := build(entry, runtime, out, true, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: runtime, Checked: true}, out); err != nil {
 		t.Fatalf("checked build refused: %v", err)
 	}
 	probe := `import { gate } from "./literal.js";
@@ -296,7 +296,7 @@ func driveEntry(t *testing.T, entry, runtime string) (results []driveResult, hun
 		t.Fatalf("%s: not an accepted entry with a main", entry)
 	}
 	out := t.TempDir()
-	if err := build(entry, runtime, out, true, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: runtime, Checked: true}, out); err != nil {
 		t.Fatalf("%s: %v", entry, err)
 	}
 	writeDriveModule(t, out)
@@ -480,7 +480,7 @@ func dedupe(values []any) []any {
 // refused, with the refusal's reason.
 func checkedRunRefusal(t *testing.T, entry, runtime string) (string, bool) {
 	t.Helper()
-	err := build(entry, runtime, t.TempDir(), true, false)
+	err := build(entry, inspect.Input{Runtime: runtime, Checked: true}, t.TempDir())
 	if err == nil {
 		return "", false
 	}
@@ -638,7 +638,7 @@ main = ok(flip(0))
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	if err := build(entry, runtime, out, true, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: runtime, Checked: true}, out); err != nil {
 		t.Fatalf("checked build refused: %v", err)
 	}
 	probe := `import { flip, scale } from "./negzero.js";
@@ -694,7 +694,7 @@ main = ok(0)
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	if err := build(entry, runtime, out, true, false); err != nil {
+	if err := build(entry, inspect.Input{Runtime: runtime, Checked: true}, out); err != nil {
 		t.Fatalf("checked build refused: %v", err)
 	}
 	probe := `import { negated, scaled, viaCall } from "./predzero.js";
@@ -748,7 +748,7 @@ main = ok(())
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "out")
-	if err := build(filepath.Join(dir, "fact.quill"), runtime, out, true, false); err != nil {
+	if err := build(filepath.Join(dir, "fact.quill"), inspect.Input{Runtime: runtime, Checked: true}, out); err != nil {
 		t.Fatal(err)
 	}
 	// The module exports each dictionary under a name that encodes its implementation.

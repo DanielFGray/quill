@@ -2486,7 +2486,8 @@ shows in R. So the type of a program lists everything the program can reach.
    (grammar.md S36). A member that reads one is refused too, because the surface it
    would read holds it (S15). The module's own `main` and tests supply the label from
    the build they run (item 3), so the label is not in their R, and the labels that
-   build captures (item 5) are in its place. **Open question (ts-5361c6):** a test runs
+   build captures (item 5) are in its place. A runner's [entry](#run-entry) supplies it
+   in the same way. **Open question (ts-5361c6):** a test runs
    that build before its body, so the build reads a captured label outside the body's
    provide. A test that reaches a value over the label whose member captures a label
    with a host default is refused (grammar.md S24) under a provide that supplies it,
@@ -2575,7 +2576,8 @@ shows in R. So the type of a program lists everything the program can reach.
    that module: they build its default before their body, a test builds it fresh, and
    their direct calls of its members read that build. A [value over the
    label](#over-label) that they call reads the same build, because they supply their
-   own label from it. A module whose members have no
+   own label from it. A runner that runs another value of the module by name builds
+   it as `main` does ([run entry](#run-entry)). A module whose members have no
    default cannot call them from its own `main` or tests. By default a build is eager: the builder builds every default in
    its R before its body starts, in dependency order, as Effect's `provide` builds a
    layer before the effect it provides runs, and releases each build in reverse order
@@ -2682,6 +2684,29 @@ shows in R. So the type of a program lists everything the program can reach.
     asks for that, so the cost of the service call against a direct call is measured
     on `bench/` and `program/posts` before the emitter specialises it. **Unsourced**
     until that measurement exists.
+12. <a id="run-entry"></a>**A runner runs any entry with the defaults its run reads
+    built, as `$run` runs main.** An entry is `main`, or a value of the module that is
+    an Effect and needs no dictionary. The checker lists each entry
+    (`Program.Entries`) with the labels its run reads: the binding's R, the build's R
+    when the run builds the module, and, when the run supplies the module's own label
+    ([over-label](#over-label)), the labels the default captures in its place. The
+    binding's own type does not change, because importers and tools read it. A build
+    for a runner that picks a binding (`quill build -entries`, and the playground)
+    exports `$entry(name)`. It gives the entry's Effect with each default in that list
+    built first, by the same emitter code that `$run` uses for main. An entry that the
+    build makes is a pick of a fresh build; an entry that supplies its own label outside
+    the build builds the module's layer. For a name that is not an entry, `$entry` gives
+    `undefined`. The runner does not build defaults: the emitter is the one place that
+    knows which defaults a run reads. The playground's picker lists the bindings that
+    inspection marks `runnable`, which are the entries. `$entry` does not check the
+    [host contract](#host-contract): the runner supplies the host from its recorded
+    stubs, and a label that they lack shows as a lookup fault in the run. A production
+    build exports `$run` alone. **Stated cost:** over the 22 programs under `examples/`
+    and `program/` with a `main` that `quill build` accepts, `-entries` adds 2,238 bytes
+    to the entry modules' 68,850 (813 to 20,455 at `gzip -9 -n`), 94 to 132 bytes for
+    each. Bundled with the runtime by `bun build --minify --target=node` (bun 1.4.5),
+    26 programs grow by 1,413 bytes to 380,089 (521 to 126,731 at `gzip -9 -n`), 0 to
+    85 bytes each.
 
 Prior art. Wyvern's modules are "first-class, statically typed capabilities", and a
 module's authority shows in its interface, so a reader can examine "the capabilities
@@ -4979,8 +5004,9 @@ Quill source names cannot contain `$`. Generated entry, runtime imports and emit
 helpers use `$`-prefixed local names. Source export names and declared JavaScript
 targets stay unchanged.
 
-1. A module with `main` exports `$run`. Embedders import `{ $run }`. The name `run`
-   remains available for a Quill export, not an alternate generated entry.
+1. A module with `main` exports `$run`. Embedders import `{ $run }`. A build for a
+   runner also exports `$entry` ([run entry](#run-entry)). The name `run` remains
+   available for a Quill export, not an alternate generated entry.
 2. Runtime imports use aliases such as `Perform as $Perform` and `Run as $Run`.
    Emitter helpers use the same form, such as `option as $Option` and `gen as $gen`.
 3. The existing binding allocator also renames source locals that would hide a

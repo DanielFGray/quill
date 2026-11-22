@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"quill/internal/inspect"
 	"slices"
 	"strings"
 	"testing"
@@ -26,7 +27,7 @@ func TestImportedFileParseErrorIsReportedByCheckAndBuild(t *testing.T) {
 	}
 	requireDiagnostic(t, results, "lib.quill", 2, 1, "")
 
-	buildErr := build(entry, "./runtime.js", t.TempDir(), false, false)
+	buildErr := build(entry, inspect.Input{Runtime: "./runtime.js"}, t.TempDir())
 	if buildErr == nil {
 		t.Fatal("build accepted a program whose import does not parse")
 	}

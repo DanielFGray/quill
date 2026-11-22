@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"quill/internal/inspect"
 	"strings"
 	"testing"
 
@@ -143,7 +144,7 @@ func arrayElementsModule(parameter, arguments string) string {
 func TestCheckedRunRefusesEffectfulPredicateInRequires(t *testing.T) {
 	src := t.TempDir()
 	writeFixture(t, filepath.Join(src, "a.quill"), "service gate : { open: int -> bool }\n\npub half : (n: int) -> int\n  requires gate.open(n)\nhalf = n -> n\n")
-	err := build(filepath.Join(src, "a.quill"), "./runtime.js", t.TempDir(), true, false)
+	err := build(filepath.Join(src, "a.quill"), inspect.Input{Runtime: "./runtime.js", Checked: true}, t.TempDir())
 	if err == nil {
 		t.Fatal("checked build accepted a requires clause that calls an effectful check")
 	}

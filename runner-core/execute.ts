@@ -65,7 +65,7 @@ const executeRun = async (
     },
   });
   try {
-    const effect = await loadBinding(request.entryUrl, request.binding);
+    const effect = await loadEntry(request.entryUrl, request.binding);
     const started = performance.now();
     const exit = await runtime.run(effect, row);
     return {
@@ -218,23 +218,27 @@ const toTraceEvent = (
 // reports either failure the same way. So any rejection is a failure to start the program,
 // and it carries the site the stack gives when there is one. A throw from a Run step is
 // different: it reaches the run as a defect.
-// The emitter exports every binding. Only an Effect can be run: a function, or a pure
-// value, has nothing to hand to Run.
-const loadBinding = async (entryUrl: string, binding: string): Promise<unknown> => {
+// The module's $entry gives the binding with the defaults its run reads built, as $run
+// does for main (design.md#run-entry). It gives nothing for a name that is not an Effect
+// of the module: a function, or a pure value, has nothing to hand to Run.
+const loadEntry = async (entryUrl: string, binding: string): Promise<unknown> => {
   let module: unknown;
   try {
     module = await import(/* @vite-ignore */ entryUrl);
   } catch (thrown) {
     throw new Unloadable("module", describe(thrown), parseStackSite(stackText(thrown), entryUrl));
   }
-  if (!Predicate.hasProperty(module, binding)) {
-    throw new Unloadable("module", `the module exports no binding named "${binding}"`);
+  if (!Predicate.hasProperty(module, "$entry") || !Predicate.isFunction(module.$entry)) {
+    throw new Unloadable("module", "the module exports no $entry, so it was not built to be run");
   }
-  const value = module[binding];
-  if (!Predicate.hasProperty(value, "program")) {
-    throw new Unloadable("module", `"${binding}" is not an Effect, so it cannot be run`);
+  const effect: unknown = Reflect.apply(module.$entry, undefined, [binding]);
+  if (effect === undefined) {
+    throw new Unloadable(
+      "module",
+      `"${binding}" is not an Effect of the module, so it cannot be run`,
+    );
   }
-  return value;
+  return effect;
 };
 
 const stackText = (thrown: unknown): string =>

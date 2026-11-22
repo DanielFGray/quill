@@ -18,6 +18,9 @@ type Binding struct {
 	Imported bool    `json:"imported,omitempty"`
 	Span     *Span   `json:"span,omitempty"`
 	Effect   *Effect `json:"effect,omitempty"`
+	// Runnable says a runner can run the binding by name: it is one of the program's
+	// entries (design.md#run-entry).
+	Runnable bool `json:"runnable,omitempty"`
 }
 
 // Effect is an Effect<R, E, A> type split into its parts. Arity is the number of
@@ -78,6 +81,13 @@ func (p printer) bindingsOf(program *checker.Program, spans map[string]syntax.Sp
 	}
 	if program.Main != nil {
 		out = append(out, p.bindingOf(*program.Main, spans))
+	}
+	runnable := map[string]bool{}
+	for _, entry := range program.Entries {
+		runnable[entry.Name] = true
+	}
+	for i := range out {
+		out[i].Runnable = runnable[out[i].Name]
 	}
 	return out
 }
