@@ -506,7 +506,8 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	c.composeBuild(program, file)
-	c.settleRuns(program, file)
+	c.refuseUnreadKeys(program)
+	c.settleRuns(program)
 	c.rangePositions(program)
 	for i := range program.Implementations {
 		for j := range program.Implementations[i].Methods {
@@ -531,6 +532,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.auditLemmaReferences(program)
 	c.refuseNonEffectMembers(file)
 	c.refuseSelfWithoutMembers(file, late)
+	c.refuseLayerExport(file)
 	c.refuseCallsWithoutDefault(file.Declarations[len(c.core):])
 	c.refuseBuildOverLabel(file.Declarations[len(c.core):])
 	defaultSpecs, defaultFor := c.serviceLayerSpecs(program.Bindings)
@@ -548,7 +550,7 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 		}
 	}
 	program.DefaultLayers = c.checkDefaultLayers(defaultSpecs, defaultFor, mainSpan)
-	c.refuseHostDefaultsInTests(program.Tests)
+	c.refuseHostDefaultsInTests(program)
 	if program.Main != nil {
 		if _, errRow, _, ok := types.EffectParts(c.u.Resolve(program.Main.Type)); ok && !types.Equal(c.u.Resolve(errRow), types.RowEmpty{}) {
 			c.report(mainSpan, "main", "S4: main leaves a typed error unhandled: "+c.print(c.u.Resolve(errRow)), c.u.Resolve(errRow), types.RowEmpty{})

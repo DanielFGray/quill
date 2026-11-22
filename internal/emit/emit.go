@@ -3212,7 +3212,7 @@ func (e *emitter) name(n *checker.Name) (string, int) {
 	}
 	if n.ServiceRead != "" {
 		e.w.at(n.Info().Span)
-		return e.use("Service") + "(" + strconv.Quote(n.ServiceRead) + ")", precPostfix
+		return e.use("Service") + "(" + strconv.Quote(e.labelKey(n.ServiceRead)) + ")", precPostfix
 	}
 	switch n.Declaration {
 	case checker.PreludeOptionDeclID:

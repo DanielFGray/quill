@@ -17,6 +17,11 @@ import (
 // declaration has it.
 const moduleLayerName = "$layer"
 
+// moduleLayerField is the name `Ns.layer` gives a resource module's default layer, as
+// Effect gives a service a static `layer` field. No module may export a value of that
+// name (grammar.md S37).
+const moduleLayerField = "layer"
+
 // moduleLabel is what a resource module gives the files that import it: the surface
 // its label stands for, and the type of its default layer, or nil when a member has
 // no value and so the module has no default (design.md#module-label).
@@ -28,13 +33,13 @@ type moduleLabel struct {
 }
 
 // labelOfModule is the label this module gives its importers, or nil when it is not
-// a resource module. The surface holds each exported member with its type; a pure
+// a resource module. The surface holds each exported member with its own type; a pure
 // export stays a direct call and is not in it. The default layer runs the module's
-// build and gives the members. The build reads each label a member needs once, and
-// the member closes over it, so that label leaves the member's surface type and
-// joins the layer's R beside the build's own needs (design.md#build-captures).
+// build and gives the members as they are, so its R is the build's R: a label a
+// member reads is read when the member runs, and stays in the member's R
+// (design.md#build-captures).
 func (c *Checker) labelOfModule(file *syntax.File, program *Program) *moduleLabel {
-	surface, members, captured := c.moduleSurface(file, program.Bindings)
+	surface, members := c.moduleSurface(file, program.Bindings)
 	if surface == nil {
 		return nil
 	}
@@ -52,13 +57,6 @@ func (c *Checker) labelOfModule(file *syntax.File, program *Program) *moduleLabe
 			needs[extend.Label] = extend.Value()
 		}
 	}
-	for label, typ := range captured {
-		program.LayerCaptures = append(program.LayerCaptures, label)
-		if _, known := needs[label]; !known {
-			needs[label] = typ
-		}
-	}
-	slices.Sort(program.LayerCaptures)
 	var needed []types.Entry
 	for label, typ := range needs {
 		needed = append(needed, types.Entry{Label: label, Type: typ})
@@ -72,18 +70,16 @@ func (c *Checker) labelOfModule(file *syntax.File, program *Program) *moduleLabe
 }
 
 // moduleSurface is the record surface of the module's label, or nil when the module
-// has no member: each exported member of bindings with its type, past the labels its
-// build reads (captured), and each member with no body. members holds each exported
-// member with its own type, labels included (design.md#build-captures).
-func (c *Checker) moduleSurface(file *syntax.File, bindings []Binding) (surface types.Type, members []types.Entry, captured map[string]types.Type) {
+// has no member: each exported member of bindings, and each member with no body, with
+// its own type. members holds the members that have a body.
+func (c *Checker) moduleSurface(file *syntax.File, bindings []Binding) (surface types.Type, members []types.Entry) {
 	public := publicNames(file)
 	var entries []types.Entry
-	captured = map[string]types.Type{}
 	for _, binding := range bindings {
 		if public[binding.Name] && c.state.members.members[binding.Name] {
-			own := c.u.Resolve(binding.Type)
-			members = append(members, types.Entry{Label: binding.Name, Type: own})
-			entries = append(entries, types.Entry{Label: binding.Name, Type: captureLabels(own, captured)})
+			member := types.Entry{Label: binding.Name, Type: c.u.Resolve(binding.Type)}
+			members = append(members, member)
+			entries = append(entries, member)
 		}
 	}
 	for name := range c.state.members.bodiless {
@@ -92,33 +88,10 @@ func (c *Checker) moduleSurface(file *syntax.File, bindings []Binding) (surface 
 		}
 	}
 	if len(entries) == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
 	slices.SortFunc(entries, func(a, b types.Entry) int { return strings.Compare(a.Label, b.Label) })
-	return closedRecord(entries), members, captured
-}
-
-// captureLabels takes each label out of the R of the Effect that typ ends with, past
-// any parameters, and records it in captured. A row variable behind the labels stays,
-// so a member that runs an Effect it is given still needs what that Effect needs.
-func captureLabels(typ types.Type, captured map[string]types.Type) types.Type {
-	if function, ok := typ.(types.Func); ok {
-		return function.WithResult(captureLabels(function.Result(), captured))
-	}
-	r, e, a, ok := types.EffectParts(typ)
-	if !ok {
-		return typ
-	}
-	record, ok := r.(types.RecordType)
-	if !ok {
-		return typ
-	}
-	row := record.Row()
-	for extend, ok := row.(types.RowExtend); ok; extend, ok = row.(types.RowExtend) {
-		captured[extend.Label] = extend.Value()
-		row = extend.Tail()
-	}
-	return types.EffectOf(types.Record(row), e, a)
+	return closedRecord(entries), members
 }
 
 // closedRecord is the closed record of entries, in their order.
@@ -244,13 +217,25 @@ func (c *Checker) unknownModuleLabel(entry types.Entry) (string, bool) {
 	return "S15: " + entry.Label + " names no module: a module is written by the namespace name its file imports it under, as in import \"...\" as " + entry.Label, true
 }
 
-// moduleDefault reads a namespace alone, as a value, as its module's default layer, so
-// `provide { Clock: Clock }` builds the module's own default (grammar.md S15,
-// design.md#provide-a-module). A module with no default gives nothing here, and the
-// name is reported as unbound.
-func (c *Checker) moduleDefault(n *syntax.Name, info func(types.Type) ExprInfo) (Expr, bool) {
-	ns, ok := c.scope.namespaces[n.Text]
-	if !ok {
+// moduleValue types the two values a namespace of a resource module gives
+// (design.md#provide-a-module). `Ns` alone reads the provided module: an Effect whose
+// R is the label and whose value is the surface, as `clock <- Clock` reads it once in
+// a build step. `Ns.layer` is the module's default layer, which a provide, fresh or
+// lazy takes. A module with a member that has no body has no default, so `Ns.layer`
+// gives nothing here and is reported as unbound (namespaceMessage).
+func (c *Checker) moduleValue(n *syntax.Name, info func(types.Type) ExprInfo) (Expr, bool) {
+	if ns, ok := c.scope.namespaces[n.Text]; ok {
+		service, resource := c.services[ns.module]
+		if !resource {
+			return nil, false
+		}
+		surface := c.declaredSurface(ns.module, service)
+		read := types.EffectOf(types.Record(types.Member(ns.module, surface, types.RowEmpty{})), types.RowEmpty{}, surface)
+		return &Name{ExprInfo: info(c.u.OpenPositiveEffects(read)), Text: n.Text, ServiceRead: ns.module}, true
+	}
+	namespace, field, qualified := strings.Cut(n.Text, ".")
+	ns, ok := c.scope.namespaces[namespace]
+	if !qualified || field != moduleLayerField || !ok {
 		return nil, false
 	}
 	service, ok := c.services[ns.module]

@@ -3,13 +3,16 @@
 -- be built lazily. The build holds the load as a cached effect instead, and each
 -- lookup runs it, so the first lookup loads the names, every later one reads the same
 -- answer, a failure included, and the lookup's E holds the failure
--- (design.md#build-failure).
+-- (design.md#build-failure). The build reads the provided Source once, so a lookup
+-- does not need Source: a caller of known sees only Directory (design.md#build-captures).
 import "quill/resource" { cached }
 import "source.quill" as Source
 
-names <- cached(Source.fetch(()))
+source <- Source
 
-pub known : string -> Effect<Source, (Source.Unavailable), bool>
+names <- cached(source.fetch(()))
+
+pub known : string -> Effect<never, (Source.Unavailable), bool>
 pub known = name -> do {
   all <- names,
   ok(Array.any(all, n -> n == name))

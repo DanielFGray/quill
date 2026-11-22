@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -126,11 +127,14 @@ func (pr printer) program(p *Program) string {
 	return b.String()
 }
 
-// provide is the head of main's body: the layers main provides, if any.
+// provide is the head of main's body: the layers main provides, if any. It provides
+// only a service main's entries read, because a provide key that nothing reads is
+// refused (grammar.md S18).
 func (pr printer) provide(p *Program) string {
 	var layers []string
+	reads := p.mainReqs()
 	for _, s := range p.Services {
-		if s.Provided != nil {
+		if s.Provided != nil && slices.Contains(reads, s.Name) {
 			layers = append(layers, providedLayer(s))
 		}
 	}

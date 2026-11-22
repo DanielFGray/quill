@@ -2,10 +2,10 @@
 -- id: resource-module-bodiless-value-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: Mail has no default layer, because a pub member of
+-- diagnostic: S11: Mail.layer names no default layer, because a pub member of
 -- feature: resource-modules
 -- role: must-reject
--- note: design.md#namespace-as-layer. A namespace written as an expression is its module's default layer, and a module with a bodiless member has none, so the namespace cannot be a layer value.
+-- note: design.md#namespace-imports. Ns.layer is a module's default layer, and a module with a bodiless member has none, so Mail.layer names nothing.
 import "./resource-module-bodiless.quill" as Mail
 
-test "the namespace of a module with no default" = provide { Mail: Mail } in Mail.send("ann")
+test "the namespace of a module with no default" = provide { Mail: Mail.layer } in Mail.send("ann")

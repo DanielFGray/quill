@@ -2484,14 +2484,15 @@ shows in R. So the type of a program lists everything the program can reach.
    signature states it. A build step calls the members directly, because the build
    makes the label: a build step that reads a value over the label is refused
    (grammar.md S36). A member that reads one is refused too, because the surface it
-   would read holds it (S15). The module's own `main` and tests supply the label from
-   the build they run (item 3), so the label is not in their R, and the labels that
-   build captures (item 5) are in its place. A runner's [entry](#run-entry) supplies it
-   in the same way. **Open question (ts-5361c6):** a test runs
-   that build before its body, so the build reads a captured label outside the body's
-   provide. A test that reaches a value over the label whose member captures a label
-   with a host default is refused (grammar.md S24) under a provide that supplies it,
-   while a direct call of the same member is accepted.
+   would read holds it (S15). A member reads the labels of its calls when it runs
+   ([build captures](#build-captures)), so `twice`, which calls `tick` twice, where
+   `tick` calls `Clock.now`, has R `Self | Clock`, and an importer that imports the
+   module as `Tick` reads `Tick.twice` at `Tick | Clock`. The module's own `main` and
+   tests supply the label from the build they run (item 3), with the members of that
+   build as they are, so the label leaves their R and nothing takes its place. A test
+   that calls `twice` inside `provide { Clock: TestClock.layer, TestClock:
+   TestClock.layer }` runs on the test clock, as a direct call of `tick` does. A
+   runner's [entry](#run-entry) supplies the label in the same way.
    Nothing in the source marks a member, because a written mark is a promise that the
    checker would then have to check against the body ([rows are
    inferred](#rows-are-inferred)).
@@ -2528,8 +2529,9 @@ shows in R. So the type of a program lists everything the program can reach.
    `Effect<never, never, { Env }>`, and `provide { Env: Env.testLayer(vars) }` supplies
    it. `Self` is a reserved name, valid only as a record key, so it is never a value, a
    type, a namespace or an imported name (grammar.md P19s), and a module with no member
-   has no label to write (S15). No form reads the label as a value: a [value over the
-   label](#over-label) reads only its members. The surface that `{ Self }` stands for is
+   has no label to write (S15). A module does not read its own label whole: a [value
+   over the label](#over-label) reads only its members, and an importer reads the
+   module whole with `name <- Ns` ([build captures](#build-captures)). The surface that `{ Self }` stands for is
    the members, which member inference finds once their bodies are typed, so the
    checker types a value whose signature writes `{ Self }`, each value over the label,
    and each value that reads one of these after every other value of the module. Such a
@@ -2563,7 +2565,7 @@ shows in R. So the type of a program lists everything the program can reach.
    of another monad runs its first step when it is evaluated, and the checker tells the
    two apart by the block's type. A build step is never exported: module state is
    reached only through members, which close over the build, and the parser refuses `pub
-   name <- e` (grammar.md P17i). A build step runs on each build, so a `fresh(M)` build
+   name <- e` (grammar.md P17i). A build step runs on each build, so a `fresh(M.layer)` build
    makes new module state. Every other top-level value is a constant, evaluated once
    when the module loads and shared by every build. A top-level layer such as `fixed =
    Env.testLayer(vars)`, which item 9 passes to a provide, is a constant: to bind a
@@ -2588,11 +2590,11 @@ shows in R. So the type of a program lists everything the program can reach.
    dependents share it. **Stated cost:** an eager default is built when its label is
    in the builder's R, also when the branch that reads it does not run.
    <a id="build-strategies"></a>Another strategy is a layer function over a module,
-   given to a provide. `quill/layer` has two. `fresh(M)` is a layer that no provide
+   given to a provide. `quill/layer` has two. `fresh(M.layer)` is a layer that no provide
    shares, so each key it is given under is a build of its own, as Effect's
-   `Layer.fresh` builds its layer with a new MemoMap. `lazy(M)` builds `M` at the
+   `Layer.fresh` builds its layer with a new MemoMap. `lazy(M.layer)` builds `M` at the
    first read of its label: the provide builds nothing for it before the body, and the
-   first member call, or the first build that captures the label ([build
+   first member call, or the first build step that reads it as `name <- M` ([build
    captures](#build-captures)), builds it in the provide's Scope, under the provide's
    services. Every later read, and every read that arrives while the build runs, waits
    on that one build, and the release runs when the provide's body ends. Effect's
@@ -2617,7 +2619,7 @@ shows in R. So the type of a program lists everything the program can reach.
    belongs to the builder.** A build step may call `acquireRelease`, and the release
    runs when the builder's body ends. A build step may fail, and its error enters the E
    of the builder: `main`, the `provide` that builds the module, or the test. It never
-   enters the E of a member call. So `lazy(M)` takes only a module whose build cannot
+   enters the E of a member call. So `lazy(M.layer)` takes only a module whose build cannot
    fail, whose layer's E is `never`: a lazy build runs at a read in the middle of the
    body, where a failure belongs to neither the read nor the provide, and the checker
    refuses any other module. A setup that may fail and that a module wants to put off
@@ -2633,14 +2635,35 @@ shows in R. So the type of a program lists everything the program can reach.
    module inside a `match` that handles the error. A test's E is any row (grammar.md
    S24). Effect's `Layer.effect` types a layer's failure at the same place, in the
    error of the effect that provides the layer.
-5. <a id="build-captures"></a>**The build captures the module's own dependencies.** A
-   build step, or a member, that calls a member of another module needs that module's
-   label. The build reads each label it needs once, from its builder, and the members
-   close over what the build read. So a dependency's label stays in the R of the build,
-   and a caller of a member sees only the member's own module label. A layer gets the
-   same shape when it calls a dependency's members while it builds and its members
-   close over the answers: `serverLayer` reads `config`'s port when it builds, and a
-   caller of `server.describe` needs only `server`.
+5. <a id="build-captures"></a>**A call reads its labels when it runs, and a build step
+   reads a module once.** A member that calls `Clock.now` reads Clock when the call
+   runs, so Clock is in the member's R and in the R of each caller, in the module and
+   in every importer. A provide around any caller reaches the call: an importer that
+   calls `Tick.tick` inside a provide of a test clock runs `tick` on the test clock. A
+   module that wants a dependency fixed when it is built reads it in a build step.
+   `clock <- Clock` reads the provided module once, at build, and binds its surface;
+   members call `clock.now(())`, and Clock leaves their R and stays in the R of the
+   build, where the builder supplies it. A namespace used as a value is this read in
+   every position ([namespace imports](#namespace-imports)). So the author chooses for
+   each dependency: a call that reads it where it runs, or a build step that reads it
+   once. `quill/process` reads Clock where `run` runs; `program/signup`'s Directory
+   reads its Source in a build step, and SlowSource reads its Clock there. A layer gets
+   the build-step shape when it calls a dependency's members while it builds and its
+   members close over the answers: `serverLayer` reads `config`'s port when it builds,
+   and a caller of `server.describe` needs only `server`. Prior art: the first two of
+   ZIO's three laws keep a service's own dependencies out of its interface and pass
+   them to its constructor, and the third lets business logic read services from the
+   environment ([The Three Laws of ZIO
+   Environment](https://zio.dev/reference/service-pattern/the-three-laws-of-zio-environment));
+   a build step is the constructor, and a call is the business logic. Effect reads a
+   service in a layer's build with `yield* Clock`
+   ([effect-smol](https://github.com/Effect-TS/effect-smol)). **Stated cost:** a build
+   step runs before any of its module's own tests, so a module that writes `clock <-
+   Clock` cannot test that read on a test clock in its own file. A provide inside the
+   test cannot reach the build, so the checker refuses its Clock key (grammar.md S18)
+   and the test (S24), and both messages say why. The module tests the read from a file
+   that imports it and provides the module and the clock together, as
+   `regress/module-build-step-accepted.quill` does.
 6. <a id="foreign-is-authority"></a>**Every foreign import in user code is authority.**
    A user module that touches a foreign import is a resource module, so its label in R
    says that the program reaches the host through it. Only the compiler's own
@@ -2679,25 +2702,43 @@ shows in R. So the type of a program lists everything the program can reach.
    is a second concept with nothing of its own to say. Backpack's signatures are the
    same idea: a module that states types and no implementations, which linking fills.
 9. <a id="provide-a-module"></a>**A capital key in a provide names the label it
-   supplies, and its value is the module or the layer that supplies it.** In
-   `provide { Clock: TestClock } in body`, the key names the label, Clock, and the value
-   is TestClock's default layer: a namespace used as a value is always its module's
-   default layer. The value gives one module, and the checker matches its members
+   supplies, and its value is the layer that supplies it.** In `provide { Clock:
+   TestClock.layer } in body`, the key names the label, Clock, and the value is
+   TestClock's default layer, which the compiler makes from the module body
+   ([namespace imports](#namespace-imports)). A namespace alone is a read of the
+   provided module, not a layer, and a provide refuses it with the hint to write
+   `TestClock.layer` (grammar.md S18). The value gives one module, and the checker matches its members
    against the label's signatures, facts included, so a test module that breaks a
    member's result fact is refused. The value may hold more members than the label
    (width): TestClock has `adjust` and `setTime` beside Clock's `now` and `sleep`. A
    value that gives two modules goes under a lower-case key, which names a layer that
    supplies every label it holds ([a layer is an effect](#layer-is-an-effect)), and a
    capital key over it is refused (grammar.md S18). One provide builds each layer value
-   once, however many labels it supplies: `provide { Clock: TestClock, TestClock:
-   TestClock } in body` gives the body one test clock, which its `Clock.sleep` and its
+   once, however many labels it supplies: `provide { Clock: TestClock.layer, TestClock:
+   TestClock.layer } in body` gives the body one test clock, which its `Clock.sleep` and its
    `TestClock.adjust` both read. The run keys each build by the layer value, as the
    MemoMap of Effect's [`Layer.ts`](https://github.com/Effect-TS/effect/blob/f9f7a5a16e1f7685b6653a71cd0265ad027c69df/packages/effect/src/Layer.ts) (Effect 4.0.2, revision f9f7a5a) keys
    a build by the layer's reference. So two keys share a build when their values are
-   one value, a namespace or a named layer, and two calls of a layer function, such as
-   `memoryStore(a)` under two keys, are two values and two builds. A provide makes
-   one memo for each run of it, so two runs share nothing. Code reads a provided module only through its members:
-   no form reads a module's whole surface as one value. An implementation that takes
+   one value, `M.layer` or a named layer such as `x = TestClock.layer`, and two calls
+   of a layer function, such as `memoryStore(a)` under two keys, are two values and two
+   builds. A provide makes one memo for each run of it, so two runs share nothing. A
+   provide builds each module it names with its other keys in force, eagerly or
+   lazily, so `provide { Tick: Tick.layer, Clock: TestClock.layer, TestClock:
+   TestClock.layer }` builds Tick on the test clock.
+   <a id="unread-key"></a>A key that neither the body's R nor another key's layer
+   reads supplies nothing, and the checker refuses it (grammar.md S18). The message
+   names where the label was read instead: in the build of a module that the body reads
+   and the provide does not name, which its builder builds outside the provide, or in
+   this module's own build, which runs before the body. A tail of the body's R is not a
+   read: a provide passes the tail through and supplies no label to it. A value wider
+   than the label's surface stays allowed, because the rule is about keys. ZIO 2's
+   `provide` macro reports an unused layer at compile time as a warning ([automatic
+   layer construction](https://zio.dev/reference/di/automatic-layer-construction),
+   [ZIO environment, episode
+   3](https://softwaremill.com/zio-environment-episode-3/)). Quill refuses it, because
+   a fake that reaches nothing makes a test that checks nothing. Code reads a provided
+   module through its members, or whole with `name <- Ns` ([build
+   captures](#build-captures)). An implementation that takes
    arguments is a layer function, `memoryStore(fixture)`. Two instances of one
    implementation, such as two pools, are two thin modules, each a file whose body
    builds one instance. Quill has no functors:
@@ -2718,14 +2759,14 @@ shows in R. So the type of a program lists everything the program can reach.
     built, as `$run` runs main.** An entry is `main`, or a value of the module that is
     an Effect and needs no dictionary. The checker lists each entry
     (`Program.Entries`) with the labels its run reads: the binding's R, the build's R
-    when the run builds the module, and, when the run supplies the module's own label
-    ([over-label](#over-label)), the labels the default captures in its place. The
-    binding's own type does not change, because importers and tools read it. Every
+    when the run builds the module. A run that supplies the module's own label
+    ([over-label](#over-label)) supplies the members as they are, so the labels they
+    read are already in the binding's R. The binding's own type does not change, because importers and tools read it. Every
     module exports `$entry(name)`. It gives the entry's Effect with each default in that
     list built first, and `$run` runs `$entry("main")`, so main and every other entry
     are built by the same emitted code. An entry that the build makes is a pick of a
     fresh build; an entry that supplies its own label outside the build builds the
-    module's layer. For a name that is not an entry, `$entry` gives `undefined`. The
+    module and supplies the label with that build's members as they are. For a name that is not an entry, `$entry` gives `undefined`. The
     runner does not build defaults: the emitter is the one place that knows which
     defaults a run reads. The playground's picker lists the bindings that inspection
     marks `runnable`, which are the entries. `$entry` does not check the [host
@@ -2777,7 +2818,7 @@ that provides nothing reads the host's time.
 2. **The test clock is Quill library code** (`stdlib/test_clock.quill`, `quill/test_clock`)
    over Ref, Deferred and `stdlib/semaphore.quill`. It is a module whose members `now`,
    `sleep`, `adjust` and `setTime` read its own module state, so it supplies two labels:
-   `provide { Clock: TestClock, TestClock: TestClock } in body` builds one clock at time
+   `provide { Clock: TestClock.layer, TestClock: TestClock.layer } in body` builds one clock at time
    0 for both ([provide a module](#provide-a-module)).
    `sleep` registers a latch at `now + ms`, and a sleeper that is interrupted removes
    itself from the schedule. `adjust(ms)` and `setTime(t)` hold a one-permit semaphore,
@@ -2799,7 +2840,7 @@ that provides nothing reads the host's time.
    outstanding; with a host operation outstanding the run waits. A lone settler is woken,
    not parked forever. Effect's TestClock instead logs a warning after one real second.
 5. **A test provides the host clock by name.** A test builds no default that reaches the
-   host (grammar.md S24), so a host test writes `provide { Clock: Clock }`, as
+   host (grammar.md S24), so a host test writes `provide { Clock: Clock.layer }`, as
    `stdlib/process_host_test.quill` does. `runtime/js/clock.test.js` covers `Now` and
    `Sleep` with stubbed timers, and the cross-module default is covered by an emit test.
 
@@ -2875,7 +2916,7 @@ day is it, for a person in a zone, and what is the day after it?
    ([module members](#module-members)). A test provides `testLayer(zone)`, as `provide {
    Time: Time.testLayer(kolkata) } in ...` ([Self](#self)), so a test that depends on
    "today" holds on every machine. A test that reads the host's own zone provides the
-   default by name, `provide { Time: Time }`, as for the clock;
+   default by name, `provide { Time: Time.layer }`, as for the clock;
    `runtime/js/zone.test.js` covers the runtime side. The runtime contract here is those
    unit tests and not `runtime/conformance/cases.json`, as for `Now` and `Sleep`.
 7. **`IsoDate` moved here from `program/tasks`.** `type IsoDate = string where s ->
@@ -3497,7 +3538,7 @@ the host's `console`, and in a browser both go to the developer console. The sec
 member is not named `error`, because `error` is a reserved word that declares an error
 type. `quill/test_console` is a sibling module with the same two members and `lines`,
 which reads back every line written since its build, each as `Stdout` or `Stderr`. A
-test gives it as `provide { Console: TestConsole, TestConsole: TestConsole } in body`,
+test gives it as `provide { Console: TestConsole.layer, TestConsole: TestConsole.layer } in body`,
 as [`quill/test_clock`](#clock-capability) is given. The host's `console` is a foreign
 global the module binds, and a module label is emitted as a key, not a binding, so
 no label shadows it. This is Effect's
@@ -4275,20 +4316,31 @@ names its module.
    import one module under two names write one label. Record fields are always lower
    case, so a capital key can only mean a module. A namespace also qualifies member
    calls, `Clock.now(())`.
-4. **Errors.** A namespace alone is not a type (S11), so `f : Time -> int` is refused
-   with a hint to name a member. A namespace used as a value is always its module's
-   default layer ([provide a module](#provide-a-module)), so it is a value only for a
-   module that has a default. The namespace of a module with a member that has no body
-   ([bodiless member](#bodiless-member)) is refused with the reason, and the refusal
-   names the provide that supplies the label: `provide { Mail: fake } in body`. Any
-   other namespace as a value, such as `x = Time` for a module with no members, is
-   refused with the same hint as a type (S15). `Time.nope` names a
+4. **A namespace used as a value reads the provided module, and `Ns.layer` is its
+   default layer.** For a resource module, `Clock` alone has type `Effect<Clock, never,
+   surface>` in every position, and `clock <- Clock` binds the surface ([build
+   captures](#build-captures)). `Clock.layer` is the module's default layer, which the
+   compiler makes from the module body, and a provide, `fresh` and `lazy` take it
+   ([provide a module](#provide-a-module)). A module with a label cannot export a value
+   named `layer`, because `Ns.layer` already names its default (S37); a module with no
+   member has no label, so its `layer` is an ordinary value. Prior art: Effect 4 gives
+   a service class a static `layer` field, as in `static readonly layer:
+   Layer.Layer<McpServer> = Layer.effect(McpServer)(McpServer.make)` (effect 4.1.4,
+   `src/ai/McpServer.ts:1484`; also `src/cluster/MessageStorage.ts:1331` and
+   `src/cluster/internal/entityReaper.ts:58`;
+   [effect-smol](https://github.com/Effect-TS/effect-smol)).
+5. **Errors.** A namespace alone is not a type (S11), so `f : Time -> int` is refused
+   with a hint to name a member. A module with a member that has no body ([bodiless
+   member](#bodiless-member)) has no default, and `Mail.layer` is refused with the
+   reason and the provide that supplies the label: `provide { Mail: fake } in body`
+   (S11). A namespace of a module with no members, such as `x = Time`, is not a value
+   and is refused with the same hint as a type (S11). `Time.nope` names a
    public member of the module or nothing (S15), and the report quotes the path as the
    import wrote it; a member that is not `pub` is refused the same way. `Geo.Dot` with
    no `as Geo` import is refused (S11). One namespace for two modules is refused at the
    import (S7), and so is one module under two namespaces, so a printed type has one
    name for each module.
-5. <a id="namespace-shares-type-name"></a>**A namespace may share a type's name, not a
+6. <a id="namespace-shares-type-name"></a>**A namespace may share a type's name, not a
    name with members.** Without a namespace, the checker reads `Upper.lower` as a
    method of the protocol `Upper` (`Sized.size`) or as a field of the value `Upper`, which has a record type:
    a core namespace (`String.length`), the prelude's `Option` (`Option.map`), a
@@ -4299,7 +4351,7 @@ names its module.
    beside `{ Stream }` reads one way: `Stream.fold` is the namespace's and a bare
    `Stream` is the type. A shared constructor or error keeps its bare uses as well:
    `Dot` and `err(TooBig { … })` are the braced import's.
-6. **Emission.** A namespace erases to the bindings it qualifies: the import line is
+7. **Emission.** A namespace erases to the bindings it qualifies: the import line is
    `import { inZone as Time$inZone } from "./time.js"`, and only members the file uses
    are listed. `$` cannot start or continue a Quill name, so `Time$inZone` collides
    with no binding. A named import keeps each member a static binding, which the
@@ -4530,9 +4582,10 @@ A module's public row is the union of the R rows in the types of its public bind
 capability that a public function uses reaches every caller through that function's
 type, and a private helper's use reaches callers through the public function that calls
 it. So no capability that a caller runs is hidden. A [resource
-module](#resource-modules) is the one case where a use does not reach callers: its build
-captures its dependencies, so a caller's row holds the module's label, and the
-dependencies reach the R of the builder ([build captures](#build-captures)). A module's requirement summary is its
+module](#resource-modules) is the one case where a use does not reach callers: a
+dependency that its build reads with `name <- Ns` is in the R of the builder, and a
+caller's row holds the module's label ([build captures](#build-captures)). A module's
+requirement summary is its
 public row, plus the public row of each module it imports, plus the R of `main`. Tools
 show the summary. The [host contract](#host-contract) comes from the R of `main` alone.
 Module rows are inferred, not declared, because a declared row is a promise that the

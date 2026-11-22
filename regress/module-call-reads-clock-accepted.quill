@@ -1,0 +1,36 @@
+-- quill-regress
+-- id: module-call-reads-clock-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-captures. A call of Clock.now reads the provided Clock when the call runs, so tick's R holds Clock. twice is a value over the label and calls tick through Self, so its R is Self | Clock. Both tests run on the test clock: the direct call, and the call through the label, whose members the provide supplies as they are. module-call-reads-clock-importer-accepted runs tick from an importer. cmd/quill TestModuleCallReadsTheClockWhenItRuns runs both files.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+
+count <- ok(Ref.new(0))
+
+pub tick : unit -> Effect<{ Clock }, never, int>
+pub tick = u -> do {
+  t <- Clock.now(()),
+  ok(Ref.set(count, Ref.get(count) + t + 1)),
+  ok(Ref.get(count))
+}
+
+pub twice = u -> do {
+  a <- tick(()),
+  b <- tick(()),
+  ok(a * 10 + b)
+}
+
+test "a direct call reads the provided clock" = provide { Clock: TestClock.layer, TestClock: TestClock.layer } in do {
+  TestClock.adjust(5),
+  n <- tick(()),
+  expect(n == 6)
+}
+
+test "a value over the label reads the provided clock" = provide { Clock: TestClock.layer, TestClock: TestClock.layer } in do {
+  TestClock.adjust(5),
+  n <- twice(()),
+  expect(n == 6 * 10 + 12)
+}

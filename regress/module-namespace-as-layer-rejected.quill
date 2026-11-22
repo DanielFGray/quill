@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: module-namespace-as-layer-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: TestClock alone reads the provided module, and a provide takes a layer: write TestClock.layer for its default layer
+-- feature: resource-modules
+-- role: must-reject
+-- note: design.md#namespace-imports. TestClock alone reads the provided test clock; it is not a layer. A provide takes the module's default layer, TestClock.layer.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+
+test "a namespace is not a layer" = provide { Clock: TestClock } in Clock.now(())

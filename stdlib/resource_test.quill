@@ -63,6 +63,7 @@ test "a provide's finalizer runs when its body ends, and a borrow in the body la
     ok({ tag: { name: () -> "A" } })
   }),
   provide { layerWithFinalizer } in do {
+    name <- tag.name(()),
     here <- currentScope(()),
     scopeAddFinalizer(here, (exit) -> note(log, 2)),
     ok(())
@@ -95,7 +96,11 @@ test "a body interrupted inside usingScope still closes the scope with an interr
 -- provide that made it: the provide cannot take a label out of a row still unknown.
 test "a capture under one provide runs under that provide from a nested one" = provide { layerA } in do {
   held <- captured(()),
-  name <- provide { layerB } in withCaptured(held, tag.name(())),
+  names <- provide { layerB } in do {
+    fromCapture <- withCaptured(held, tag.name(())),
+    fromProvide <- tag.name(()),
+    ok([fromCapture, fromProvide])
+  },
   here <- provide { layerB } in tag.name(()),
-  expect(name == "A" and here == "B")
+  expect(names == ["A", "B"] and here == "B")
 }

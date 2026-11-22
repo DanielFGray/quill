@@ -260,9 +260,8 @@ type Test struct {
 // binding itself (design.md#run-entry).
 type Entry struct {
 	Name string
-	// Requirements are the labels the run reads: the binding's R, the build's R when the
-	// run builds the module, and the labels the module's default captures in place of
-	// the module's own label when the run supplies it.
+	// Requirements are the labels the run reads: the binding's R, and the build's R when
+	// the run builds the module.
 	Requirements []string
 	// SuppliesOwnLabel says the binding reads its own module's label through a value
 	// over it, such as a pub function that calls the module's own members. The run
@@ -310,9 +309,6 @@ type Program struct {
 	// of the module that is an Effect and needs no dictionary, in binding order
 	// (design.md#run-entry).
 	Entries []Entry
-	// LayerCaptures are the labels, sorted, that the default layer reads once for its
-	// members to close over (design.md#build-captures).
-	LayerCaptures []string
 	// Built names the module's values that each build makes: its build steps and the
 	// members that read them. It is empty when the module has no `<-` step.
 	Built []string

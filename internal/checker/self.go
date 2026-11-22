@@ -77,7 +77,7 @@ func (c *Checker) resolveSelf(file *syntax.File, checked map[int]Binding, late m
 			}
 		}
 	}
-	surface, _, _ := c.moduleSurface(file, bindings)
+	surface, _ := c.moduleSurface(file, bindings)
 	if surface == nil {
 		return
 	}
@@ -129,16 +129,12 @@ func (c *Checker) refuseSelfWithoutMembers(file *syntax.File, late map[string]bo
 			}
 		}
 	}
-	hasMember := len(c.state.members.bodiless) > 0
 	for name := range c.state.members.members {
-		if public[name] {
-			hasMember = true
-			if late[name] {
-				c.report(spans[name], name, "S15: "+name+" is a member of this module and reads a value that writes Self or calls this module's own members through its label, so it would be part of the surface it reads", nil, nil)
-			}
+		if public[name] && late[name] {
+			c.report(spans[name], name, "S15: "+name+" is a member of this module and reads a value that writes Self or calls this module's own members through its label, so it would be part of the surface it reads", nil, nil)
 		}
 	}
-	if hasMember {
+	if c.hasLabel(file) {
 		return
 	}
 	// One report for each Self the module writes in a signature, or else for each it
@@ -156,6 +152,54 @@ func (c *Checker) refuseSelfWithoutMembers(file *syntax.File, late map[string]bo
 			c.report(span, syntax.SelfName, message, nil, nil)
 		}
 	}
+}
+
+// refuseLayerExport reports S37 for a pub value named `layer` in a module that has a
+// label: an importer writes `Ns.layer` for the module's default layer, so the export
+// could not be named (design.md#provide-a-module).
+func (c *Checker) refuseLayerExport(file *syntax.File) {
+	if !c.hasLabel(file) {
+		return
+	}
+	for _, declaration := range file.Declarations[len(c.core):] {
+		var span syntax.Span
+		switch d := declaration.(type) {
+		case *syntax.TypeSig:
+			if !d.Public || d.Name != moduleLayerField {
+				continue
+			}
+			span = d.Span
+		case *syntax.ValueDecl:
+			if !d.Public || d.Name != moduleLayerField {
+				continue
+			}
+			span = d.Span
+		case *syntax.RecDecl:
+			if !d.Public || d.Name != moduleLayerField {
+				continue
+			}
+			span = d.Span
+		default:
+			continue
+		}
+		c.report(span, moduleLayerField, "S37: this module has a label, and an importer writes Ns.layer for its default layer, so no value of the module may be named layer; rename it", nil, nil)
+		return
+	}
+}
+
+// hasLabel reports whether the module is a resource module: it has a pub member, with
+// or without a body (design.md#module-label).
+func (c *Checker) hasLabel(file *syntax.File) bool {
+	if len(c.state.members.bodiless) > 0 {
+		return true
+	}
+	public := publicNames(file)
+	for name := range c.state.members.members {
+		if public[name] {
+			return true
+		}
+	}
+	return false
 }
 
 // writesSelf reports whether t holds the parser's placeholder for `{ Self }`.

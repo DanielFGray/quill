@@ -93,8 +93,8 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		if name, ok := c.inferFactName(n, info); ok {
 			return name
 		}
-		if layer, isLayer := c.moduleDefault(n, info); isLayer {
-			return layer
+		if value, isModule := c.moduleValue(n, info); isModule {
+			return value
 		}
 		if service, declared := c.services[n.Text]; declared {
 			surface := c.declaredSurface(n.Text, service)

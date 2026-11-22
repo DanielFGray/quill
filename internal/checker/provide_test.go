@@ -50,7 +50,10 @@ func TestProvideOrdersLayersDischargesServicesAndKeepsOtherRequirements(t *testi
 service svc : { value: unit -> int }
 svcLayer : Effect<never, never, { svc: { value: unit -> int } }>
 svcLayer = ok({ svc: { value: ignored -> 1 } })
-main = provide { svcLayer } in logLine.logLine("ready")`
+main = provide { svcLayer } in do {
+  n <- svc.value(()),
+  logLine.logLine("ready")
+}`
 	residualFile, parseDiagnostics := syntax.Parse("provide-residual.quill", residualSource)
 	if len(parseDiagnostics) != 0 {
 		t.Fatal(parseDiagnostics)

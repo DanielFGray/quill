@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: provide-unread-key-own-build-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: provide supplies Clock, and nothing in this provide reads it: this module's build reads Clock, and it runs before the body
+-- feature: effect-provide-layers
+-- role: must-reject
+-- note: grammar.md S18, design.md#build-captures. The build step clock <- Clock reads Clock when this module is built, which is before its test runs. A provide inside the test cannot reach that build, so its Clock key is refused. A module that reads Clock in a build step tests that read from an importer, as module-build-step-accepted does.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+
+clock <- Clock
+
+pub stamp : unit -> Effect<never, never, int>
+pub stamp = u -> clock.now(())
+
+test "a fake clock around the module's own member" = provide { Clock: TestClock.layer } in do {
+  n <- stamp(()),
+  expect(n == 0)
+}

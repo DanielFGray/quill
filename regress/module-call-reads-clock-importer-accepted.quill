@@ -1,0 +1,28 @@
+-- quill-regress
+-- id: module-call-reads-clock-importer-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-captures. An importer's call of Ticks.tick reads Ticks, and tick reads Clock when it runs, so the call's R is Ticks | Clock, and Ticks.twice, a value over the label of Ticks, has the same R. The test builds the default of Ticks, which reads no Clock when it is built, so with no Ticks key each call reads the test clock the provide supplies. cmd/quill TestModuleCallReadsTheClockWhenItRuns runs it.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+import "./module-call-reads-clock-accepted.quill" as Ticks
+
+test "an importer's call reads the provided clock" = provide { Clock: TestClock.layer, TestClock: TestClock.layer } in do {
+  TestClock.adjust(5),
+  n <- Ticks.tick(()),
+  expect(n == 6)
+}
+
+test "an importer's value over the label reads the provided clock" = provide { Clock: TestClock.layer, TestClock: TestClock.layer } in do {
+  TestClock.adjust(5),
+  n <- Ticks.twice(()),
+  expect(n == 6 * 10 + 12)
+}
+
+test "a provide that also names the module builds it there" = provide { Ticks: Ticks.layer, Clock: TestClock.layer, TestClock: TestClock.layer } in do {
+  TestClock.adjust(5),
+  n <- Ticks.tick(()),
+  expect(n == 6)
+}

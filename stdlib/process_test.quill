@@ -19,7 +19,7 @@ limits = { timeLimit: 1000, outputCap: 1000 }
 exits : (Array<string>, Array<string>, int) -> Command -> Effect<never, (SpawnFailed), Script>
 exits = (out, errs, code) -> c -> ok({ stdout: out, stderr: errs, status: Some { value: Exited { code: code } } })
 
-test "run collects both outputs and the exit code" = provide { Process: Process.testLayer(exits(["one ", "two"], ["warn"], 3)), Clock: TestClock, TestClock: TestClock } in do {
+test "run collects both outputs and the exit code" = provide { Process: Process.testLayer(exits(["one ", "two"], ["warn"], 3)), Clock: TestClock.layer } in do {
   outcome <- run(command, limits),
   expect(outcome.stdout.text == "one two" and outcome.stdout.dropped == 0),
   expect(outcome.stderr.text == "warn"),
@@ -30,12 +30,12 @@ test "the script reads the command it answers" = provide { Process: Process.test
   stdout: [c.program, " ", String.join(c.args, ","), " ", c.stdin, " ", c.cwd],
   stderr: [],
   status: Some { value: Exited { code: 0 } }
-})), Clock: TestClock, TestClock: TestClock } in do {
+})), Clock: TestClock.layer } in do {
   outcome <- run(command, limits),
   expect(outcome.stdout.text == "tool --flag input /")
 }
 
-test "the cap keeps the first bytes, across chunks, and counts the rest" = provide { Process: Process.testLayer(exits(["ab", "cdé", "fg"], ["0123456789"], 0)), Clock: TestClock, TestClock: TestClock } in do {
+test "the cap keeps the first bytes, across chunks, and counts the rest" = provide { Process: Process.testLayer(exits(["ab", "cdé", "fg"], ["0123456789"], 0)), Clock: TestClock.layer } in do {
   outcome <- run(command, { timeLimit: 1000, outputCap: 4 }),
   -- "é" is two bytes in UTF-8, so the eight bytes of stdout keep four and drop four.
   expect(outcome.stdout.text == "abcd" and outcome.stdout.dropped == 4),
@@ -48,7 +48,7 @@ test "collect over one stream keeps a cap of zero as nothing" = provide { Proces
   expect(output.text == "" and output.dropped == 3)
 })
 
-test "a run that reaches its time limit is killed, and keeps what it wrote" = provide { Process: Process.testLayer(c -> ok({ stdout: ["partial"], stderr: [], status: None })), Clock: TestClock, TestClock: TestClock } in do {
+test "a run that reaches its time limit is killed, and keeps what it wrote" = provide { Process: Process.testLayer(c -> ok({ stdout: ["partial"], stderr: [], status: None })), Clock: TestClock.layer, TestClock: TestClock.layer } in do {
   done <- ok(Ref.new(false)),
   both <- all({
     outcome: do {
@@ -74,7 +74,7 @@ test "a process is killed when the scope that spawned it closes" = provide { Pro
   expect(status == Signaled { signal: "SIGKILL" })
 }
 
-test "a spawn that fails ends the run with SpawnFailed" = provide { Process: Process.testLayer(c -> err(SpawnFailed { program: c.program, message: "ENOENT" })), Clock: TestClock, TestClock: TestClock } in do {
+test "a spawn that fails ends the run with SpawnFailed" = provide { Process: Process.testLayer(c -> err(SpawnFailed { program: c.program, message: "ENOENT" })), Clock: TestClock.layer } in do {
   why <- match do {
     outcome <- run(command, limits),
     ok("ran")

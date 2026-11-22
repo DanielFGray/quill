@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: module-namespace-read-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#namespace-imports. A namespace used as a value reads the provided module: Clock alone is an Effect whose R is Clock and whose value is the surface of the module. A read outside a build step reads the module each time it runs, so now's R holds Clock.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+
+now : unit -> Effect<{ Clock }, never, int>
+now = u -> do {
+  clock <- Clock,
+  clock.now(())
+}
+
+test "a read of the namespace gives the provided module" = provide { Clock: TestClock.layer, TestClock: TestClock.layer } in do {
+  TestClock.adjust(3),
+  t <- now(()),
+  expect(t == 3)
+}

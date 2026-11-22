@@ -7,12 +7,12 @@ import (
 )
 
 // TestResourceModulesRunUnderNode runs a program of resource modules: tally's build
-// and member read counter, so tally's default captures counter's label
-// (design.md#build-captures); config's build fails, and main handles the error at the
+// reads counter once, in the build step counter <- Counter, so a call of tally's
+// member needs only Tally (design.md#build-captures); config's build fails, and main handles the error at the
 // provide that builds it (design.md#build-failure); and each test builds its own
 // defaults, so the two tests see the same fresh count (design.md#test-is-an-effect).
 func TestResourceModulesRunUnderNode(t *testing.T) {
-	js, run := emitCheckIntModules(t,
+	_, run := emitCheckIntModules(t,
 		quillModule{"counter.quill", `count <- ok(Ref.new(0))
 
 pub bump : unit -> Effect<never, never, int>
@@ -24,11 +24,12 @@ pub bump = u -> do {
 `},
 		quillModule{"tally.quill", `import "counter.quill" as Counter
 
-start <- Counter.bump(())
+counter <- Counter
+start <- counter.bump(())
 
-pub next : unit -> Effect<Counter, never, int>
+pub next : unit -> Effect<never, never, int>
 pub next = u -> do {
-  n <- Counter.bump(()),
+  n <- counter.bump(()),
   ok(n * 10 + start)
 }
 `},
@@ -53,7 +54,7 @@ twice = u -> do {
 }
 
 port : Effect<never, never, int>
-port = match (provide { Config: Config } in Config.current(())) {
+port = match (provide { Config: Config.layer } in Config.current(())) {
   Config.Missing { key: k } -> ok(0)
 }
 
@@ -73,7 +74,6 @@ main = do {
   ok(n * 1000 + p)
 }
 `})
-	assertContains(t, js["tally.quill"], `"counter.quill", $captured0)`)
 	output := run(`import { Run } from ` + strconv.Quote(absRuntime(t)) + `;
 import { $run, $tests } from './main.js';
 const exit = await $run();
@@ -211,7 +211,7 @@ import "wider.quill" as Wider
 read : unit -> Effect<Counter, never, int>
 read = u -> Counter.bump(())
 
-test "one build for both labels" = provide { Counter: Wider, Wider: Wider } in do {
+test "one build for both labels" = provide { Counter: Wider.layer, Wider: Wider.layer } in do {
   n <- read(()),
   m <- Wider.peek(()),
   expect(n == 10 and m == 10)
@@ -316,7 +316,7 @@ test "a fake that supplies bump alone runs the real twice" = provide { Tally: Ta
   expect(n == 33)
 }
 
-test "the default runs the real twice" = provide { Tally: Tally } in do {
+test "the default runs the real twice" = provide { Tally: Tally.layer } in do {
   n <- Tally.twice(()),
   expect(n == 12)
 }

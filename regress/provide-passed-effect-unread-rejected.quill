@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: provide-passed-effect-unread-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: provide supplies TestClock, and nothing in this provide reads it: delete the key
+-- feature: effect-provide-layers
+-- role: must-reject
+-- note: grammar.md S18. The R of the Effect a caller passes is Clock and a tail r. A provide passes the tail through, so it supplies no label to it: a TestClock in r would stay in the R of the result. No read in the body names TestClock, so the key is refused.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+
+pub onTestClock : Effect<{ Clock | r }, e, a> -> Effect<r, e, a>
+pub onTestClock = run -> provide { Clock: TestClock.layer, TestClock: TestClock.layer } in run

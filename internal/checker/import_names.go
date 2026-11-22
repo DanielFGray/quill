@@ -88,16 +88,11 @@ func (c *Checker) unboundMessage(name, fallback string, candidates []string) str
 }
 
 // namespaceMessage is the diagnostic for an unbound name that a namespace explains,
-// or "" when none does. A namespace alone is not a value or a type, and a qualified
-// name names a public member of the namespace's module or nothing
-// (design.md#namespace-imports).
+// or "" when none does. The namespace of a module with no label is not a value or a
+// type, and a qualified name names a public member of the namespace's module, its
+// default layer `Ns.layer`, or nothing (design.md#namespace-imports).
 func (c *Checker) namespaceMessage(name string) string {
 	if ns, ok := c.scope.namespaces[name]; ok {
-		if _, resource := c.services[ns.module]; resource {
-			// A namespace as a value is its module's default layer, and moduleDefault found
-			// none: a member with no body has no default (design.md#bodiless-member).
-			return "S11: " + name + " has no default layer, because a pub member of " + strconv.Quote(ns.imp.Path) + " has no body; supply " + name + " in a provide with a module or a layer that gives it, as provide { " + name + ": fake } in body"
-		}
 		return "S11: " + name + " is the namespace of " + strconv.Quote(ns.imp.Path) + ", not a value or a type: name one of its members, as " + name + ".member"
 	}
 	dot := strings.IndexByte(name, '.')
@@ -108,6 +103,11 @@ func (c *Checker) namespaceMessage(name string) string {
 	ns, ok := c.scope.namespaces[namespace]
 	if !ok {
 		return "S11: " + namespace + " is not a namespace this file imports, so " + name + " names nothing"
+	}
+	if _, resource := c.services[ns.module]; resource && member == moduleLayerField {
+		// The module has a label but importModuleLabel bound no default layer: a member
+		// with no body has none (design.md#bodiless-member).
+		return "S11: " + name + " names no default layer, because a pub member of " + strconv.Quote(ns.imp.Path) + " has no body; supply " + namespace + " in a provide with a layer that gives it, as provide { " + namespace + ": fake } in body"
 	}
 	return "S15: " + strconv.Quote(ns.imp.Path) + " has no public " + member + ", so " + name + " names nothing"
 }

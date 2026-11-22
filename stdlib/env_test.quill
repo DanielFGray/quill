@@ -12,7 +12,7 @@ test "the test layer answers a listed name, and None for any other" = provide { 
   expect(missing == None)
 }
 
-test "the host default reads the host's own variables" = provide { Env: Env } in do {
+test "the host default reads the host's own variables" = provide { Env: Env.layer } in do {
   path <- Env.get("PATH"),
   missing <- Env.get("QUILL_ENV_TEST_NEVER_SET"),
   expect(Option.isSome(path)),

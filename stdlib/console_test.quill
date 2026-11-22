@@ -5,7 +5,7 @@ import "quill/console" as Console
 import "quill/test_console" as TestConsole
 import "quill/test_console" { Stdout, Stderr }
 
-test "the test console keeps each line and the output it went to, in order" = provide { Console: TestConsole, TestConsole: TestConsole } in do {
+test "the test console keeps each line and the output it went to, in order" = provide { Console: TestConsole.layer, TestConsole: TestConsole.layer } in do {
   Console.log("one"),
   Console.logError("two"),
   Console.log("three"),
@@ -13,17 +13,19 @@ test "the test console keeps each line and the output it went to, in order" = pr
   expect(lines == [Stdout { text: "one" }, Stderr { text: "two" }, Stdout { text: "three" }])
 }
 
-test "a write that is built but never run writes nothing" = provide { Console: TestConsole, TestConsole: TestConsole } in do {
+test "a write that is built but never run writes nothing" = provide { Console: TestConsole.layer, TestConsole: TestConsole.layer } in do {
   unused <- ok(Console.log("never")),
+  wanted <- ok(false),
+  if wanted then unused else ok(()),
   lines <- TestConsole.lines(()),
   expect(lines == [])
 }
 
 test "each provide starts with no lines" = do {
-  first <- provide { Console: TestConsole, TestConsole: TestConsole } in do {
+  first <- provide { Console: TestConsole.layer, TestConsole: TestConsole.layer } in do {
     Console.log("first"),
     TestConsole.lines(())
   },
-  second <- provide { Console: TestConsole, TestConsole: TestConsole } in TestConsole.lines(()),
+  second <- provide { TestConsole: TestConsole.layer } in TestConsole.lines(()),
   expect(Array.length(first) == 1 and second == [])
 }

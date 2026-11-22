@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: service-declarations
 -- role: must-compile
--- note: main builds its default before its body, at the run root, so the default reads the host config and not the override a provide inside main supplies; the read inside the provide and the read after it get the one built default.
+-- note: main builds its default before its body, at the run root, so the default reads the host config and not the override a provide inside main supplies; the read inside the provide and the read after it get the one built default. The body of the provide reads config itself, so the override is read (grammar.md S18); service-default-unread-override-rejected is the same provide with no such read.
 service config : { now: unit -> int }
 service observer : { record: string -> unit }
 service clock : { now: unit -> int } default defaultClock
@@ -19,6 +19,9 @@ configOverride : Effect<never, never, { config: { now: unit -> int } }>
 configOverride = ok({ config: { now: ignored -> 1 } })
 
 main = do {
-  provide { configOverride } in clock.now(()),
+  provide { configOverride } in do {
+    overridden <- config.now(()),
+    clock.now(())
+  },
   clock.now(())
 }

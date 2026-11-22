@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: provide-unread-key-module-build-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: provide supplies Clock, and nothing in this provide reads it: Stamps reads Clock when its default is built, and its builder builds it outside this provide; supply Stamps here too, as Stamps: Stamps.layer
+-- feature: effect-provide-layers
+-- role: must-reject
+-- note: grammar.md S18, design.md#provide-a-module. The body reads Stamps, which this provide does not supply, so the test builds Stamps outside the provide, and that build reads Clock. The test clock reaches nothing, and the message names the build that read Clock instead. module-build-step-accepted is the same test with Stamps in the provide.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+import "./module-build-step-clock.quill" as Stamps
+
+test "a fake clock around a module built outside it" = provide { Clock: TestClock.layer } in do {
+  n <- Stamps.stamp(()),
+  expect(n == 0)
+}

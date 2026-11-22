@@ -1,6 +1,6 @@
 -- A console a test reads back, with Console's members log and logError and one of its
 -- own, lines. A test supplies Console's label with it and reads both labels from one
--- build: provide { Console: TestConsole, TestConsole: TestConsole } in body
+-- build: provide { Console: TestConsole.layer, TestConsole: TestConsole.layer } in body
 -- (design.md#provide-a-module). Each build starts with no lines, and lines answers
 -- every line written since, in order (design.md#console-capability).
 

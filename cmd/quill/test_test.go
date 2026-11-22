@@ -118,11 +118,46 @@ func TestSignupProgramTests(t *testing.T) {
 		"lookups that start while the names load wait for that one load",
 		"a directory that cannot load fails each lookup and tries once",
 		"fresh gives the mail label an outbox of its own",
-		"a lazy report that nothing reads is never built",
+		"a lazy report that the run does not read is never built",
 		"a lazy report is built at its first read, once",
 	} {
 		if !strings.Contains(out.String(), "ok signup_test.quill: "+name+"\n") {
 			t.Errorf("no ok line for %q; output:\n%s", name, out.String())
+		}
+	}
+}
+
+// A call of a module's member reads Clock when the call runs, so a provide of the test
+// clock around any caller reaches it: a direct call and a value over the label in the
+// module's own tests, the same calls from an importer, and a module that reads Clock
+// in a build step and that the provide names beside the clock, eagerly or lazily
+// (design.md#build-captures, design.md#provide-a-module). An expect fails on the real
+// clock, whose time is not the one the test set.
+func TestModuleCallReadsTheClockWhenItRuns(t *testing.T) {
+	requireNode(t)
+	var out bytes.Buffer
+	status, err := runTests([]string{
+		"../../regress/module-call-reads-clock-accepted.quill",
+		"../../regress/module-call-reads-clock-importer-accepted.quill",
+		"../../regress/module-build-step-accepted.quill",
+	}, runtimePath, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != 0 {
+		t.Fatalf("status %d; output:\n%s", status, out.String())
+	}
+	for _, line := range []string{
+		"module-call-reads-clock-accepted.quill: a direct call reads the provided clock",
+		"module-call-reads-clock-accepted.quill: a value over the label reads the provided clock",
+		"module-call-reads-clock-importer-accepted.quill: an importer's call reads the provided clock",
+		"module-call-reads-clock-importer-accepted.quill: an importer's value over the label reads the provided clock",
+		"module-call-reads-clock-importer-accepted.quill: a provide that also names the module builds it there",
+		"module-build-step-accepted.quill: a provide builds the module it names on its other keys",
+		"module-build-step-accepted.quill: a lazy key is built on its other keys too",
+	} {
+		if !strings.Contains(out.String(), "ok "+line+"\n") {
+			t.Errorf("no ok line for %q; output:\n%s", line, out.String())
 		}
 	}
 }

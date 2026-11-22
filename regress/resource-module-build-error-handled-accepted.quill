@@ -7,7 +7,7 @@
 -- note: design.md#build-failure. A provide that builds the module holds its build error, so a match around the provide handles it, and main's E is empty.
 import "./resource-module-config.quill" as Config
 
-main = match (provide { Config: Config } in do {
+main = match (provide { Config: Config.layer } in do {
   p <- Config.current(()),
   ok(())
 }) {

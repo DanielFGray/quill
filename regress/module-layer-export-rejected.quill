@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: module-layer-export-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S37: this module has a label, and an importer writes Ns.layer for its default layer, so no value of the module may be named layer
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md S37, design.md#namespace-imports. A module with members gives its importers Ns.layer, its default layer, so a pub value named layer would have two meanings. Effect gives a service a static layer field in the same way.
+count <- ok(Ref.new(0))
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  ok(Ref.set(count, Ref.get(count) + 1)),
+  ok(Ref.get(count))
+}
+
+pub layer : int
+pub layer = 3

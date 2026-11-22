@@ -9,7 +9,7 @@
 import "./resource-module-counter.quill" as Counter
 import "./resource-module-wider-counter.quill" as Wider
 
-test "the counter lacks peek" = provide { Wider: Counter } in do {
+test "the counter lacks peek" = provide { Wider: Counter.layer } in do {
   n <- Wider.peek(()),
   expect(n == 0)
 }

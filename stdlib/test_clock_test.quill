@@ -9,7 +9,7 @@ note = (log, entry) -> do {
   ok(())
 }
 
-test "a sleeper wakes at its deadline and not a millisecond before" = provide { Clock: TestClock, TestClock: TestClock } in do {
+test "a sleeper wakes at its deadline and not a millisecond before" = provide { Clock: TestClock.layer, TestClock: TestClock.layer } in do {
   log <- ok(Ref.new([])),
   forEach([0, 1], (i) ->
     if i == 0 then do { Clock.sleep(1000), note(log, 1000) }
@@ -24,7 +24,7 @@ test "a sleeper wakes at its deadline and not a millisecond before" = provide { 
   expect(Ref.get(log) == [0, 1000, 1000])
 }
 
-test "sleepers wake in deadline order, then registration order" = provide { Clock: TestClock, TestClock: TestClock } in do {
+test "sleepers wake in deadline order, then registration order" = provide { Clock: TestClock.layer, TestClock: TestClock.layer } in do {
   log <- ok(Ref.new([])),
   forEach([0, 1, 2, 3], (i) ->
     if i == 0 then do { Clock.sleep(20), note(log, 0) }
@@ -35,7 +35,7 @@ test "sleepers wake in deadline order, then registration order" = provide { Cloc
   expect(Ref.get(log) == [1, 2, 0])
 }
 
-test "a fiber forked by a woken sleeper is woken by the same adjust" = provide { Clock: TestClock, TestClock: TestClock } in do {
+test "a fiber forked by a woken sleeper is woken by the same adjust" = provide { Clock: TestClock.layer, TestClock: TestClock.layer } in do {
   log <- ok(Ref.new([])),
   forEach([0, 1], (i) ->
     if i == 0 then do {
@@ -48,7 +48,7 @@ test "a fiber forked by a woken sleeper is woken by the same adjust" = provide {
   expect(Ref.get(log) == [15])
 }
 
-test "two concurrent adjusts wake the sleepers in one order and end at the later time" = provide { Clock: TestClock, TestClock: TestClock } in do {
+test "two concurrent adjusts wake the sleepers in one order and end at the later time" = provide { Clock: TestClock.layer, TestClock: TestClock.layer } in do {
   log <- ok(Ref.new([])),
   forEach([0, 1, 2, 3], (i) ->
     if i == 0 then do { Clock.sleep(10), note(log, 1) }
@@ -59,7 +59,7 @@ test "two concurrent adjusts wake the sleepers in one order and end at the later
   expect(Ref.get(log) == [1, 2] and n == 20)
 }
 
-test "setTime wakes the sleepers due by that time" = provide { Clock: TestClock, TestClock: TestClock } in do {
+test "setTime wakes the sleepers due by that time" = provide { Clock: TestClock.layer, TestClock: TestClock.layer } in do {
   log <- ok(Ref.new([])),
   forEach([0, 1], (i) ->
     if i == 0 then do { Clock.sleep(50), note(log, 1) }
@@ -68,7 +68,7 @@ test "setTime wakes the sleepers due by that time" = provide { Clock: TestClock,
   expect(Ref.get(log) == [1, 50])
 }
 
-test "a sleep of zero or less completes without an adjust" = provide { Clock: TestClock, TestClock: TestClock } in do {
+test "a sleep of zero or less completes without an adjust" = provide { Clock: TestClock.layer } in do {
   Clock.sleep(0),
   Clock.sleep(-3),
   n <- Clock.now(()),

@@ -307,6 +307,10 @@ type layerGraph struct {
 
 func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]localBinding, info func(types.Type) ExprInfo) Expr {
 	layersExpr := c.infer(n.Layers, local, nil)
+	if c.refuseNamespaceLayers(n.Layers) {
+		body := c.infer(n.Body, local, nil)
+		return &Provide{ExprInfo: info(types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, c.freshType())), LayersExpr: layersExpr, Body: body}
+	}
 	layerEntries, layerTail, layersAreRecord := c.recordShape(n.Layers.Info().Span, "provide layers", layersExpr.Info().Type)
 	if layersAreRecord && !types.Equal(c.u.Resolve(layerTail), types.RowEmpty{}) {
 		c.report(n.Layers.Info().Span, "provide", "S18: provide layer record must be closed", layerTail, types.RowEmpty{})
@@ -346,6 +350,7 @@ func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]localBind
 			}
 		}
 	}
+	c.recordProvide(n, graph, body.Info().Type)
 	combined := types.Record(c.composeRows(n.Span, append(layerRequirements, bodyReq)))
 	remaining := c.subtractProvided(n.Body.Info().Span, combined, graph.providers, graph.definitions)
 	result := types.EffectOf(types.Record(remaining), c.composeRows(n.Span, allErrors), bodyValue)
@@ -555,4 +560,29 @@ type serviceInfo struct {
 	// hostFree holds when the default reaches no host: no foreign import, and no
 	// label whose default does. A test builds only such a default (grammar.md S24).
 	hostFree bool
+}
+
+// refuseNamespaceLayers reports S18 for each key of a provide whose value is a bare
+// namespace of a resource module. A namespace used as a value reads the provided
+// module, so its type is an Effect that gives the module's surface, and the layer
+// graph would read the surface's members as labels. It reports true when it found one.
+func (c *Checker) refuseNamespaceLayers(layers syntax.Expr) bool {
+	record, ok := layers.(*syntax.RecordExpr)
+	if !ok {
+		return false
+	}
+	found := false
+	for _, field := range record.Fields {
+		name, isName := field.Value.(*syntax.Name)
+		if !isName {
+			continue
+		}
+		if ns, isNamespace := c.scope.namespaces[name.Text]; isNamespace {
+			if _, resource := c.services[ns.module]; resource {
+				c.report(name.Info().Span, name.Text, "S18: "+name.Text+" alone reads the provided module, and a provide takes a layer: write "+name.Text+"."+moduleLayerField+" for its default layer", nil, nil)
+				found = true
+			}
+		}
+	}
+	return found
 }

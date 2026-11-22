@@ -16,7 +16,7 @@ import "report.quill" as Report
 import "signup.quill" { register, Taken }
 
 test "a new name gets a welcome mail, which the fake outbox keeps" = do {
-  sent <- provide { Mail: Outbox, Outbox: Outbox, Source: GoodSource, Directory: Directory } in do {
+  sent <- provide { Mail: Outbox.layer, Outbox: Outbox.layer, Source: GoodSource.layer, Directory: Directory.layer } in do {
     register("cy"),
     Outbox.messages(())
   },
@@ -24,7 +24,7 @@ test "a new name gets a welcome mail, which the fake outbox keeps" = do {
 }
 
 test "a name the directory knows is taken" = do {
-  outcome <- match (provide { Mail: Outbox, Source: GoodSource, Directory: Directory } in do {
+  outcome <- match (provide { Mail: Outbox.layer, Source: GoodSource.layer, Directory: Directory.layer } in do {
     register("ann"),
     ok("registered")
   }) {
@@ -35,7 +35,7 @@ test "a name the directory knows is taken" = do {
 }
 
 test "the directory loads its names once for every lookup" = do {
-  fetches <- provide { Mail: Outbox, Source: GoodSource, GoodSource: GoodSource, Directory: Directory } in do {
+  fetches <- provide { Mail: Outbox.layer, Source: GoodSource.layer, GoodSource: GoodSource.layer, Directory: Directory.layer } in do {
     register("cy"),
     register("di"),
     GoodSource.count(())
@@ -44,7 +44,7 @@ test "the directory loads its names once for every lookup" = do {
 }
 
 test "lookups that start while the names load wait for that one load" = do {
-  fetches <- provide { Mail: Outbox, Source: SlowSource, SlowSource: SlowSource, Directory: Directory, Clock: TestClock, TestClock: TestClock } in do {
+  fetches <- provide { Mail: Outbox.layer, Source: SlowSource.layer, SlowSource: SlowSource.layer, Directory: Directory.layer, Clock: TestClock.layer, TestClock: TestClock.layer } in do {
     forEach([0, 1, 2], (i) ->
       if i == 0 then register("cy")
       else if i == 1 then register("di")
@@ -56,7 +56,7 @@ test "lookups that start while the names load wait for that one load" = do {
 }
 
 test "a directory that cannot load fails each lookup and tries once" = do {
-  attempts <- provide { Mail: Outbox, Source: DownSource, DownSource: DownSource, Directory: Directory } in do {
+  attempts <- provide { Mail: Outbox.layer, Source: DownSource.layer, DownSource: DownSource.layer, Directory: Directory.layer } in do {
     first <- match (do { register("cy"), ok("registered") }) { Taken { name } -> ok(name), Source.Unavailable { why } -> ok(why) },
     second <- match (do { register("di"), ok("registered") }) { Taken { name } -> ok(name), Source.Unavailable { why } -> ok(why) },
     n <- DownSource.count(()),
@@ -66,20 +66,24 @@ test "a directory that cannot load fails each lookup and tries once" = do {
 }
 
 test "fresh gives the mail label an outbox of its own" = do {
-  sent <- provide { Mail: fresh(Outbox), Outbox: Outbox, Source: GoodSource, Directory: Directory } in do {
+  sent <- provide { Mail: fresh(Outbox.layer), Outbox: Outbox.layer, Source: GoodSource.layer, Directory: Directory.layer } in do {
     register("cy"),
     Outbox.messages(())
   },
   expect(sent == [])
 }
 
-test "a lazy report that nothing reads is never built" = do {
-  sent <- provide { Mail: Outbox, Outbox: Outbox, Report: lazy(Report) } in Outbox.messages(()),
+test "a lazy report that the run does not read is never built" = do {
+  sent <- provide { Mail: Outbox.layer, Outbox: Outbox.layer, Report: lazy(Report.layer) } in do {
+    wanted <- ok(false),
+    summary <- if wanted then Report.summary(()) else ok("none"),
+    Outbox.messages(())
+  },
   expect(sent == [])
 }
 
 test "a lazy report is built at its first read, once" = do {
-  seen <- provide { Mail: Outbox, Outbox: Outbox, Report: lazy(Report) } in do {
+  seen <- provide { Mail: Outbox.layer, Outbox: Outbox.layer, Report: lazy(Report.layer) } in do {
     before <- Outbox.messages(()),
     a <- Report.summary(()),
     b <- Report.summary(()),

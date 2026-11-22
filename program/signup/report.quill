@@ -1,5 +1,5 @@
 -- A daily report. Building it mails the operators, so a provide that may never read
--- it builds it lazily: provide { Report: lazy(Report) } in body.
+-- it builds it lazily: provide { Report: lazy(Report.layer) } in body.
 import "mail.quill" as Mail
 
 reads <- do {

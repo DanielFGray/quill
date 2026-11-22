@@ -10,4 +10,4 @@ import "quill/layer" { lazy }
 import "./resource-module-config.quill" as Config
 
 port : Effect<never, (Config.Missing), int>
-port = provide { Config: lazy(Config) } in Config.current(())
+port = provide { Config: lazy(Config.layer) } in Config.current(())

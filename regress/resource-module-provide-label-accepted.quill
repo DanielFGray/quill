@@ -11,12 +11,12 @@ import "./resource-module-wider-counter.quill" as Wider
 read : unit -> Effect<Counter, never, int>
 read = u -> Counter.bump(())
 
-test "a wider module supplies the counter's label" = provide { Counter: Wider } in do {
+test "a wider module supplies the counter's label" = provide { Counter: Wider.layer } in do {
   n <- read(()),
   expect(n == 1)
 }
 
-test "one provide builds the module once for both labels" = provide { Counter: Wider, Wider: Wider } in do {
+test "one provide builds the module once for both labels" = provide { Counter: Wider.layer, Wider: Wider.layer } in do {
   n <- read(()),
   m <- Wider.peek(()),
   expect(n == m)

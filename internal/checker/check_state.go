@@ -57,6 +57,8 @@ type checkState struct {
 	// and reads as the bool it reports (design.md#predicate-demands).
 	readingPredicate bool
 	activePredicates []types.Predicate
+	// provides holds each provide of the module until refuseUnreadKeys judges its keys.
+	provides []provideUse
 	// members is which top-level values of the module belong to its service, inferred
 	// before any body (design.md#module-members).
 	members moduleMembers

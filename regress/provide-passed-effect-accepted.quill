@@ -1,0 +1,18 @@
+-- quill-regress
+-- id: provide-passed-effect-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: effect-provide-layers
+-- role: must-compile
+-- note: grammar.md S18. onTestClock runs an Effect a caller passes, and its type names both keys in that Effect's R, so the body reads both. provide-passed-effect-unread-rejected names only one.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+
+pub onTestClock : Effect<{ Clock, TestClock | r }, e, a> -> Effect<r, e, a>
+pub onTestClock = run -> provide { Clock: TestClock.layer, TestClock: TestClock.layer } in run
+
+test "the Effect a caller passes reads both keys" = onTestClock(do {
+  TestClock.adjust(5),
+  now <- Clock.now(()),
+  expect(now == 5)
+})

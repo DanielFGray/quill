@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: provide-unread-key-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: provide supplies Clock, and nothing in this provide reads it: delete the key
+-- feature: effect-provide-layers
+-- role: must-reject
+-- note: grammar.md S18. No call in the body reads Clock, and no build reads it, so the key supplies nothing.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+
+test "a fake clock around a body that reads no clock" = provide { Clock: TestClock.layer } in expect(1 + 1 == 2)

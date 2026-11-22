@@ -1,14 +1,18 @@
 -- A source for tests that waits 10 ms of Clock time before it answers, so lookups
 -- that start in that time run while the load is not yet done. It counts its fetches.
+-- Its build reads the provided Clock once, so fetch has Source's type, with no Clock
+-- in R, and a provide builds it on the clock it supplies beside it.
 import "quill/clock" as Clock
 import "source.quill" as Source
 
+clock <- Clock
+
 fetches <- ok(Ref.new(0))
 
-pub fetch : unit -> Effect<Clock, (Source.Unavailable), Array<string>>
+pub fetch : unit -> Effect<never, (Source.Unavailable), Array<string>>
 pub fetch = u -> do {
   ok(Ref.set(fetches, Ref.get(fetches) + 1)),
-  Clock.sleep(10),
+  clock.sleep(10),
   ok(["ann", "bo"])
 }
 

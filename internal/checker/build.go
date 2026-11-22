@@ -99,25 +99,21 @@ func (c *Checker) composeBuild(program *Program, file *syntax.File) {
 // It takes the module's own label out of the R of main and of each test, and marks
 // each one it took it from. A value over the label reads the module's own members
 // through it, and a module's own builders build its default, so they supply the label
-// from that same build. That build reads each label its members capture
-// (design.md#build-captures), so those labels take its place in R. A module with a
+// with the members of that same build as they are. A label a member reads is already
+// in the R of the value over the label (design.md#build-captures). A module with a
 // bodiless member has no default, so its label stays for a provide or the host
 // (design.md#over-label).
 //
 // An entry other than main keeps its binding's type, which importers and tools read,
 // and records only the labels its run reads. Its R is read, never unified: a value
 // whose R is still a variable needs nothing.
-func (c *Checker) settleRuns(program *Program, file *syntax.File) {
+func (c *Checker) settleRuns(program *Program) {
 	supplies := len(c.state.members.bodiless) == 0 && len(c.state.members.overLabel) > 0
-	var captured map[string]types.Type
-	if supplies {
-		_, _, captured = c.moduleSurface(file, program.Bindings)
-	}
 	own := func(typ types.Type) (types.Type, bool) {
 		if !supplies {
 			return typ, false
 		}
-		return c.ownLabelSupplied(typ, captured)
+		return c.ownLabelSupplied(typ)
 	}
 	if program.Main != nil {
 		var mainOwn bool
@@ -166,30 +162,26 @@ func RequirementLabels(typ types.Type) []string {
 	return labels
 }
 
-// ownLabelSupplied is typ, an Effect, with this module's label in its R replaced by
-// the labels in captured, and whether R held the label.
-func (c *Checker) ownLabelSupplied(typ types.Type, captured map[string]types.Type) (types.Type, bool) {
+// ownLabelSupplied is typ, an Effect, with this module's label taken out of its R, and
+// whether R held the label.
+func (c *Checker) ownLabelSupplied(typ types.Type) (types.Type, bool) {
 	r, e, a, ok := c.effectRows(typ)
 	if !ok {
 		return typ, false
 	}
 	var entries []types.Entry
-	held := map[string]bool{}
+	held := false
 	row := c.u.Resolve(r)
 	for extend, ok := row.(types.RowExtend); ok; extend, ok = row.(types.RowExtend) {
-		held[extend.Label] = true
-		if extend.Label != c.file {
+		if extend.Label == c.file {
+			held = true
+		} else {
 			entries = append(entries, types.Entry{Label: extend.Label, Type: extend.Value(), Variance: extend.Variance})
 		}
 		row = c.u.Resolve(extend.Tail())
 	}
-	if !held[c.file] {
+	if !held {
 		return typ, false
-	}
-	for _, label := range slices.Sorted(maps.Keys(captured)) {
-		if !held[label] {
-			entries = append(entries, types.Entry{Label: label, Type: captured[label]})
-		}
 	}
 	return c.u.Resolve(types.EffectOf(types.Record(rowWithTail(entries, row)), e, a)), true
 }
@@ -319,9 +311,14 @@ func DefaultsBuilt(requirements []string, layers []Layer) []Layer {
 // refuseHostDefaultsInTests reports S24 for each label left in a test's R that the
 // test cannot build. A test runs with no host and grants no module, so it builds a
 // fresh default only for a label whose default reaches no host; a provide supplies
-// any other (grammar.md S24, design.md#test-is-an-effect).
-func (c *Checker) refuseHostDefaultsInTests(tests []Test) {
-	for _, test := range tests {
+// any other (grammar.md S24, design.md#test-is-an-effect). A label this module's own
+// build reads is read before any test runs, so no provide in a test reaches it.
+func (c *Checker) refuseHostDefaultsInTests(program *Program) {
+	var built []string
+	if program.Build != nil {
+		built = RequirementLabels(program.Build)
+	}
+	for _, test := range program.Tests {
 		r, _, _, ok := c.effectRows(test.Type)
 		if !ok {
 			continue
@@ -330,7 +327,11 @@ func (c *Checker) refuseHostDefaultsInTests(tests []Test) {
 			if service := c.services[extend.Label]; service.defaultLayer != "" && service.hostFree {
 				continue
 			}
-			c.report(test.Span, test.Name, "S24: test "+strconv.Quote(test.Name)+" needs "+c.labelName(extend.Label)+", and a test runs with no host, so it builds only a default that reaches no host; supply it with provide", nil, nil)
+			supply := "supply it with provide"
+			if slices.Contains(built, extend.Label) {
+				supply = "this module's build reads it before the test runs, so no provide in the test reaches it; read it where the call runs, or test the module from a file that imports it and provides it"
+			}
+			c.report(test.Span, test.Name, "S24: test "+strconv.Quote(test.Name)+" needs "+c.labelName(extend.Label)+", and a test runs with no host, so it builds only a default that reaches no host; "+supply, nil, nil)
 		}
 	}
 }

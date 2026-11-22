@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: module-build-step-clock
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-captures. The build step clock <- Clock reads the provided Clock once, when the module is built, and stamp calls clock.now, so stamp's R holds no Clock: the label is in the R of the build. The cases named module-build-step-* and provide-unread-key-* import it.
+import "quill/clock" as Clock
+
+clock <- Clock
+
+pub stamp : unit -> Effect<never, never, int>
+pub stamp = u -> clock.now(())

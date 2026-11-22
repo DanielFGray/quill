@@ -12,7 +12,7 @@ import (
 // key names a layer, which supplies the labels its record holds. A capital key names
 // the module label it supplies, and its value is the layer that supplies it. Two keys
 // whose values are one layer value share one build, which the run makes once
-// (runtime/js/layer.js), so `provide { Clock: TestClock, TestClock: TestClock }` gives
+// (runtime/js/layer.js), so `provide { Clock: TestClock.layer, TestClock: TestClock.layer }` gives
 // the body one test clock under both labels (design.md#provide-a-module).
 func provideSpecs(entries []types.Entry, resolve func(types.Type) types.Type, span syntax.Span) []layerSpec {
 	specs := make([]layerSpec, 0, len(entries))

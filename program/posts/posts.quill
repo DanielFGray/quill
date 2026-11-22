@@ -110,7 +110,10 @@ notifyCommenters = (postId, commentAuthor) -> {
 pub handle : (sessionId: string, route: Effect<{ session | r }, e, a>) -> Effect<{ sql | r }, (SqlError | Unauthenticated | e), a>
 pub handle = (sessionId, route) -> provide { session: signedIn(sessionId) } in route
 
-main = provide { postgresStores, sql: postgres("postgres://localhost/app") } in ok(())
+-- The router is out of scope, so main serves nothing. A main that serves it provides
+-- the stores around the server, as provide { postgresStores, sql: postgres(url) } in
+-- serve(...); a provide around a body that reads no store is refused (grammar.md S18).
+main = ok(())
 
 -- ---------------------------------------------------------------------------
 -- Tests. Every service is in memory, so these are deterministic and need no
@@ -150,8 +153,7 @@ test "a private post is hidden from other members" = {
 }
 
 test "editing another member's post is not found" = {
-  out <- recording();
-  result <- provide { stores: memoryStores(fixture), session: signedInAs(bo), fakes: out.layer } in
+  result <- provide { stores: memoryStores(fixture), session: signedInAs(bo) } in
     match { changed <- editPost(PostIdOf { value: 1 }, PostUpdate { body: "mine now", privacy: Public }); ok(None) } {
       PostNotFound { id: missing } -> ok(Some { value: missing })
     };

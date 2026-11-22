@@ -11,4 +11,4 @@ import "./resource-module-bodiless-sink.quill" as Sink
 notify : string -> Effect<Mail, never, unit>
 notify = to -> Mail.send(to)
 
-test "a module supplies the label of a module that has no default" = provide { Mail: Sink } in notify("ann")
+test "a module supplies the label of a module that has no default" = provide { Mail: Sink.layer } in notify("ann")

@@ -2,7 +2,7 @@
 -- after that many milliseconds; a sleep of 0 or less completes at once
 -- (design.md#clock-capability). This module's default is the host clock, so a
 -- program that provides nothing reads real time. quill/test_clock is a clock a test
--- moves by hand: provide { Clock: TestClock, TestClock: TestClock } in body.
+-- moves by hand: provide { Clock: TestClock.layer, TestClock: TestClock.layer } in body.
 import runtime {
   Now : unit -> Effect<never, never, int>,
   Sleep : int -> Effect<never, never, unit>

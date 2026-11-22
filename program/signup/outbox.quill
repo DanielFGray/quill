@@ -1,6 +1,6 @@
 -- A mail module for tests: it keeps each message in place of sending it. A test
 -- supplies Mail's label with it and reads the same build through its own label:
--- provide { Mail: Outbox, Outbox: Outbox } in body.
+-- provide { Mail: Outbox.layer, Outbox: Outbox.layer } in body.
 sent <- ok(Ref.new([]))
 
 pub send : (to: string, body: string) -> Effect<never, never, unit>

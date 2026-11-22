@@ -10,4 +10,4 @@ firstDb : Effect<never, never, { db: { getDb: unit -> int } }>
 firstDb = ok({ db: { getDb: ignored -> 1 } })
 secondDb : Effect<never, never, { db: { getDb: unit -> int } }>
 secondDb = ok({ db: { getDb: ignored -> 2 } })
-bad = provide { firstDb, secondDb } in ok(1)
+bad = provide { firstDb, secondDb } in db.getDb(())

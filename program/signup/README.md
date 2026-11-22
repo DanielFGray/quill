@@ -20,13 +20,13 @@ design.md#build-strategies, and the cached-load idiom of design.md#build-failure
 
 ## What the tests show
 
-- **A module is a fake.** `provide { Mail: Outbox, Outbox: Outbox }` supplies
+- **A module is a fake.** `provide { Mail: Outbox.layer, Outbox: Outbox.layer }` supplies
   Mail's label with Outbox's default layer. The two keys name one layer value,
   so the provide builds it once, and the test reads the messages that `register`
   sent.
-- **`fresh(Outbox)`** under Mail is a second build: the Outbox label reads an
+- **`fresh(Outbox.layer)`** under Mail is a second build: the Outbox label reads an
   outbox that holds no messages.
-- **`lazy(Report)`** builds Report at its first read. A body that never reads it
+- **`lazy(Report.layer)`** builds Report at its first read. A body that never reads it
   sends no "report started" mail.
 - **`cached`** in Directory's build step loads the names once for every lookup,
   for lookups that run at the same time, and for a load that fails.

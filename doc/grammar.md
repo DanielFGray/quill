@@ -33,8 +33,8 @@ value without a symbol table. In expressions, a name that starts with a capital
 is a type or a constructor; anything else is a value, a label, or a variable.
 P19h also allows a capitalized foreign value member to declare a namespace, and
 P19p binds a capital name as the namespace of an imported module. Its qualified
-members (P2a) are values, and a namespace alone as a value is its module's default
-layer (S15). A wrong-class name is a lexical
+members (P2a) are values, a namespace alone as a value reads its module (S15), and
+`Ns.layer` is the module's default layer (S37). A wrong-class name is a lexical
 error, not a scope error.
 
 ```
@@ -1563,9 +1563,11 @@ S15  Every name in a braced ImportDecl refers to a `pub` declaration of the targ
      the file whose module has members; any other is rejected, and the report
      quotes the import's path when the namespace names a module with no members
      (design.md#module-label). A namespace alone as a type is
-     rejected (S11). A namespace alone as a value is its module's default layer, so
-     it is accepted only for a module that has a default (design.md#provide-a-module);
-     any other is rejected. `Self` (P19s) in those keys is this file's own module, and
+     rejected (S11). A namespace alone as a value of a resource module reads the
+     provided module: its type is an Effect whose R is the label and whose value
+     is the surface (design.md#build-captures). `Ns.layer` is the module's default
+     layer, and it is rejected for a module that has no default (S11); any other
+     namespace alone as a value is rejected (S11). `Self` (P19s) in those keys is this file's own module, and
      it is accepted only when the module has members. A member whose value reads a
      value whose signature writes `{ Self }`, or a value over the label (S36), is
      rejected, because the surface it reads would hold it.
@@ -1581,10 +1583,11 @@ S18  `provide` requires a closed record of layers. Each layer is an Effect with
      unify. Other R requirements remain, and what remains in main's R and needs
      the host is the host contract (section 4). A lower-case key names a layer, which
      supplies each label its A record holds. A capital key (P44b) names the module
-     label it supplies, and its value is a layer or a namespace, whose module's
-     default is the layer. That value gives one module, which has every member of
+     label it supplies, and its value is a layer, such as `Ns.layer`, the default
+     layer of the module `Ns`. A namespace alone is a read, not a layer, and is
+     rejected. That value gives one module, which has every member of
      the label's surface, each at least as general, and may have more. Keys whose
-     values are one layer value, such as one namespace or one named layer, build it
+     values are one layer value, such as one `Ns.layer` or one named layer, build it
      once in each run of the provide and supply each of their labels with it. Two
      layer values are two builds, also when they give one module, as two calls of a
      layer function are. `fresh(l)` from `quill/layer` is a layer that is never
@@ -1592,7 +1595,12 @@ S18  `provide` requires a closed record of layers. Each layer is an Effect with
      `quill/layer` accepts only a layer whose E is `never`; it builds `l` at the first
      read of its label, in the provide's scope, and a body that never reads the label
      builds nothing for it (design.md#build-strategies). A build that can fail adds
-     its error to the provide's E.
+     its error to the provide's E. A provide builds each layer with its other keys
+     in force. A key whose labels neither the body's R nor another key's layer
+     names is rejected, and the report names where the label was read instead: in
+     the build of a module that the body reads and the provide does not name, or in
+     this module's own build (design.md#unread-key). The tail of the body's R
+     names no label.
 F1   A host member's type holds no Effect, at any position: a result, a parameter, a
      callback, a record field, a returned function, the value of a Promise, or a named
      type's fields. A host member describes a JavaScript value, and Effect is a Quill
@@ -1639,6 +1647,9 @@ S24  A test declaration's body is an Effect whose value is unit. Its error row E
      reaches no host. `quill test` runs each test with no host and grants no
      module, so a label that needs the host and that no `provide` supplies is
      refused at the test, not left to fail when it runs (design.md#test-is-an-effect).
+     A label that this module's own build reads is read before the test body runs,
+     so no `provide` in the test supplies it, and the report says so
+     (design.md#build-captures).
 S25  `expect(c)` takes one argument, a bool. Its type is Effect<never, ExpectFailed,
      unit>, where ExpectFailed is a core error with one field, `message: string`.
      The message is the source text of c, written `expect(<text>) failed`, so a
@@ -1697,8 +1708,13 @@ S36  A value that is not a member and reaches a `pub` member of its own module,
      those members through the module's own label, so `Self` is in its R
      (design.md#over-label). A build step that reads a value over the label is
      refused, because the build makes that label; a build step calls the members
-     directly. The module's own `main` and tests supply the label from their
-     build, so it is not in their R, and the labels the build captures are.
+     directly. A member reads the labels of its calls when it runs, so they are in
+     the R of a value over the label too (design.md#build-captures). The module's
+     own `main` and tests supply the label from their build, with the members as
+     they are, so the label is not in their R.
+S37  A module with a label (S15) exports no value named `layer`, because
+     `Ns.layer` names its default layer (design.md#namespace-imports). A module
+     with no member has no label, and a value of it may be named `layer`.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the

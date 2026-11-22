@@ -8,7 +8,7 @@
 import "quill/layer" { lazy }
 import "./resource-module-counter.quill" as Counter
 
-test "lazy is a layer for a module key" = provide { Counter: lazy(Counter) } in do {
+test "lazy is a layer for a module key" = provide { Counter: lazy(Counter.layer) } in do {
   n <- Counter.bump(()),
   expect(n == 1)
 }

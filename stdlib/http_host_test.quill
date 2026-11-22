@@ -51,7 +51,7 @@ import foreign js global {
 
 -- The echo server answers 201 with the method, the path and the x-quill header it
 -- received, and the request's body as its own.
-test "a request with headers and a body reaches a real server, and its response comes back" = provide { Http: Http } in withServer(echo, port -> scoped(do {
+test "a request with headers and a body reaches a real server, and its response comes back" = provide { Http: Http.layer } in withServer(echo, port -> scoped(do {
   response <- Http.send({
     method: Post,
     url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/echo?q=1",
@@ -66,7 +66,7 @@ test "a request with headers and a body reaches a real server, and its response 
   expect(text == "héllo, wörld")
 }))
 
-test "a GET sends no body, and a 404 is a response, not a failure" = provide { Http: Http } in withServer(echo, port -> scoped(do {
+test "a GET sends no body, and a 404 is a response, not a failure" = provide { Http: Http.layer } in withServer(echo, port -> scoped(do {
   response <- Http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/missing", headers: [], body: None }),
   text <- bodyText(response),
   expect(response.status == 404),
@@ -74,7 +74,7 @@ test "a GET sends no body, and a 404 is a response, not a failure" = provide { H
   expect(text == "")
 }))
 
-test "a refused connection fails with RequestFailed" = provide { Http: Http } in do {
+test "a refused connection fails with RequestFailed" = provide { Http: Http.layer } in do {
   why <- match scoped(do {
     response <- Http.send({ method: Get, url: "http://127.0.0.1:1/", headers: [], body: None }),
     ok("answered")
@@ -89,7 +89,7 @@ test "a refused connection fails with RequestFailed" = provide { Http: Http } in
 -- close is a Promise: a Deferred that only a host event completes reads to the
 -- scheduler as a fiber parked forever. Without the release the close never comes,
 -- and the race ends the wait at 10 s.
-test "the end of the sending scope stops reading the body and closes the connection" = provide { Http: Http, Clock: Clock } in do {
+test "the end of the sending scope stops reading the body and closes the connection" = provide { Http: Http.layer, Clock: Clock.layer } in do {
   served <- makeDeferred(()),
   seen <- withServer(dribble(served), port -> do {
     first <- scoped(do {
@@ -108,7 +108,7 @@ test "the end of the sending scope stops reading the body and closes the connect
 -- 50 ms sleep, so it is interrupted while it waits for headers, and the server sees
 -- the connection close. Without the abort the host finishes the request on its own,
 -- the connection stays open, and the race ends the wait at 2 s.
-test "interrupting a send that waits for headers closes the connection" = provide { Http: Http, Clock: Clock } in do {
+test "interrupting a send that waits for headers closes the connection" = provide { Http: Http.layer, Clock: Clock.layer } in do {
   served <- makeDeferred(()),
   seen <- withServer(silent(served), port -> do {
     lost <- race(do {
@@ -126,7 +126,7 @@ test "interrupting a send that waits for headers closes the connection" = provid
 -- The server writes an event stream in four writes, 20 ms apart, so they arrive as
 -- separate reads: one ends inside a field name, one inside the two bytes of "é",
 -- and the stream ends after its last blank line.
-test "a stream of server-sent events is read from a real server to its end" = provide { Http: Http, Clock: Clock } in withServer(eventStream, port -> scoped(do {
+test "a stream of server-sent events is read from a real server to its end" = provide { Http: Http.layer, Clock: Clock.layer } in withServer(eventStream, port -> scoped(do {
   response <- Http.send({ method: Get, url: "http://127.0.0.1:" ++ Int.toString(port) ++ "/events", headers: [{ name: "Accept", value: "text/event-stream" }], body: None }),
   events <- Stream.collect(Sse.decode(Http.text(response))),
   expect(Http.header(response, "content-type") == Some { value: "text/event-stream" }),

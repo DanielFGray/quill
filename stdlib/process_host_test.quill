@@ -19,38 +19,38 @@ sh = script -> {
 limits : { timeLimit: int, outputCap: int }
 limits = { timeLimit: 30000, outputCap: 8192 }
 
-test "a real process: both outputs, the exit code, and no time-out" = provide { Process: Process, Clock: Clock } in do {
+test "a real process: both outputs, the exit code, and no time-out" = provide { Process: Process.layer, Clock: Clock.layer } in do {
   outcome <- run(sh("printf out; printf err >&2; exit 3"), limits),
   expect(outcome.stdout.text == "out" and outcome.stderr.text == "err"),
   expect(outcome.status == Exited { code: 3 } and not outcome.timedOut)
 }
 
-test "the child sees only the environment the command names" = provide { Process: Process, Clock: Clock } in do {
+test "the child sees only the environment the command names" = provide { Process: Process.layer, Clock: Clock.layer } in do {
   outcome <- run({ program: "/usr/bin/env", args: [], env: Only { vars: [{ name: "QUILL_ONLY", value: "1" }] }, cwd: "/", stdin: "" }, limits),
   expect(outcome.stdout.text == "QUILL_ONLY=1\n")
 }
 
-test "Inherit passes the host's environment" = provide { Process: Process, Clock: Clock } in do {
+test "Inherit passes the host's environment" = provide { Process: Process.layer, Clock: Clock.layer } in do {
   outcome <- run({ program: "/bin/sh", args: ["-c", "test -n \"$PATH\" && printf set"], env: Inherit, cwd: "/", stdin: "" }, limits),
   expect(outcome.stdout.text == "set")
 }
 
-test "stdin reaches the child, and cwd is where it runs" = provide { Process: Process, Clock: Clock } in do {
+test "stdin reaches the child, and cwd is where it runs" = provide { Process: Process.layer, Clock: Clock.layer } in do {
   outcome <- run({ ...sh("cat; pwd"), cwd: "/tmp", stdin: "hello\n" }, limits),
   expect(outcome.stdout.text == "hello\n/tmp\n")
 }
 
-test "a child that exits without reading its input does not end the host" = provide { Process: Process, Clock: Clock } in do {
+test "a child that exits without reading its input does not end the host" = provide { Process: Process.layer, Clock: Clock.layer } in do {
   outcome <- run({ ...sh("exit 0"), stdin: String.repeat("x", 1048576) }, limits),
   expect(outcome.status == Exited { code: 0 })
 }
 
-test "the cap keeps the first bytes of a real output and counts the rest" = provide { Process: Process, Clock: Clock } in do {
+test "the cap keeps the first bytes of a real output and counts the rest" = provide { Process: Process.layer, Clock: Clock.layer } in do {
   outcome <- run(sh("head -c 100000 /dev/zero | tr '\\000' a"), { timeLimit: 30000, outputCap: 10 }),
   expect(outcome.stdout.text == "aaaaaaaaaa" and outcome.stdout.dropped == 99990)
 }
 
-test "a child that a signal ends reports the signal" = provide { Process: Process, Clock: Clock } in do {
+test "a child that a signal ends reports the signal" = provide { Process: Process.layer, Clock: Clock.layer } in do {
   outcome <- run(sh("kill -TERM $$"), limits),
   expect(outcome.status == Signaled { signal: "SIGTERM" } and not outcome.timedOut)
 }
@@ -58,7 +58,7 @@ test "a child that a signal ends reports the signal" = provide { Process: Proces
 -- The grandchild holds stdout open, so the run ends only when the group dies. It
 -- prints its pid first, and the test then asks /proc whether that process is gone
 -- (a zombie counts as gone: it runs nothing and only waits to be reaped).
-test "the time limit kills the whole group, a grandchild too, and keeps what was written" = provide { Process: Process, Clock: Clock } in do {
+test "the time limit kills the whole group, a grandchild too, and keeps what was written" = provide { Process: Process.layer, Clock: Clock.layer } in do {
   outcome <- run(sh("sleep 600 & echo $!; wait"), { timeLimit: 500, outputCap: 8192 }),
   expect(outcome.timedOut and outcome.status == Signaled { signal: "SIGKILL" }),
   pid <- ok(String.trim(outcome.stdout.text)),
@@ -70,7 +70,7 @@ test "the time limit kills the whole group, a grandchild too, and keeps what was
 -- A child that floods its output fills the pipe buffers and never reaches its end,
 -- so only the release closes those pipes. The shell's parent is the host, so
 -- /proc/$PPID/fd lists the host's descriptors.
-test "a run that reaches its time limit lets go of its pipes" = provide { Process: Process, Clock: Clock } in do {
+test "a run that reaches its time limit lets go of its pipes" = provide { Process: Process.layer, Clock: Clock.layer } in do {
   before <- descriptors(()),
   flood <- run(sh("yes"), { timeLimit: 300, outputCap: 16 }),
   after <- descriptors(()),
@@ -78,7 +78,7 @@ test "a run that reaches its time limit lets go of its pipes" = provide { Proces
   expect(before == after)
 }
 
-test "a program that cannot run fails with SpawnFailed" = provide { Process: Process, Clock: Clock } in do {
+test "a program that cannot run fails with SpawnFailed" = provide { Process: Process.layer, Clock: Clock.layer } in do {
   why <- match do {
     outcome <- run({ ...sh(""), program: "/nonexistent/quill-no-such-program" }, limits),
     ok("ran")

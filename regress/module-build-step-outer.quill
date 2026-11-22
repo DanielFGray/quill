@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: module-build-step-outer
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-captures. Outer reads Stamps when it is built, and Stamps reads Clock when it is built, so building Outer reads Clock through Stamps. provide-unread-key-transitive-build-rejected imports it.
+import "./module-build-step-clock.quill" as Stamps
+
+stamps <- Stamps
+
+pub later : unit -> Effect<never, never, int>
+pub later = u -> do {
+  n <- stamps.stamp(()),
+  ok(n + 1)
+}

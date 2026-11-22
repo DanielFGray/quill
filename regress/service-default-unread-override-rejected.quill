@@ -1,0 +1,21 @@
+-- quill-regress
+-- id: service-default-unread-override-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: provide supplies configOverride, and nothing in this provide reads it: clock reads config when its default is built, and its builder builds it outside this provide; supply clock here too, as defaultClock
+-- feature: effect-provide-layers
+-- role: must-reject
+-- note: grammar.md S18, design.md#provide-a-module. main builds clock's default before its body, and that build reads config. The provide inside main supplies config to a body that reads only clock, so the override reaches nothing. The message names the build that read config instead.
+service config : { now: unit -> int }
+service clock : { now: unit -> int } default defaultClock
+
+defaultClock : Effect<{ config: { now: unit -> int } }, never, { clock: { now: unit -> int } }>
+defaultClock = do {
+  hour <- config.now(()),
+  ok({ clock: { now: ignored -> hour } })
+}
+
+configOverride : Effect<never, never, { config: { now: unit -> int } }>
+configOverride = ok({ config: { now: ignored -> 1 } })
+
+main = provide { configOverride } in clock.now(())

@@ -8,7 +8,7 @@
 import "quill/layer" { fresh }
 import "./resource-module-counter.quill" as Counter
 
-test "fresh is a layer for a module key" = provide { Counter: fresh(Counter) } in do {
+test "fresh is a layer for a module key" = provide { Counter: fresh(Counter.layer) } in do {
   n <- Counter.bump(()),
   expect(n == 1)
 }

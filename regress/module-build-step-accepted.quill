@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: module-build-step-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#build-captures, design.md#provide-a-module. Stamps reads Clock when it is built. The provide names Stamps beside the test clock, so it builds Stamps with the test clock in force, and stamp reads the time the test set. cmd/quill TestModuleCallReadsTheClockWhenItRuns runs it.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+import "quill/layer" { lazy }
+import "./module-build-step-clock.quill" as Stamps
+
+test "a provide builds the module it names on its other keys" = provide { Stamps: Stamps.layer, Clock: TestClock.layer, TestClock: TestClock.layer } in do {
+  TestClock.adjust(5),
+  n <- Stamps.stamp(()),
+  expect(n == 5)
+}
+
+test "a lazy key is built on its other keys too" = provide { Stamps: lazy(Stamps.layer), Clock: TestClock.layer, TestClock: TestClock.layer } in do {
+  TestClock.adjust(7),
+  n <- Stamps.stamp(()),
+  expect(n == 7)
+}

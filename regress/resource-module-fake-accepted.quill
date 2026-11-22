@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: resource-modules
 -- role: must-compile
--- note: design.md#provide-a-module, design.md#label-shorthand. A capital key in a record type or a record literal is a module, keyed by identity: { Counter } in a type is the module with its surface. A provide takes a layer for a module's label, or the namespace alone, which is the module's default layer.
+-- note: design.md#provide-a-module, design.md#label-shorthand. A capital key in a record type or a record literal is a module, keyed by identity: { Counter } in a type is the module with its surface. A provide takes a layer for a module's label, such as Counter.layer, the module's default layer.
 import "./resource-module-counter.quill" as Counter
 
 fake : Effect<never, never, { Counter }>
@@ -18,7 +18,7 @@ test "a fake replaces the default" = provide { Counter: fake } in do {
   expect(n == 7)
 }
 
-test "the namespace alone is the default layer" = provide { Counter: Counter } in do {
+test "Counter.layer is the default layer" = provide { Counter: Counter.layer } in do {
   n <- read(()),
   expect(n == 1)
 }

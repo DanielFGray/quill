@@ -66,27 +66,18 @@ func (e *emitter) emitModuleLayerImports() {
 }
 
 // layerValue is the Effect a resource module's default layer ends with: the record
-// of its exported members, keyed by the module, as a provide reads it
-// (design.md#memoized-defaults). It reads each captured label once from its builder,
-// and each member runs under a provide of what it read (design.md#build-captures).
-// It is "null" when the module has no default.
+// of its exported members as they are, keyed by the module, as a provide reads it
+// (design.md#memoized-defaults). A label a member reads is read when the member runs
+// (design.md#build-captures). It is "null" when the module has no default.
 func (e *emitter) layerValue(program *checker.Program) string {
 	if len(program.LayerMembers) == 0 {
 		return "null"
 	}
-	captures := make([]string, len(program.LayerCaptures))
-	for i := range captures {
-		captures[i] = "$captured" + strconv.Itoa(i)
-	}
 	members := make([]string, len(program.LayerMembers))
 	for i, member := range program.LayerMembers {
-		members[i] = e.recordKey(member.Label) + ": " + e.closeOver(member.Label, member.Type, program.LayerCaptures, captures)
+		members[i] = e.recordKey(member.Label) + ": " + member.Label
 	}
-	value := e.use("Succeed") + "({ " + strconv.Quote(e.labelKey(e.modulePath)) + ": { " + strings.Join(members, ", ") + " } })"
-	for i := len(captures) - 1; i >= 0; i-- {
-		value = e.use("FlatMap") + "(" + e.use("Service") + "(" + strconv.Quote(e.labelKey(program.LayerCaptures[i])) + "), (" + captures[i] + ") => " + value + ")"
-	}
-	return value
+	return e.use("Succeed") + "({ " + strconv.Quote(e.labelKey(e.modulePath)) + ": { " + strings.Join(members, ", ") + " } })"
 }
 
 // ownSupplied is body run under its own module's label, as layer, the module's default
@@ -96,26 +87,6 @@ func (e *emitter) layerValue(program *checker.Program) string {
 func (e *emitter) ownSupplied(layer, body string) string {
 	key := strconv.Quote(e.labelKey(e.modulePath))
 	return e.use("FlatMap") + "(" + layer + ", ($own) => " + e.use("Provide") + "(" + body + ", " + key + ", $own[" + key + "]))"
-}
-
-// closeOver is member, of type typ, with each label in labels supplied by the local of
-// the same index in locals wherever the member's Effect runs.
-func (e *emitter) closeOver(member string, typ types.Type, labels, locals []string) string {
-	if len(labels) == 0 {
-		return member
-	}
-	if function, ok := typ.(types.Func); ok {
-		params := make([]string, len(function.Parameters()))
-		for i := range params {
-			params[i] = e.fresh("arg")
-		}
-		list := strings.Join(params, ", ")
-		return "(" + list + ") => " + e.closeOver(member+"("+list+")", function.Result(), labels, locals)
-	}
-	for i, label := range labels {
-		member = e.use("Provide") + "(" + member + ", " + strconv.Quote(e.labelKey(label)) + ", " + locals[i] + ")"
-	}
-	return member
 }
 
 // fieldAccess reads the field label of a record value: `.label`, or `["key"]` for a

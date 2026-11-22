@@ -1,6 +1,6 @@
 -- A clock a test moves by hand, with Clock's members now and sleep and two of its own,
 -- adjust and setTime. A test supplies Clock's label with it and reads both labels from
--- one build: provide { Clock: TestClock, TestClock: TestClock } in body
+-- one build: provide { Clock: TestClock.layer, TestClock: TestClock.layer } in body
 -- (design.md#provide-a-module). Each build is a new clock. Time starts at 0 and passes only in adjust and
 -- setTime: both wait until no fiber is runnable, then wake the sleepers whose
 -- deadline has come, earliest first and in order of registration among equal

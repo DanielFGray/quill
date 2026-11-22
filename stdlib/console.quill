@@ -1,7 +1,7 @@
 -- Writing lines for a person to read is a resource module (design.md#console-capability).
 -- log writes a line to standard output and logError writes one to standard error; in
 -- a browser both go to the developer console. quill/test_console keeps the lines in
--- memory instead: provide { Console: TestConsole, TestConsole: TestConsole } in body.
+-- memory instead: provide { Console: TestConsole.layer, TestConsole: TestConsole.layer } in body.
 import foreign js global {
   writeOut : string -> unit as "console.log",
   writeErr : string -> unit as "console.error"

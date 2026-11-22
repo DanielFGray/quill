@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: provide-unread-key-transitive-build-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: provide supplies Clock, and nothing in this provide reads it: Outer reads Clock when its default is built
+-- feature: effect-provide-layers
+-- role: must-reject
+-- note: grammar.md S18, design.md#provide-a-module. The body reads Outer only. Outer's build reads Stamps, and the build of Stamps reads Clock, so the Clock the test supplies reaches no build. The message names Outer, the module the body reads, since supplying Outer here builds it, and Stamps with it, on this provide's keys.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+import "./module-build-step-outer.quill" as Outer
+
+test "a fake clock around a module whose dependency was built outside it" = provide { Clock: TestClock.layer } in do {
+  n <- Outer.later(()),
+  expect(n == 1)
+}
