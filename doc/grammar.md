@@ -1585,7 +1585,9 @@ S18  `provide` requires a closed record of layers. Each layer is an Effect with
      supplies each label its A record holds. A capital key (P44b) names the module
      label it supplies, and its value is a layer, such as `Ns.layer`, the default
      layer of the module `Ns`. A namespace alone is a read, not a layer, and is
-     rejected. That value gives one module, which has every member of
+     rejected, also through `fresh` or `lazy`, which give back the Effect they take:
+     the checker knows a read by its type, whose R is one module label and whose
+     value holds that module's members. That value gives one module, which has every member of
      the label's surface, each at least as general, and may have more. Keys whose
      values are one layer value, such as one `Ns.layer` or one named layer, build it
      once in each run of the provide and supply each of their labels with it. Two
@@ -1712,9 +1714,10 @@ S36  A value that is not a member and reaches a `pub` member of its own module,
      the R of a value over the label too (design.md#build-captures). The module's
      own `main` and tests supply the label from their build, with the members as
      they are, so the label is not in their R.
-S37  A module with a label (S15) exports no value named `layer`, because
-     `Ns.layer` names its default layer (design.md#namespace-imports). A module
-     with no member has no label, and a value of it may be named `layer`.
+S37  No module exports a value named `layer`, because `Ns.layer` names a
+     module's default layer (design.md#namespace-imports). A module with no member
+     is refused too, so `Ns.layer` has one meaning in every module, and a module
+     that gains a member does not change what its importers' `Ns.layer` names.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the

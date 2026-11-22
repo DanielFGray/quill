@@ -9,5 +9,5 @@
 pub width : string -> int
 pub width = s -> String.length(s)
 
-pub layer : Effect<never, never, { Self }>
-pub layer = ok({ Self: { width: width } })
+pub widthLayer : Effect<never, never, { Self }>
+pub widthLayer = ok({ Self: { width: width } })

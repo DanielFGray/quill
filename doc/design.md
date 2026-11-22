@@ -4321,9 +4321,10 @@ names its module.
    surface>` in every position, and `clock <- Clock` binds the surface ([build
    captures](#build-captures)). `Clock.layer` is the module's default layer, which the
    compiler makes from the module body, and a provide, `fresh` and `lazy` take it
-   ([provide a module](#provide-a-module)). A module with a label cannot export a value
-   named `layer`, because `Ns.layer` already names its default (S37); a module with no
-   member has no label, so its `layer` is an ordinary value. Prior art: Effect 4 gives
+   ([provide a module](#provide-a-module)). No module exports a value named `layer`,
+   because `Ns.layer` names a module's default (S37). A module with no member is
+   refused too, so the name has one meaning in every module, and a module that gains
+   a member does not change what its importers' `Ns.layer` names. Prior art: Effect 4 gives
    a service class a static `layer` field, as in `static readonly layer:
    Layer.Layer<McpServer> = Layer.effect(McpServer)(McpServer.make)` (effect 4.1.4,
    `src/ai/McpServer.ts:1484`; also `src/cluster/MessageStorage.ts:1331` and

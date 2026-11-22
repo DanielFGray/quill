@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -100,6 +101,10 @@ func (c *Checker) defineLayerGraph(specs []layerSpec, kind string) layerGraph {
 		requirements, errors, output, isEffect := c.effectRows(c.u.Resolve(spec.typ))
 		if !isEffect {
 			c.report(spec.span, spec.name, "S18: "+kind+": layer must be an Effect", spec.typ, nil)
+			continue
+		}
+		if module, isRead := c.moduleRead(requirements, output); isRead {
+			c.report(spec.span, spec.name, "S18: "+kind+": the layer for "+c.labelName(spec.name)+" is a read of the provided module "+module+", not a layer: write "+module+"."+moduleLayerField+" for its default layer", nil, nil)
 			continue
 		}
 		definition.errors = errors
@@ -307,10 +312,6 @@ type layerGraph struct {
 
 func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]localBinding, info func(types.Type) ExprInfo) Expr {
 	layersExpr := c.infer(n.Layers, local, nil)
-	if c.refuseNamespaceLayers(n.Layers) {
-		body := c.infer(n.Body, local, nil)
-		return &Provide{ExprInfo: info(types.EffectOf(types.Record(types.RowEmpty{}), types.RowEmpty{}, c.freshType())), LayersExpr: layersExpr, Body: body}
-	}
 	layerEntries, layerTail, layersAreRecord := c.recordShape(n.Layers.Info().Span, "provide layers", layersExpr.Info().Type)
 	if layersAreRecord && !types.Equal(c.u.Resolve(layerTail), types.RowEmpty{}) {
 		c.report(n.Layers.Info().Span, "provide", "S18: provide layer record must be closed", layerTail, types.RowEmpty{})
@@ -562,27 +563,36 @@ type serviceInfo struct {
 	hostFree bool
 }
 
-// refuseNamespaceLayers reports S18 for each key of a provide whose value is a bare
-// namespace of a resource module. A namespace used as a value reads the provided
-// module, so its type is an Effect that gives the module's surface, and the layer
-// graph would read the surface's members as labels. It reports true when it found one.
-func (c *Checker) refuseNamespaceLayers(layers syntax.Expr) bool {
-	record, ok := layers.(*syntax.RecordExpr)
+// moduleRead reports whether a layer's R and value are those of a namespace read,
+// `Ns` used as a value (design.md#namespace-imports): R is one module label and the
+// value holds exactly that module's members. A layer's value is keyed by the labels
+// it gives, and no label is a member's name, so a layer never has this shape. It
+// gives the module's name as this file writes it.
+func (c *Checker) moduleRead(requirements, output types.Type) (string, bool) {
+	row, ok := c.u.Resolve(requirements).(types.RowExtend)
+	if !ok || !types.IsModuleLabel(row.Label) || !types.Equal(c.u.Resolve(row.Tail()), types.RowEmpty{}) {
+		return "", false
+	}
+	service, ok := c.services[row.Label]
 	if !ok {
-		return false
+		return "", false
 	}
-	found := false
-	for _, field := range record.Fields {
-		name, isName := field.Value.(*syntax.Name)
-		if !isName {
-			continue
-		}
-		if ns, isNamespace := c.scope.namespaces[name.Text]; isNamespace {
-			if _, resource := c.services[ns.module]; resource {
-				c.report(name.Info().Span, name.Text, "S18: "+name.Text+" alone reads the provided module, and a provide takes a layer: write "+name.Text+"."+moduleLayerField+" for its default layer", nil, nil)
-				found = true
-			}
+	members, _ := serviceSurface(c.declaredSurface(row.Label, service))
+	record, ok := c.u.Resolve(output).(types.RecordType)
+	if !ok {
+		return "", false
+	}
+	var labels []string
+	for extend, ok := c.u.Resolve(record.Row()).(types.RowExtend); ok; extend, ok = c.u.Resolve(extend.Tail()).(types.RowExtend) {
+		labels = append(labels, extend.Label)
+	}
+	if len(labels) != len(members) {
+		return "", false
+	}
+	for _, member := range members {
+		if !slices.Contains(labels, member.Label) {
+			return "", false
 		}
 	}
-	return found
+	return c.labelName(row.Label), true
 }

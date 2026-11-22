@@ -1,9 +1,0 @@
--- quill-regress
--- id: module-layer-name-pure
--- outcome: ACCEPTED
--- phase: check
--- feature: resource-modules
--- role: must-compile
--- note: grammar.md S37. This module has no member, so it has no label and no default layer, and a value of it may be named layer. module-layer-name-pure-accepted imports it.
-pub layer : int
-pub layer = 3

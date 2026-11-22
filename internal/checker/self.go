@@ -154,36 +154,41 @@ func (c *Checker) refuseSelfWithoutMembers(file *syntax.File, late map[string]bo
 	}
 }
 
-// refuseLayerExport reports S37 for a pub value named `layer` in a module that has a
-// label: an importer writes `Ns.layer` for the module's default layer, so the export
-// could not be named (design.md#provide-a-module).
+// refuseLayerExport reports S37 for a pub value named `layer`: an importer writes
+// `Ns.layer` for a module's default layer, so the name has that one meaning in every
+// module, also in one with no member, which may gain one later
+// (design.md#namespace-imports).
 func (c *Checker) refuseLayerExport(file *syntax.File) {
-	if !c.hasLabel(file) {
-		return
-	}
 	for _, declaration := range file.Declarations[len(c.core):] {
-		var span syntax.Span
+		spans := []syntax.Span{}
 		switch d := declaration.(type) {
 		case *syntax.TypeSig:
-			if !d.Public || d.Name != moduleLayerField {
-				continue
+			if d.Public && d.Name == moduleLayerField {
+				spans = append(spans, d.Span)
 			}
-			span = d.Span
 		case *syntax.ValueDecl:
-			if !d.Public || d.Name != moduleLayerField {
-				continue
+			if d.Public && d.Name == moduleLayerField {
+				spans = append(spans, d.Span)
 			}
-			span = d.Span
 		case *syntax.RecDecl:
-			if !d.Public || d.Name != moduleLayerField {
-				continue
+			if d.Public && d.Name == moduleLayerField {
+				spans = append(spans, d.Span)
 			}
-			span = d.Span
-		default:
-			continue
+		case *syntax.FactDecl:
+			if d.Public && d.Name == moduleLayerField {
+				spans = append(spans, d.Span)
+			}
+		case *syntax.ForeignDecl:
+			for _, member := range d.Members {
+				if d.Public && member.Name == moduleLayerField {
+					spans = append(spans, member.Span)
+				}
+			}
 		}
-		c.report(span, moduleLayerField, "S37: this module has a label, and an importer writes Ns.layer for its default layer, so no value of the module may be named layer; rename it", nil, nil)
-		return
+		if len(spans) > 0 {
+			c.report(spans[0], moduleLayerField, "S37: an importer writes Ns.layer for a module's default layer, so no module exports a value named layer; rename it", nil, nil)
+			return
+		}
 	}
 }
 

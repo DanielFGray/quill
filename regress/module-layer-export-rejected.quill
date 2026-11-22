@@ -2,10 +2,10 @@
 -- id: module-layer-export-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: S37: this module has a label, and an importer writes Ns.layer for its default layer, so no value of the module may be named layer
+-- diagnostic: S37: an importer writes Ns.layer for a module's default layer, so no module exports a value named layer
 -- feature: resource-modules
 -- role: must-reject
--- note: grammar.md S37, design.md#namespace-imports. A module with members gives its importers Ns.layer, its default layer, so a pub value named layer would have two meanings. Effect gives a service a static layer field in the same way.
+-- note: grammar.md S37, design.md#namespace-imports. A module with members gives its importers Ns.layer, its default layer, so a pub value named layer would have two meanings. module-layer-export-pure-rejected is the same rule in a module with no member. Effect gives a service a static layer field in the same way.
 count <- ok(Ref.new(0))
 
 pub bump : unit -> Effect<never, never, int>

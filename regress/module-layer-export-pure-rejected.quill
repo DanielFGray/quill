@@ -1,0 +1,10 @@
+-- quill-regress
+-- id: module-layer-export-pure-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S37: an importer writes Ns.layer for a module's default layer, so no module exports a value named layer
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md S37, design.md#namespace-imports. This module has no member, so it has no default layer, but Ns.layer has one meaning in every module: a module that later gains a member would otherwise change what its importers' Ns.layer names.
+pub layer : int
+pub layer = 3

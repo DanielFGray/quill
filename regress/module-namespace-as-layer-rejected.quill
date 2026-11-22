@@ -2,11 +2,14 @@
 -- id: module-namespace-as-layer-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: S18: TestClock alone reads the provided module, and a provide takes a layer: write TestClock.layer for its default layer
+-- diagnostic: S18: provide: the layer for Clock is a read of the provided module TestClock, not a layer: write TestClock.layer for its default layer
 -- feature: resource-modules
 -- role: must-reject
--- note: design.md#namespace-imports. TestClock alone reads the provided test clock; it is not a layer. A provide takes the module's default layer, TestClock.layer.
+-- note: design.md#namespace-imports, grammar.md S18. TestClock alone reads the provided test clock; it is not a layer. A provide takes the module's default layer, TestClock.layer. module-namespace-fresh-rejected gives the same read to fresh and lazy.
 import "quill/clock" as Clock
 import "quill/test_clock" as TestClock
 
-test "a namespace is not a layer" = provide { Clock: TestClock } in Clock.now(())
+test "a namespace is not a layer" = provide { Clock: TestClock } in do {
+  t <- Clock.now(()),
+  expect(t == 0)
+}
