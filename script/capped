@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Run a command on a bounded share of the machine's CPU, one capped run at a time.
+#
+# The Go suite and the playground gate each take every core they can see, and
+# several agents run them on the same desktop the user works at. A test run must
+# leave the user a responsive machine, so every test entry point runs through
+# this script: script/safe-go-test.sh calls it, and the playground's test and e2e
+# scripts call it.
+#
+# Three limits, each for a different reason:
+# - taskset pins the run to the last QUILL_TEST_CORES cores. Go sets GOMAXPROCS,
+#   and node's os.availableParallelism() returns, the cores a process may run on,
+#   so the test runners size their worker pools to the pin without being told.
+#   The user's work keeps the other cores whole.
+# - A systemd user scope with CPUQuota caps the total, for a child that sizes
+#   itself from the core count instead of the affinity mask. A user scope cannot
+#   set AllowedCPUs (the cpuset controller is not delegated to user@.service),
+#   which is why the pin is taskset and not a scope property.
+# - flock runs one capped command at a time across every agent, so two gates do
+#   not share the pinned cores and each time each other out.
+#
+# QUILL_TEST_CORES sets the share (default: half the cores, at least 1).
+# A nested call (safe-go-test.sh inside a capped gate) runs the command directly.
+set -euo pipefail
+
+[ $# -gt 0 ] || { echo "usage: script/capped <command> [args...]" >&2; exit 2; }
+
+if [ -n "${QUILL_CAPPED:-}" ]; then
+  exec "$@"
+fi
+export QUILL_CAPPED=1
+
+total=$(nproc --all)
+cores=${QUILL_TEST_CORES:-$(( total / 2 > 0 ? total / 2 : 1 ))}
+if [ "$cores" -gt "$total" ]; then cores=$total; fi
+first=$(( total - cores ))
+cpus="$first-$(( total - 1 ))"
+
+# Not /tmp/quill-agents-test.lock: callers that still wrap a run in flock on that
+# file hold it while this script runs, and a second flock on it would deadlock.
+lock=/tmp/quill-capped.lock
+pin=(taskset -c "$cpus" nice -n 19)
+
+if systemd-run --user --scope -q -p CPUQuota=$(( cores * 100 ))% true 2>/dev/null; then
+  exec flock "$lock" systemd-run --user --scope -q -p CPUQuota=$(( cores * 100 ))% "${pin[@]}" "$@"
+fi
+echo "capped: no systemd user scope here; pinning to cores $cpus only" >&2
+exec flock "$lock" "${pin[@]}" "$@"

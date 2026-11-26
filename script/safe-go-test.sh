@@ -28,6 +28,9 @@
 # If you are an agent and you are tempted to run plain `go test`, do not. Run this.
 set -uo pipefail
 
+# Bound the CPU as well as the memory: script/capped says why.
+[ -n "${QUILL_CAPPED:-}" ] || exec "$(dirname "$0")/capped" "$0" "$@"
+
 pkg="${1:?usage: safe-go-test.sh <package> [go test flags...]}"
 shift || true
 

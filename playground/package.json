@@ -6,11 +6,11 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "e2e": "playwright test --config=e2e/playwright.config.ts",
+    "e2e": "../script/capped playwright test --config=e2e/playwright.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src e2e && (cd ../runner-core && oxlint -c ../playground/.oxlintrc.json *.ts)",
     "fmt": "oxfmt src && (cd ../runner-core && oxfmt *.ts)",
-    "test": "vitest run",
+    "test": "../script/capped vitest run",
     "prepare": "effect-tsgo patch --typescript --oxlint"
   },
   "dependencies": {
