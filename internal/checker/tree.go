@@ -251,9 +251,6 @@ type Test struct {
 	Type    types.Type
 	Value   Expr
 	Failure string
-	// SuppliesOwnLabel says the test reads its own module's label through a value over
-	// it, and supplies the label from the build it runs (Entry.SuppliesOwnLabel).
-	SuppliesOwnLabel bool
 }
 
 // Entry is one binding a runner runs by name, and what its run reads besides the
@@ -329,7 +326,10 @@ type Program struct {
 	Foreign        []ForeignBinding // every `import foreign` member, in source order
 	foreignTrusted int
 	// dataShape answers Program.DataShape from the checker that built the program.
-	dataShape     func(types.Apply) (*Derivation, bool)
+	dataShape func(types.Apply) (*Derivation, bool)
+	// label is the label this module gives its importers and its own tests, or nil
+	// when it is not a resource module (labelOfModule).
+	label         *moduleLabel
 	DefaultLayers []Layer
 	HostServices  []HostService
 	// RefinedTypes are the named refined types this module declares. The emitter

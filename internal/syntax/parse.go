@@ -2691,8 +2691,8 @@ func (p *parser) readAtom() (Expr, *Diagnostic) {
 	token := p.token()
 	switch token.Kind {
 	case LowerName, UpperName:
-		if err := p.refuseSelf(token); err != nil {
-			return nil, err
+		if token.Kind == UpperName && token.Text == SelfName {
+			return p.readSelfLayer(token)
 		}
 		p.pos++
 		token = p.qualify(token, true)

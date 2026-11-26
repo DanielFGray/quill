@@ -2487,12 +2487,12 @@ shows in R. So the type of a program lists everything the program can reach.
    would read holds it (S15). A member reads the labels of its calls when it runs
    ([build captures](#build-captures)), so `twice`, which calls `tick` twice, where
    `tick` calls `Clock.now`, has R `Self | Clock`, and an importer that imports the
-   module as `Tick` reads `Tick.twice` at `Tick | Clock`. The module's own `main` and
-   tests supply the label from the build they run (item 3), with the members of that
-   build as they are, so the label leaves their R and nothing takes its place. A test
-   that calls `twice` inside `provide { Clock: TestClock.layer, TestClock:
-   TestClock.layer }` runs on the test clock, as a direct call of `tick` does. A
-   runner's [entry](#run-entry) supplies the label in the same way.
+   module as `Tick` reads `Tick.twice` at `Tick | Clock`. The module's own `main`
+   supplies the label from the build it runs (item 3), with the members of that build
+   as they are, so the label leaves main's R and nothing takes its place. A runner's
+   [entry](#run-entry) supplies the label in the same way. A module's own test calls
+   every pub member through the label, as a value over the label does, so `Self` stays
+   in the test's R ([tests](#test-is-an-effect)).
    Nothing in the source marks a member, because a written mark is a promise that the
    checker would then have to check against the body ([rows are
    inferred](#rows-are-inferred)).
@@ -2527,7 +2527,9 @@ shows in R. So the type of a program lists everything the program can reach.
    outside, `Self` is the module itself, and prints under the importer's name for it:
    after `import "quill/env" as Env`, `Env.testLayer(vars)` has type
    `Effect<never, never, { Env }>`, and `provide { Env: Env.testLayer(vars) }` supplies
-   it. `Self` is a reserved name, valid only as a record key, so it is never a value, a
+   it. `Self` is a reserved name, valid only as a record key and in `Self.layer`, the
+   module's own default layer, which a test of the module provides as an importer
+   provides `Ns.layer` ([tests](#test-is-an-effect)). So it is never a value alone, a
    type, a namespace or an imported name (grammar.md P19s), and a module with no member
    has no label to write (S15). A module does not read its own label whole: a [value
    over the label](#over-label) reads only its members, and an importer reads the
@@ -2574,13 +2576,14 @@ shows in R. So the type of a program lists everything the program can reach.
    run each label that is left in its body's R after every provide, a `provide` builds
    the modules it is given ([layer wiring](#layer-wiring)), and each `test` builds its
    own, so two tests share no state
-   ([tests](#tests)). A module's own `main` and each of its own tests are builders of
-   that module: they build its default before their body, a test builds it fresh, and
-   their direct calls of its members read that build. A [value over the
-   label](#over-label) that they call reads the same build, because they supply their
-   own label from it. A runner that runs another value of the module by name builds
-   it as `main` does ([run entry](#run-entry)). A module whose members have no
-   default cannot call them from its own `main` or tests. By default a build is eager: the builder builds every default in
+   ([tests](#tests)). A module's own `main` is a builder of that module: it builds its
+   default before its body, and its direct calls of the members read that build. A
+   [value over the label](#over-label) that main calls reads the same build, because
+   main supplies its own label from it. A runner that runs another value of the module
+   by name builds it as `main` does ([run entry](#run-entry)). A module whose members
+   have no default cannot call them from its own `main`. A module's own test reads the
+   module as an importer does ([tests](#test-is-an-effect)), so the module's default is
+   one more default the test builds, or a provide supplies. By default a build is eager: the builder builds every default in
    its R before its body starts, in dependency order, as Effect's `provide` builds a
    layer before the effect it provides runs, and releases each build in reverse order
    when its body ends. So no read waits on an eager build, and a reader owns no part of
@@ -2657,13 +2660,12 @@ shows in R. So the type of a program lists everything the program can reach.
    Environment](https://zio.dev/reference/service-pattern/the-three-laws-of-zio-environment));
    a build step is the constructor, and a call is the business logic. Effect reads a
    service in a layer's build with `yield* Clock`
-   ([effect-smol](https://github.com/Effect-TS/effect-smol)). **Stated cost:** a build
-   step runs before any of its module's own tests, so a module that writes `clock <-
-   Clock` cannot test that read on a test clock in its own file. A provide inside the
-   test cannot reach the build, so the checker refuses its Clock key (grammar.md S18)
-   and the test (S24), and both messages say why. The module tests the read from a file
-   that imports it and provides the module and the clock together, as
-   `regress/module-build-step-accepted.quill` does.
+   ([effect-smol](https://github.com/Effect-TS/effect-smol)). A module tests the read
+   on a test clock by providing itself and the clock together, in its own file as
+   `provide { Self: Self.layer, Clock: TestClock.layer } in stamp(())`, or from an
+   importer as `regress/module-build-step-accepted.quill` does. The provide builds the
+   module under its other keys ([layer wiring](#layer-wiring)), as Effect writes
+   `TickLive.pipe(Layer.provide(TestClock))`.
 6. <a id="foreign-is-authority"></a>**Every foreign import in user code is authority.**
    A user module that touches a foreign import is a resource module, so its label in R
    says that the program reaches the host through it. Only the compiler's own
@@ -3561,7 +3563,19 @@ module under test or in a sibling file. A production build emits neither
    records](#provide-over-records)) supplies a fake for the rest, as in Effect's TestClock
    and ZIO's `provide`. A test runs with no host and so grants no module ([host
    contract](#host-contract)). A test needs no mock library: a service is a record of
-   functions.
+   functions. A test in the module under test reads that module as an importer does:
+   it calls each `pub` member through the module's label, as a [value over the
+   label](#over-label) does, so `Self` is one more label in its R, built fresh or
+   supplied by a provide under the same rule. `provide { Self: Self.layer, Clock:
+   TestClock.layer } in stamp(())` builds the module under the test clock, where
+   `Self.layer` is the module's own default layer, as `Ns.layer` is an imported one's
+   ([namespace imports](#namespace-imports)). A test that reads nothing of the module
+   builds nothing of it. So a test reaches only what an importer reaches, and the
+   checker refuses a test that reads a build step or a private member (grammar.md
+   S38); a pure private helper is not a member and stays a direct call. Effect and ZIO
+   test a service in the same way, through its interface, with its layer built under
+   fake dependencies (`TickLive.pipe(Layer.provide(TestClock))` in
+   [Effect](https://github.com/Effect-TS/effect)).
 2. <a id="determinism-by-type"></a>**A run is deterministic when its host contract is
    empty.** Time, randomness, the file system and the network are services that take
    their authority from the host ([clock capability](#clock-capability)). A test that

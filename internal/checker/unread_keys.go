@@ -26,6 +26,9 @@ type provideUse struct {
 	// needs holds each label some key's layer reads when the provide builds it.
 	needs map[string]bool
 	body  types.Type
+	// inTest holds for a provide in a test, which reads its own module as an importer
+	// does; main and the module's values read it from the build main runs.
+	inTest bool
 }
 
 // providedKey is one key of a provide: its label as written, the span of the key, and
@@ -38,7 +41,7 @@ type providedKey struct {
 
 // recordProvide keeps the provide at span for refuseUnreadKeys.
 func (c *Checker) recordProvide(n *syntax.ProvideExpr, graph layerGraph, body types.Type) {
-	use := provideUse{span: n.Layers.Info().Span, supplied: map[string]bool{}, needs: map[string]bool{}, body: body}
+	use := provideUse{span: n.Layers.Info().Span, supplied: map[string]bool{}, needs: map[string]bool{}, body: body, inTest: c.state.typingTest}
 	written := map[string]syntax.Span{}
 	if record, ok := n.Layers.(*syntax.RecordExpr); ok {
 		for _, field := range record.Fields {
@@ -77,7 +80,7 @@ func (c *Checker) refuseUnreadKeys(program *Program) {
 			if len(key.labels) == 0 || slices.ContainsFunc(key.labels, func(label string) bool { return read[label] || use.needs[label] }) {
 				continue
 			}
-			c.report(key.span, key.name, "S18: provide supplies "+key.name+", and nothing in this provide reads it: "+c.readElsewhere(key.labels[0], read, use.supplied, program), nil, nil)
+			c.report(key.span, key.name, "S18: provide supplies "+key.name+", and nothing in this provide reads it: "+c.readElsewhere(key.labels[0], read, use, program), nil, nil)
 		}
 	}
 	c.state.provides = nil
@@ -104,12 +107,13 @@ func (c *Checker) bodyReads(body types.Type) map[string]bool {
 }
 
 // readElsewhere says where label is read instead of in the provide: in the build of a
-// module the body reads, which its builder runs outside the provide, or in this
-// module's own build.
-func (c *Checker) readElsewhere(label string, read, supplied map[string]bool, program *Program) string {
+// module the body reads, which its builder runs outside the provide, or, outside a
+// test, in this module's own build, which main runs before its body. A test reads its
+// own module as an importer does, so the first case names Self there.
+func (c *Checker) readElsewhere(label string, read map[string]bool, use provideUse, program *Program) string {
 	readers := make([]string, 0, len(read))
 	for reader := range read {
-		if !supplied[reader] && reader != c.file {
+		if !use.supplied[reader] && (reader != c.file || use.inTest) {
 			readers = append(readers, reader)
 		}
 	}
@@ -124,8 +128,8 @@ func (c *Checker) readElsewhere(label string, read, supplied map[string]bool, pr
 		}
 		return name + " reads " + c.labelName(label) + " when its default is built, and its builder builds it outside this provide; supply " + name + " here too, as " + layer + ", so its build reads " + c.labelName(label) + " from this provide"
 	}
-	if program.Build != nil && slices.Contains(RequirementLabels(program.Build), label) {
-		return "this module's build reads " + c.labelName(label) + ", and it runs before the body, outside this provide; read " + c.labelName(label) + " where the call runs, or provide this module and " + c.labelName(label) + " together from a file that imports it"
+	if !use.inTest && program.Build != nil && slices.Contains(RequirementLabels(program.Build), label) {
+		return "this module's build reads " + c.labelName(label) + ", and it runs before the body, outside this provide; read " + c.labelName(label) + " where the call runs, or supply Self and " + c.labelName(label) + " together in a test, as provide { Self: Self.layer, " + c.labelName(label) + ": ... }"
 	}
 	return "delete the key"
 }

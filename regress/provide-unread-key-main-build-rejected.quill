@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: provide-unread-key-main-build-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: provide supplies Clock, and nothing in this provide reads it: this module's build reads Clock, and it runs before the body
+-- feature: effect-provide-layers
+-- role: must-reject
+-- note: grammar.md S18, design.md#build-captures. main builds its own module before its body, and the build step clock <- Clock reads Clock there. A provide inside main cannot reach that build, so its Clock key is refused, and the message names the test that can: provide { Self: Self.layer, Clock: TestClock.layer }.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+
+clock <- Clock
+
+pub stamp : unit -> Effect<never, never, int>
+pub stamp = u -> clock.now(())
+
+main = provide { Clock: TestClock.layer } in do {
+  n <- stamp(()),
+  ok(())
+}

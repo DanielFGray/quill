@@ -1,0 +1,44 @@
+-- quill-regress
+-- id: own-test-provides-self-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#test-is-an-effect, design.md#build-captures. The build step clock <- Clock reads Clock once, at build. A test reads its own module as an importer does: provide { Self: Self.layer, Clock: TestClock.layer } builds the module under the test clock, as Effect writes TickLive.pipe(Layer.provide(TestClock)). stamp and twice, a value over the label, read that one build. A test that reads nothing of the module builds nothing of it, and each test builds the module again. cmd/quill TestOwnTestProvidesItsModule runs the tests.
+import "quill/clock" as Clock
+import "quill/test_clock" as TestClock
+
+clock <- Clock
+calls <- ok(Ref.new(0))
+
+pub stamp : unit -> Effect<never, never, int>
+pub stamp = u -> do {
+  t <- clock.now(()),
+  ok(Ref.set(calls, Ref.get(calls) + 1)),
+  ok(t * 100 + Ref.get(calls))
+}
+
+pub twice = u -> do {
+  a <- stamp(()),
+  b <- stamp(()),
+  ok(a + b)
+}
+
+test "a test that reads nothing of the module needs no clock" = expect(1 + 1 == 2)
+
+test "a provide builds the module on the test clock" = provide { Self: Self.layer, Clock: TestClock.layer, TestClock: TestClock.layer } in do {
+  TestClock.adjust(5),
+  n <- twice(()),
+  expect(n == 501 + 502)
+}
+
+test "a member and a value over the label read one build" = provide { Self: Self.layer, Clock: TestClock.layer } in do {
+  a <- stamp(()),
+  b <- twice(()),
+  expect(a * 10 + b == 15)
+}
+
+test "each test builds the module again" = provide { Self: Self.layer, Clock: TestClock.layer } in do {
+  a <- stamp(()),
+  expect(a == 1)
+}

@@ -1,0 +1,19 @@
+-- quill-regress
+-- id: own-test-host-default-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S24: test "reads the module with no provide" needs Self, and a test runs with no host
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md S24, design.md#test-is-an-effect. A test reads its own module as an importer does, so Self is in its R. The module's build reads Clock, whose default reaches the host, so the test does not build the module's default: a provide supplies it, as own-test-provides-self-accepted does.
+import "quill/clock" as Clock
+
+clock <- Clock
+
+pub stamp : unit -> Effect<never, never, int>
+pub stamp = u -> clock.now(())
+
+test "reads the module with no provide" = do {
+  n <- stamp(()),
+  expect(n == 0)
+}

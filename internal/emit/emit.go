@@ -642,7 +642,7 @@ func (e *emitter) file(program *checker.Program, withTests bool) {
 			}
 		}
 	}
-	e.emitBuild(program, built, withTests)
+	e.emitBuild(program, built)
 	if len(program.LayerMembers) > 0 && len(e.built) == 0 {
 		e.str("\nexport const $layer = " + e.layerValue(program) + ";\n")
 	}
@@ -919,20 +919,14 @@ func (e *emitter) emitTests(program *checker.Program, defaults []checker.Layer) 
 	for i, test := range tests {
 		name := "$test" + strconv.Itoa(i)
 		e.str("\n")
-		built := testDefaults(test, defaults)
-		switch {
-		case len(e.built) > 0:
-			e.f("export const %s = %s;\n", name, e.withDefaults(built, fmt.Sprintf("$build(%d)", i+2)))
-		case len(built) == 0 && !test.SuppliesOwnLabel:
+		// A test reads its own module as an importer does, so the module's default
+		// layer is one of the defaults it builds (design.md#test-is-an-effect).
+		if built := testDefaults(test, defaults); len(built) > 0 {
+			e.str("export const " + name + " = " + e.withDefaults(built, e.testText(i, test)) + ";\n")
+		} else {
 			e.str("export const " + name + " = ")
 			e.testEffect(i, test)
 			e.str(";\n")
-		default:
-			body := e.testText("$layer", i, test)
-			if len(built) > 0 {
-				body = e.withDefaults(built, body)
-			}
-			e.str("export const " + name + " = " + body + ";\n")
 		}
 		entries[i] = "  { name: " + strconv.Quote(test.Name) + ", effect: " + name + " },\n"
 	}
@@ -3247,7 +3241,10 @@ func (e *emitter) name(n *checker.Name) (string, int) {
 }
 
 func (e *emitter) referenceName(n *checker.Name) string {
-	if isModuleLayer(n.Declaration) && n.Declaration.Module != e.modulePath {
+	if isModuleLayer(n.Declaration) {
+		if n.Declaration.Module == e.modulePath {
+			return "$layer"
+		}
 		return e.moduleLayerLocal(n.Declaration.Module)
 	}
 	if _, imported := e.valueReferences[n.Declaration]; imported {
@@ -3949,28 +3946,24 @@ func (e *emitter) testEffect(i int, test checker.Test) {
 	e.f(")), (%s) => %s)", testEffect, testEffect)
 }
 
-// testText is the Effect of test as text, run under its own module's label, from
-// layer, when it reads that label (ownSupplied).
-func (e *emitter) testText(layer string, i int, test checker.Test) string {
+// testText is the Effect of test as text (testEffect).
+func (e *emitter) testText(i int, test checker.Test) string {
 	saved := e.w
 	e.w = newWriter(nil)
 	e.testEffect(i, test)
 	body := e.w.text.String()
 	e.w = saved
-	if test.SuppliesOwnLabel {
-		body = e.ownSupplied(layer, body)
-	}
 	return body
 }
 
 // emitBuild writes the module's build as `$build(pick)`: an Effect that runs every
 // build step, makes the values that read them, and then gives main (pick 0), the
-// module's default layer (pick 1) or test pick-2. Each run of it is a fresh build in
-// a fresh Scope for main and each test, so each test starts from new state; the
-// layer takes the Scope of its builder, so each builder of the module's
-// label builds it once, and a release a step registers runs when its builder ends
-// (design.md#build-steps, design.md#memoized-defaults).
-func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, withTests bool) {
+// module's default layer (pick 1) or an entry the build makes. Each run of it is a
+// fresh build in a fresh Scope for main; the layer takes the Scope of its builder, so
+// each builder of the module's label, a test among them, builds it once, and a
+// release a step registers runs when its builder ends (design.md#build-steps,
+// design.md#memoized-defaults).
+func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding) {
 	if len(e.built) == 0 {
 		return
 	}
@@ -3995,15 +3988,11 @@ func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, w
 		e.writeStatements(stmts)
 		e.str("const " + bind.Name + " = yield* " + value + ";\n")
 	}
-	// A builder that supplies its own label reads the members record this build gives
-	// as its layer, so the build binds that record once.
+	// A main that supplies its own label reads the members record this build gives as
+	// its layer, so the build binds that record once.
 	layer := e.layerValue(program)
 	mainOwn := program.Main != nil && program.Entries[0].SuppliesOwnLabel
-	ownSupplied := mainOwn
-	for _, test := range program.Tests {
-		ownSupplied = ownSupplied || (withTests && test.SuppliesOwnLabel)
-	}
-	if ownSupplied {
+	if mainOwn {
 		e.str("const $layerIn = " + layer + ";\n")
 		layer = "$layerIn"
 	}
@@ -4016,22 +4005,8 @@ func (e *emitter) emitBuild(program *checker.Program, built []checker.Binding, w
 		picks = append(picks, "null")
 	}
 	picks = append(picks, layer)
-	if withTests {
-		for i, test := range program.Tests {
-			name := "$testIn" + strconv.Itoa(i)
-			if test.SuppliesOwnLabel {
-				e.str("const " + name + " = " + e.testText(layer, i, test) + ";\n")
-			} else {
-				e.str("const " + name + " = ")
-				e.testEffect(i, test)
-				e.str(";\n")
-			}
-			picks = append(picks, name)
-		}
-	}
-	// An entry the build makes is picked after the tests, so the picks above keep
-	// their indices. A value the build makes is never over the label (composeBuild),
-	// so it needs no own label.
+	// A value the build makes is never over the label (composeBuild), so it needs no
+	// own label.
 	for _, entry := range program.Entries {
 		local := entry.Name
 		if renamed, ok := e.renamedTop[local]; ok {

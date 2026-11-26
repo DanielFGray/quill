@@ -231,9 +231,9 @@ func splitImports(script string) (imports, body string) {
 // gives the variable, and the walk tests the ints there.
 func TestCheckIntTestsGenericForeignResult(t *testing.T) {
 	source := `import foreign js global { items : unit -> Array<a> as "host.value" }
-ints : unit -> Array<int>
-ints = u -> items(())
-test "t" = expect(ints(()) == ints(()))
+ints : Array<int> -> Array<int>
+ints = xs -> xs
+test "t" = expect(ints(items(())) == ints(items(())))
 `
 	assertBoundary(t, source, "globalThis.host = { value: () => [1, 2 ** 53] };", "globalThis.host = { value: () => [1, 2] };", "int result of items out of range: 9007199254740992")
 }

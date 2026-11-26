@@ -2,10 +2,10 @@
 -- id: provide-unread-key-own-build-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: S18: provide supplies Clock, and nothing in this provide reads it: this module's build reads Clock, and it runs before the body
+-- diagnostic: S18: provide supplies Clock, and nothing in this provide reads it: Self reads Clock when its default is built, and its builder builds it outside this provide; supply Self here too, as Self: Self.layer
 -- feature: effect-provide-layers
 -- role: must-reject
--- note: grammar.md S18, design.md#build-captures. The build step clock <- Clock reads Clock when this module is built, which is before its test runs. A provide inside the test cannot reach that build, so its Clock key is refused. A module that reads Clock in a build step tests that read from an importer, as module-build-step-accepted does.
+-- note: grammar.md S18, design.md#build-captures. The build step clock <- Clock reads Clock when this module is built. The test reads the module as an importer does, and builds its default outside the provide, so the provide's Clock key reaches nothing and is refused. The message names the provide that reaches the build, which own-test-provides-self-accepted runs.
 import "quill/clock" as Clock
 import "quill/test_clock" as TestClock
 

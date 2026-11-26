@@ -39,11 +39,12 @@ func (c *Checker) checkBuildStep(d *syntax.BuildStepDecl) Binding {
 	return Binding{Name: d.Name, Type: c.u.Resolve(effect), Value: e}
 }
 
-// composeBuild puts the module's build into each of its own builders. The build is
-// each `name <- effect` (design.md#build-steps). Main and each test run the build
-// before their body, so the `<-` steps' requirements and errors are theirs: a step's
-// error is main's to handle (S4) and enters a test's E, and a step's needs join each
-// builder's R (design.md#build-failure, design.md#memoized-defaults).
+// composeBuild puts the module's build into main, its own builder. The build is each
+// `name <- effect` (design.md#build-steps). Main runs the build before its body, so
+// the `<-` steps' requirements and errors are main's: a step's error is main's to
+// handle (S4), and a step's needs join main's R (design.md#build-failure,
+// design.md#memoized-defaults). The build is also the module's default layer, which
+// a test builds as an importer does (labelOfModule).
 func (c *Checker) composeBuild(program *Program, file *syntax.File) {
 	declarations := file.Declarations[len(c.core):]
 	steps := map[string]bool{}
@@ -88,18 +89,16 @@ func (c *Checker) composeBuild(program *Program, file *syntax.File) {
 	if program.Main != nil {
 		program.Main.Type = c.u.Resolve(built(program.Main.Type))
 	}
-	for i := range program.Tests {
-		program.Tests[i].Type = c.u.Resolve(built(program.Tests[i].Type))
-	}
 }
 
-// settleRuns settles how each run of the module reads it: main, each test, and each
-// entry a runner runs by name (Program.Entries).
+// settleRuns settles how each run of the module reads it: main and each entry a
+// runner runs by name (Program.Entries). A test reads its module as an importer does,
+// so it keeps the label in its R (design.md#test-is-an-effect).
 //
-// It takes the module's own label out of the R of main and of each test, and marks
-// each one it took it from. A value over the label reads the module's own members
-// through it, and a module's own builders build its default, so they supply the label
-// with the members of that same build as they are. A label a member reads is already
+// It takes the module's own label out of the R of main, and marks main when it took
+// it. A value over the label reads the module's own members through it, and main
+// builds the module's default, so it supplies the label with the members of that
+// same build as they are. A label a member reads is already
 // in the R of the value over the label (design.md#build-captures). A module with a
 // bodiless member has no default, so its label stays for a provide or the host
 // (design.md#over-label).
@@ -119,9 +118,6 @@ func (c *Checker) settleRuns(program *Program) {
 		var mainOwn bool
 		program.Main.Type, mainOwn = own(program.Main.Type)
 		program.Entries = append(program.Entries, Entry{Name: "main", Requirements: RequirementLabels(c.u.Resolve(program.Main.Type)), SuppliesOwnLabel: mainOwn})
-	}
-	for i := range program.Tests {
-		program.Tests[i].Type, program.Tests[i].SuppliesOwnLabel = own(program.Tests[i].Type)
 	}
 	built := map[string]bool{}
 	for _, name := range program.Built {
@@ -186,10 +182,11 @@ func (c *Checker) ownLabelSupplied(typ types.Type) (types.Type, bool) {
 	return c.u.Resolve(types.EffectOf(types.Record(rowWithTail(entries, row)), e, a)), true
 }
 
-// refuseCallsWithoutDefault reports S33 where the module's own main or test reaches
-// a member with no default, directly or through a value of the module that does.
-// The module's own builders build its default, and such a module has none: only a
-// provide or the host supplies those members (design.md#bodiless-member).
+// refuseCallsWithoutDefault reports S33 where the module's own main reaches a member
+// with no default, directly or through a value of the module that does. Main builds
+// the module's default, and such a module has none: only a provide or the host
+// supplies those members (design.md#bodiless-member). A test reads the module's
+// label, so S24 asks it for a provide.
 func (c *Checker) refuseCallsWithoutDefault(declarations []syntax.Decl) {
 	reaches := reaching(declarations, c.state.members.bodiless)
 	if len(reaches) == 0 {
@@ -198,17 +195,14 @@ func (c *Checker) refuseCallsWithoutDefault(declarations []syntax.Decl) {
 	for _, declaration := range declarations {
 		var body syntax.Expr
 		var span syntax.Span
-		switch d := declaration.(type) {
-		case *syntax.MainDecl:
-			body, span = d.Body, d.Span
-		case *syntax.TestDecl:
-			body, span = d.Body, d.Span
-		default:
+		d, ok := declaration.(*syntax.MainDecl)
+		if !ok {
 			continue
 		}
+		body, span = d.Body, d.Span
 		for _, ref := range references(body, nil) {
 			if reaches[ref.name] {
-				c.report(span, ref.name, "S33: "+ref.name+" reaches a member with no default, and this module's own main and tests build its default, which it does not have; call it from another module, under a provide that supplies the members", nil, nil)
+				c.report(span, ref.name, "S33: "+ref.name+" reaches a member with no default, and this module's own main builds its default, which it does not have; call it from a test or another module, under a provide that supplies the members", nil, nil)
 				break
 			}
 		}
@@ -311,13 +305,9 @@ func DefaultsBuilt(requirements []string, layers []Layer) []Layer {
 // refuseHostDefaultsInTests reports S24 for each label left in a test's R that the
 // test cannot build. A test runs with no host and grants no module, so it builds a
 // fresh default only for a label whose default reaches no host; a provide supplies
-// any other (grammar.md S24, design.md#test-is-an-effect). A label this module's own
-// build reads is read before any test runs, so no provide in a test reaches it.
+// any other (grammar.md S24, design.md#test-is-an-effect). The test's own module is
+// one more such label.
 func (c *Checker) refuseHostDefaultsInTests(program *Program) {
-	var built []string
-	if program.Build != nil {
-		built = RequirementLabels(program.Build)
-	}
 	for _, test := range program.Tests {
 		r, _, _, ok := c.effectRows(test.Type)
 		if !ok {
@@ -327,11 +317,7 @@ func (c *Checker) refuseHostDefaultsInTests(program *Program) {
 			if service := c.services[extend.Label]; service.defaultLayer != "" && service.hostFree {
 				continue
 			}
-			supply := "supply it with provide"
-			if slices.Contains(built, extend.Label) {
-				supply = "this module's build reads it before the test runs, so no provide in the test reaches it; read it where the call runs, or test the module from a file that imports it and provides it"
-			}
-			c.report(test.Span, test.Name, "S24: test "+strconv.Quote(test.Name)+" needs "+c.labelName(extend.Label)+", and a test runs with no host, so it builds only a default that reaches no host; "+supply, nil, nil)
+			c.report(test.Span, test.Name, "S24: test "+strconv.Quote(test.Name)+" needs "+c.labelName(extend.Label)+", and a test runs with no host, so it builds only a default that reaches no host; supply it with provide", nil, nil)
 		}
 	}
 }

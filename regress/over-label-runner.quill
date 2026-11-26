@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: resource-modules
 -- role: must-compile
--- note: design.md#module-members. twice is not a member: it calls only bump, a member of its own module, so it reads bump through the module's label, and Self is in its R. Its own main and test supply that label from the build they run. The cases named over-label-* import it.
+-- note: design.md#module-members. twice is not a member: it calls only bump, a member of its own module, so it reads bump through the module's label, and Self is in its R. Its own main supplies that label from the build it runs. Its own test reads the label as an importer does and builds the module's default fresh, because the default reaches no host. The cases named over-label-* import it.
 count <- ok(Ref.new(0))
 
 pub bump : unit -> Effect<never, never, int>
@@ -23,7 +23,7 @@ pub twice = u -> do {
 pub fake : int -> Effect<never, never, { Self }>
 fake = k -> ok({ Self: { bump: u -> ok(k) } })
 
-test "the module's own test supplies its label" = do {
+test "the module's own test builds its default fresh" = do {
   n <- twice(()),
   expect(n == 12)
 }

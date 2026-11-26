@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: self-layer-outside-test-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S38: Self.layer is this module's default layer, and only a test writes it
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md S38, design.md#test-is-an-effect. The module's values are its default layer, and main builds it, so only a test, which reads the module as an importer does, names the layer.
+total <- ok(Ref.new(0))
+
+pub count : unit -> Effect<never, never, int>
+pub count = u -> ok(Ref.get(total))
+
+again = Self.layer

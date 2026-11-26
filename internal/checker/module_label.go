@@ -121,12 +121,36 @@ func (c *Checker) importModuleLabel(target string, label *moduleLabel, span synt
 	c.services[target] = service
 }
 
+// importOwnLabel makes this module's own label and default layer known to its tests,
+// as importModuleLabel makes them known to an importer. The layer's type is a copy
+// with variables of its own, as an importer's is, so a provide of the layer does not
+// bind the variables of the members' own types.
+func (c *Checker) importOwnLabel(label *moduleLabel) {
+	if label != nil && label.layer != nil {
+		copied := *label
+		copied.layer = c.u.Instantiate(label.layer)
+		label = &copied
+	}
+	c.importModuleLabel(c.file, label, syntax.Span{})
+}
+
 // memberRead is a use of a member of another resource module: a read of that
 // module's label, as `console.log` reads a service, so the label enters the R of
-// the caller (design.md#module-label). A value over the module's own label reads its
-// own members the same way; every other value of the module calls them directly. A
-// pure export of the module is not in its surface and stays a direct call.
+// the caller (design.md#module-label). A value over the module's own label and a
+// test read its own members the same way; every other value of the module calls them
+// directly. A pure export of the module is not in its surface and stays a direct
+// call. A test reaches no private member and no build step (S38).
 func (c *Checker) memberRead(span syntax.Span, declaration DeclarationID) (Expr, bool) {
+	read, isMember := c.labelRead(span, declaration)
+	if !isMember && c.state.typingTest && declaration.Module == c.file {
+		c.refusePrivateInTest(span, declaration.Name)
+	}
+	return read, isMember
+}
+
+// labelRead is the read of declaration through its module's label, when the label's
+// surface holds it.
+func (c *Checker) labelRead(span syntax.Span, declaration DeclarationID) (Expr, bool) {
 	if declaration.Module == coreModule || (declaration.Module == c.file && !c.state.typingOverLabel) {
 		return nil, false
 	}
@@ -143,6 +167,19 @@ func (c *Checker) memberRead(span syntax.Span, declaration DeclarationID) (Expr,
 		}
 	}
 	return nil, false
+}
+
+// refusePrivateInTest reports S38 when name, which a test of this module reads, is a
+// build step or a private member. A test reads its module as an importer
+// does, through the label, and the label holds the pub members alone
+// (design.md#test-is-an-effect).
+func (c *Checker) refusePrivateInTest(span syntax.Span, name string) {
+	switch {
+	case c.state.members.buildSteps[name]:
+		c.report(span, name, "S38: a test reads its own module as an importer does, through its pub members, and "+name+" is a build step, which only the module's build and members read; test what a pub member gives from it", nil, nil)
+	case c.state.members.members[name]:
+		c.report(span, name, "S38: a test reads its own module as an importer does, through its pub members, and "+name+" is a private member; make it pub, or test it through a pub member that calls it", nil, nil)
+	}
 }
 
 // moduleKey is the identity a module label written as label is keyed by: the
@@ -224,6 +261,9 @@ func (c *Checker) unknownModuleLabel(entry types.Entry) (string, bool) {
 // lazy takes. A module with a member that has no body has no default, so `Ns.layer`
 // gives nothing here and is reported as unbound (namespaceMessage).
 func (c *Checker) moduleValue(n *syntax.Name, info func(types.Type) ExprInfo) (Expr, bool) {
+	if n.Text == syntax.SelfLayer {
+		return c.selfLayer(n, info), true
+	}
 	if ns, ok := c.scope.namespaces[n.Text]; ok {
 		service, resource := c.services[ns.module]
 		if !resource {
@@ -244,6 +284,27 @@ func (c *Checker) moduleValue(n *syntax.Name, info func(types.Type) ExprInfo) (E
 	}
 	id := c.scope.id(service.defaultLayer)
 	return &Name{ExprInfo: info(c.u.OpenPositiveEffects(c.objectFor(id).typ)), Text: service.defaultLayer, Declaration: id}, true
+}
+
+// selfLayer types `Self.layer`, the module's own default layer, as `Ns.layer` gives an
+// importer the same layer. Only a test writes it: a test reads its module as an
+// importer does, and every other value of the module is part of that layer or, as
+// main is, builds it (grammar.md S38).
+func (c *Checker) selfLayer(n *syntax.Name, info func(types.Type) ExprInfo) Expr {
+	unbound := &Name{ExprInfo: info(c.freshType()), Text: n.Text}
+	service, resource := c.services[c.file]
+	switch {
+	case !c.state.typingTest:
+		c.report(n.Span, n.Text, "S38: Self.layer is this module's default layer, and only a test writes it: the module's other values are that layer, and main builds it", nil, nil)
+	case !resource:
+		c.report(n.Span, n.Text, "S15: Self.layer names this module's default layer, and this module has no members, so it has no layer", nil, nil)
+	case service.defaultLayer == "":
+		c.report(n.Span, n.Text, "S11: Self.layer names no default layer, because a pub member of this module has no body; supply Self in a provide with a layer that gives it, as provide { Self: fake } in body", nil, nil)
+	default:
+		id := c.scope.id(service.defaultLayer)
+		return &Name{ExprInfo: info(c.u.OpenPositiveEffects(c.objectFor(id).typ)), Text: service.defaultLayer, Declaration: id}
+	}
+	return unbound
 }
 
 // reachesNoHost reports whether the module's default reaches no host: no member and

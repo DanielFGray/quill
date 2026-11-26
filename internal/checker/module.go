@@ -419,7 +419,7 @@ func checkAll(settings checkSettings, cache *ModuleCache, files []*syntax.File) 
 			source:      file.Source,
 			program:     program,
 			exports:     collectExports(file, program, c),
-			label:       c.labelOfModule(file, program),
+			label:       program.label,
 			publicRow:   publicRow,
 			checker:     c,
 			diagnostics: moduleDiagnostics,

@@ -381,10 +381,12 @@ P19s Self          ::= "Self"
 **`Self`** (P19s) is the UpperName a module writes its own label by, and it is written
 only as a record key: `{ Self }` or `{ Self: Type }` in a record type (P21, P25a), and
 `{ Self: value }` in a record literal (P44b, P45b), as in
-`pub testLayer : Array<Var> -> Effect<never, never, { Self }>`. It is reserved, so the
-parser refuses it in every other place: as a type, a value, a pattern, a part of a
-union R, a declared name, a namespace (P19p) or an imported name (P19c)
-(design.md#self). That the module has members is a check (S15).
+`pub testLayer : Array<Var> -> Effect<never, never, { Self }>`. One value names it:
+`Self.layer` is the module's own default layer, as `Ns.layer` is an imported module's,
+and only a test writes it (S38). It is reserved, so the parser refuses it in every other
+place: as a type, a value alone or with another field, a pattern, a part of a union R,
+a declared name, a namespace (P19p) or an imported name (P19c) (design.md#self). That
+the module has members is a check (S15).
 
 A function is a value binding whose right side is a lambda (P17, P31). There is
 no `def` and no separate function declaration, because a function has no other
@@ -1649,9 +1651,8 @@ S24  A test declaration's body is an Effect whose value is unit. Its error row E
      reaches no host. `quill test` runs each test with no host and grants no
      module, so a label that needs the host and that no `provide` supplies is
      refused at the test, not left to fail when it runs (design.md#test-is-an-effect).
-     A label that this module's own build reads is read before the test body runs,
-     so no `provide` in the test supplies it, and the report says so
-     (design.md#build-captures).
+     A test reads its own module as an importer does, so the module's label is one
+     more label in its R under the same rule (S38).
 S25  `expect(c)` takes one argument, a bool. Its type is Effect<never, ExpectFailed,
      unit>, where ExpectFailed is a core error with one field, `message: string`.
      The message is the source text of c, written `expect(<text>) failed`, so a
@@ -1694,10 +1695,11 @@ S32  A signature with no value after it is a `pub` member with no default
      (design.md#bodiless-member). A private signature with no value is refused at
      the signature, since nothing could supply it, and it gives no type to an
      imported or core name of the same spelling.
-S33  A module's own `main` and each of its own tests build the module's default
-     before their body (design.md#memoized-defaults). A module with a `pub`
-     signature and no value has no default, so its own `main` or test may not
-     reach that member, directly or through a value of the module.
+S33  A module's own `main` builds the module's default before its body
+     (design.md#memoized-defaults). A module with a `pub` signature and no value has
+     no default, so its own `main` may not reach that member, directly or through a
+     value of the module. A test reads the label instead, so a `provide` supplies the
+     member there (S24).
 S35  A top-level value that is not a function, and whose evaluation uses a Ref or a
      Map, calls a foreign member not marked `pure`, or reads a build step (P17i), is
      refused, exported or not (design.md#build-steps). Only a build step makes
@@ -1712,12 +1714,21 @@ S36  A value that is not a member and reaches a `pub` member of its own module,
      refused, because the build makes that label; a build step calls the members
      directly. A member reads the labels of its calls when it runs, so they are in
      the R of a value over the label too (design.md#build-captures). The module's
-     own `main` and tests supply the label from their build, with the members as
-     they are, so the label is not in their R.
+     own `main` supplies the label from its build, with the members as they are, so
+     the label is not in main's R. A test keeps it (S38).
 S37  No module exports a value named `layer`, because `Ns.layer` names a
      module's default layer (design.md#namespace-imports). A module with no member
      is refused too, so `Ns.layer` has one meaning in every module, and a module
      that gains a member does not change what its importers' `Ns.layer` names.
+S38  A test reads its own module as an importer does (design.md#test-is-an-effect).
+     A call of a `pub` member reads the module's label, as in a value over the
+     label (S36), so `Self` is in the test's R, and S24 builds the module's default
+     or asks for a `provide`. A test that names a build step (P17i) or a member that
+     is not `pub` is refused, because the label holds the `pub` members alone; a
+     pure private value is not a member and stays a direct call. `Self.layer`
+     (P19s) is the module's default layer, as `Ns.layer` is an imported module's;
+     a value outside a test that names it is refused, because the module's values
+     are that layer and `main` builds it.
 ```
 
 S4 is the load-bearing one. It is a check, not a convention, and nothing in the

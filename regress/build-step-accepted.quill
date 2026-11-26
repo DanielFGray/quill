@@ -4,13 +4,13 @@
 -- phase: check
 -- feature: resource-modules
 -- role: must-compile
--- note: design.md#build-steps. `count <- ok(Ref.new(0))` runs when the module builds and binds the Ref. bump reads it, and main and each test build the module before their body, so each test starts from a fresh count.
+-- note: design.md#build-steps, design.md#test-is-an-effect. `count <- ok(Ref.new(0))` runs when the module builds and binds the Ref. bump reads it. main builds the module before its body. Each test reads the module as an importer does and builds its default fresh, because that default reaches no host, so each test starts from a fresh count. bump is pub, because a test reaches only pub members (S38).
 error Missed {}
 
 count <- ok(Ref.new(0))
 
-bump : unit -> Effect<never, never, int>
-bump = u -> do {
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
   ok(Ref.set(count, Ref.get(count) + 1)),
   ok(Ref.get(count))
 }

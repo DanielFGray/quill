@@ -130,8 +130,9 @@ process.stdout.write(exit.isSuccess() ? String(exit.value()[0]) : 'failed ' + ex
 
 // TestBuildStepRunsAtEachOwnBuild runs a module whose state is `cell <-
 // ok(Ref.new(0))`, read by its own main and tests. The step runs at each build and
-// not when the module loads, so main and each test start from a fresh cell
-// (design.md#build-steps).
+// not when the module loads, so main and each test, which builds the module's default
+// as an importer does, start from a fresh cell (design.md#build-steps,
+// design.md#test-is-an-effect).
 func TestBuildStepRunsAtEachOwnBuild(t *testing.T) {
 	js, run := emitCheckIntModules(t, quillModule{"count.quill", `cell <- ok(Ref.new(0))
 
@@ -232,10 +233,13 @@ process.stdout.write(lines.join('\n'));`)
 
 // TestValueOverLabelRunsOverEachBuilder runs a value over the label: twice calls its
 // own module's member bump, so it reads bump through the module's label. The module's
-// own main and tests supply that label from the build they run, with a build step
-// (tally) and without one (size), and with a default that captures another module's
-// label (stamp reads Source), which then joins main's R. An importer's provide of a fake that supplies bump
-// alone runs the real twice over the fake (design.md#module-members).
+// own main supplies that label from the build it runs, with a build step (tally) and
+// without one (size), and with a default that captures another module's label (stamp
+// reads Source), which then joins main's R. An own test reads the label as an
+// importer does: it builds tally's default fresh, which reaches no host, and size,
+// which reaches the host, provides its own default. An importer's provide of a fake
+// that supplies bump alone runs the real twice over the fake (design.md#module-members,
+// design.md#test-is-an-effect).
 func TestValueOverLabelRunsOverEachBuilder(t *testing.T) {
 	js, run := emitCheckIntModules(t,
 		quillModule{"tally.quill", `count <- ok(Ref.new(0))
@@ -278,7 +282,7 @@ pub sizePlus = n -> do {
   ok(s + 1)
 }
 
-test "an own test runs sizePlus with no build step" = do {
+test "an own test runs sizePlus over its provided default" = provide { Self: Self.layer } in do {
   n <- sizePlus(0 - 4),
   expect(n == 5)
 }
@@ -342,7 +346,7 @@ process.stdout.write(lines.join('\n'));`)
 		"size main 7",
 		"stamp main 12",
 		"an own test runs twice over a fresh build: ok",
-		"an own test runs sizePlus with no build step: ok",
+		"an own test runs sizePlus over its provided default: ok",
 		"a fake that supplies bump alone runs the real twice: ok",
 		"the default runs the real twice: ok",
 	}, "\n")

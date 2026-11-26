@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: build-step-in-test-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S38: a test reads its own module as an importer does, through its pub members, and greeted is a build step
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md S38, design.md#test-is-an-effect. A test reads its own module as an importer does, and an importer reaches no build step: only the module's build and members read greeted.
+import "quill/console" as Console
+
+greeted <- Console.log("hello")
+
+test "reads the build" = ok(greeted)

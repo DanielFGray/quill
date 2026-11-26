@@ -498,6 +498,11 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 	c.auditStacksafe(file, program)
 	c.auditHostFields(program)
 	c.auditTotality(program)
+	c.composeBuild(program, file)
+	// A test reads its own module as an importer does, so the module's label and
+	// default layer are known before any test is typed (design.md#test-is-an-effect).
+	program.label = c.labelOfModule(file, program)
+	c.importOwnLabel(program.label)
 	// Tests come after the production audits, so a test body cannot be the use
 	// that decides a production type the audit should have reported.
 	for _, d := range file.Declarations {
@@ -505,7 +510,6 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 			program.Tests = append(program.Tests, c.checkTest(test))
 		}
 	}
-	c.composeBuild(program, file)
 	c.refuseUnreadKeys(program)
 	c.settleRuns(program)
 	c.rangePositions(program)
@@ -573,12 +577,17 @@ func (c *Checker) check(file *syntax.File) (*Program, []Diagnostic) {
 
 // checkTest infers one test body against Effect<R, E, unit> (S24). The test builds the
 // defaults its R holds, so R stays open here, and refuseHostDefaultsInTests reads it
-// once every default is known.
+// once every default is known. A test reads its own module as an importer does: a
+// call of a pub member reads the module's label, as in a value over the label, so
+// the module's default is one more default the test builds or a provide supplies
+// (design.md#test-is-an-effect).
 func (c *Checker) checkTest(d *syntax.TestDecl) Test {
 	c.state.activePredicates = nil
 	t := types.EffectOf(types.Record(c.freshRow()), c.freshRow(), types.Unit)
 	c.state.currentBindingName = d.Name
+	c.state.typingTest, c.state.typingOverLabel = true, true
 	e := c.infer(d.Body, nil, t)
+	c.state.typingTest, c.state.typingOverLabel = false, false
 	c.state.currentBindingName = ""
 	c.flow(d.Span, d.Name, t, e.Info().Type, d.Body)
 	c.defaultFieldConstraints()

@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: private-member-in-test-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S38: a test reads its own module as an importer does, through its pub members, and bump is a private member
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md S38, design.md#test-is-an-effect. bump reads module state, so it is a member, and it is not pub, so the module's label does not hold it. A test reads its module through the label, so it calls count, which is pub, or bump becomes pub.
+total <- ok(Ref.new(0))
+
+bump : unit -> Effect<never, never, int>
+bump = u -> do {
+  ok(Ref.set(total, Ref.get(total) + 1)),
+  ok(Ref.get(total))
+}
+
+pub count : unit -> Effect<never, never, int>
+pub count = u -> bump(())
+
+test "calls the private member" = do {
+  n <- bump(()),
+  expect(n == 1)
+}

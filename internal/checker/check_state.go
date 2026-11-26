@@ -27,6 +27,9 @@ type checkState struct {
 	// so a use of the module's own public member reads the label there.
 	overLabel       map[string]bool
 	typingOverLabel bool
+	// typingTest holds while a test body is typed. A test reads its own module as an
+	// importer does, and only a test writes Self.layer (grammar.md S38).
+	typingTest bool
 	// joinOrigins is where each case of a join came from, by the join's open tail
 	// variable and case label.
 	joinOrigins map[string]map[string]syntax.Span

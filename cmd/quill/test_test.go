@@ -128,7 +128,7 @@ func TestSignupProgramTests(t *testing.T) {
 }
 
 // A call of a module's member reads Clock when the call runs, so a provide of the test
-// clock around any caller reaches it: a direct call and a value over the label in the
+// clock around any caller reaches it: a member and a value over the label in the
 // module's own tests, the same calls from an importer, and a module that reads Clock
 // in a build step and that the provide names beside the clock, eagerly or lazily
 // (design.md#build-captures, design.md#provide-a-module). An expect fails on the real
@@ -148,7 +148,7 @@ func TestModuleCallReadsTheClockWhenItRuns(t *testing.T) {
 		t.Fatalf("status %d; output:\n%s", status, out.String())
 	}
 	for _, line := range []string{
-		"module-call-reads-clock-accepted.quill: a direct call reads the provided clock",
+		"module-call-reads-clock-accepted.quill: a member call reads the provided clock",
 		"module-call-reads-clock-accepted.quill: a value over the label reads the provided clock",
 		"module-call-reads-clock-importer-accepted.quill: an importer's call reads the provided clock",
 		"module-call-reads-clock-importer-accepted.quill: an importer's value over the label reads the provided clock",
@@ -158,6 +158,33 @@ func TestModuleCallReadsTheClockWhenItRuns(t *testing.T) {
 	} {
 		if !strings.Contains(out.String(), "ok "+line+"\n") {
 			t.Errorf("no ok line for %q; output:\n%s", line, out.String())
+		}
+	}
+}
+
+// A module that reads Clock in a build step tests that read in its own file: a test
+// reads its module as an importer does, so a provide of Self.layer beside the test
+// clock builds the module on the test clock. A member and a value over the label read
+// that one build, a test that reads nothing of the module needs no clock, and each
+// test builds the module again (design.md#test-is-an-effect).
+func TestOwnTestProvidesItsModule(t *testing.T) {
+	requireNode(t)
+	var out bytes.Buffer
+	status, err := runTests([]string{"../../regress/own-test-provides-self-accepted.quill"}, runtimePath, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != 0 {
+		t.Fatalf("status %d; output:\n%s", status, out.String())
+	}
+	for _, name := range []string{
+		"a test that reads nothing of the module needs no clock",
+		"a provide builds the module on the test clock",
+		"a member and a value over the label read one build",
+		"each test builds the module again",
+	} {
+		if !strings.Contains(out.String(), "ok own-test-provides-self-accepted.quill: "+name+"\n") {
+			t.Errorf("no ok line for %q; output:\n%s", name, out.String())
 		}
 	}
 }
