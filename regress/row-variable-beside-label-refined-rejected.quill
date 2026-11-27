@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: row-variable-beside-label-refined-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: this value must imply int where n -> n > 3
+-- feature: modules
+-- role: must-reject
+-- note: design.md#union-joins. Passing an Effect through a row variable keeps M's refined parameter: a plain int from Counter.bump given for take's xs is still refused.
+import "./module-refined-surface.quill" as M
+import "./resource-module-counter.quill" as Counter
+
+k : Effect<Counter | r, e, a> -> Effect<Counter | r, e, a>
+k = x -> x
+
+passed = k({ n <- Counter.bump(()); M.take(n, n) })

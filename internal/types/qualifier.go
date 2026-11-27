@@ -304,7 +304,11 @@ func (u *Unifier) expandPending(name string) {
 
 // Unqualified is t with its bindings followed and every slot removed: the bare shape
 // (section 3.1). A join unifies the shapes of its siblings this way, and the slots of its
-// result are the edges' business (section 3.2).
+// result are the edges' business (section 3.2). The requirement row of an Effect or a
+// Layer keeps its slots: it names each module by the one surface the module declares,
+// refinements included, so two requirement rows unify exactly, and a row variable there
+// takes a surface whole, never a copy with its refinements left out
+// (design.md#union-joins).
 func (u *Unifier) Unqualified(t Type) Type {
 	m := &typeMapper{nodes: map[scopedKey]Type{}, strip: true}
 	m.variable = func(v Type) Type { return u.resolve(v, m.mapType) }
@@ -385,7 +389,7 @@ func isQVar(q Qualifier) bool {
 }
 
 // Join is the join of two siblings (section 3.2). Their shapes unify with every slot left
-// out. When neither sibling holds a slot, the join is that shape and edges is false.
+// out but a requirement row's (Unqualified). When neither sibling holds a slot, the join is that shape and edges is false.
 // Otherwise the result is the shape with a fresh qualifier variable at every position
 // where either sibling holds one, and edges is true: the caller adds the edge from each
 // sibling to the result with Flow. A variable the shapes' unification bound, at a
@@ -394,12 +398,6 @@ func isQVar(q Qualifier) bool {
 // left out, and its sources are whatever later flows into it.
 func (u *Unifier) Join(a, b Type) (result Type, edges bool, err error) {
 	j := joiner{u: u}
-	// A requirement row names each service by the one surface it declares, so two
-	// Effects meet at their requirements exactly: no refinement of a surface is
-	// widened by the join (design.md#union-joins).
-	if err := u.unifyRequirements(a, b); err != nil {
-		return nil, false, err
-	}
 	plain := !u.HoldsSlot(a) && !u.HoldsSlot(b)
 	if err := u.unifyShapes(a, b, &j.bound); err != nil {
 		return nil, false, err
@@ -418,19 +416,8 @@ func (u *Unifier) Join(a, b Type) (result Type, edges bool, err error) {
 	return result, true, nil
 }
 
-// unifyRequirements unifies the requirement rows of two Effects, or of two Layers,
-// with their slots kept. It does nothing unless a and b have one such constructor.
-func (u *Unifier) unifyRequirements(a, b Type) error {
-	ra, _, _, okA := RowParts(u.Head(a))
-	rb, _, _, okB := RowParts(u.Head(b))
-	if !okA || !okB || !sameCon(u.Head(a).(Apply).Con, u.Head(b).(Apply).Con) {
-		return nil
-	}
-	return u.Unify(ra, rb)
-}
-
 // Subtype makes actual a subtype of expected (sections 3.1 and 3.2): their shapes unify
-// with every slot left out, and Flow adds the edges between their slots at site. A
+// with every slot left out but a requirement row's (Unqualified), and Flow adds the edges between their slots at site. A
 // variable the shapes' unification bound, at a position the other side holds a slot in,
 // is given that side's slots, each with a fresh qualifier variable: it was unified with
 // the other side's shape, and the edges Flow then adds relate it to that side's

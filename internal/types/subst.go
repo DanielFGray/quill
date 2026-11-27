@@ -721,8 +721,16 @@ func (m *typeMapper) mapType(t Type) Type {
 		out := Apply{Con: node.Con, Args: make([]Type, len(node.Args))}
 		copied := memo(out)
 		saved := m.polarity
+		_, _, _, work := RowParts(node)
 		for i, child := range polarizedChildren(node, saved) {
 			m.polarity = child.polarity
+			if work && i == 0 && m.strip {
+				// A requirement row keeps its slots when the rest is stripped (Unqualified).
+				m.strip = false
+				out.Args[i] = m.mapType(child.typ)
+				m.strip = true
+				continue
+			}
 			out.Args[i] = m.mapType(child.typ)
 		}
 		m.polarity = saved

@@ -1,0 +1,14 @@
+-- quill-regress
+-- id: row-variable-beside-label-refined-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: modules
+-- role: must-compile
+-- note: design.md#union-joins. A requirement row names each module by its one surface, refinements included, so a row variable beside another label takes M's surface whole: k passes an Effect that reads Counter and M, whose take has a refined parameter, and 5 meets it.
+import "./module-refined-surface.quill" as M
+import "./resource-module-counter.quill" as Counter
+
+k : Effect<Counter | r, e, a> -> Effect<Counter | r, e, a>
+k = x -> x
+
+passed = k({ n <- Counter.bump(()); M.take(n, 5) })
