@@ -123,6 +123,18 @@ func TestPipeAndCaptureRejectedShapes(t *testing.T) {
 	}
 }
 
+// A right side that is not a call is named where it starts, not at the token after it,
+// which a multi-line right side leaves lines away.
+func TestPipeNotACallNamesTheRightSide(t *testing.T) {
+	_, diagnostics := syntax.Parse("bad.quill", "y = f |> ({\n  a: 1,\n  b: 2\n})\nz = 1\n")
+	if len(diagnostics) == 0 {
+		t.Fatal("accepted, want an error")
+	}
+	if d := diagnostics[0]; !strings.Contains(d.Message, "right side of |> must be a call") || d.Token.Span.Start.Line != 1 || d.Token.Text != "(" {
+		t.Fatalf("diagnostic = %q at line %d on %q, want the pipe error on the ( of line 1", d.Message, d.Token.Span.Start.Line, d.Token.Text)
+	}
+}
+
 func emitSource(t *testing.T, source string) string {
 	t.Helper()
 	file, parseErrors := syntax.Parse("prog.quill", source)

@@ -2592,12 +2592,15 @@ func (p *parser) readPipeCallee() (Expr, *Diagnostic) {
 // The call's span starts at the piped value, so a diagnostic points at the whole
 // `1 |> other(_)` and a chain `a |> f() |> g()` spans from `a`.
 func (p *parser) readPipeRHS(left Expr) (Expr, *Diagnostic) {
+	// A right side that is not a call is named at its first token: the token after it
+	// can be lines away, past a parenthesized or braced right side.
+	start := p.token()
 	callee, err := p.readPipeCallee()
 	if err != nil {
 		return nil, err
 	}
 	if p.token().Kind != LParen {
-		return nil, p.fail("P37 Pipe", "the right side of |> must be a call, like f(args)")
+		return nil, p.failAt(start, "P37 Pipe", "the right side of |> must be a call, like f(args)")
 	}
 	args, hole, _, err := p.readArguments()
 	if err != nil {
