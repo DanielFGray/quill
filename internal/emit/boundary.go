@@ -188,11 +188,11 @@ func (e *emitter) applicationNeed(who guardSubject, t types.Apply) need {
 	if element, isArray := types.ArrayElement(t); isArray {
 		return e.componentNeed(who, element)
 	}
-	if _, _, success, isEffect := types.EffectParts(t); isEffect {
+	if _, _, success, isWork := types.RowParts(t); isWork {
 		return e.lifted(e.need(who, success))
 	}
-	// A shape beyond the array and the Effect carries no fact test, so a type that states a
-	// fact there stays refused.
+	// A shape beyond the array, the Effect and the Layer carries no fact test, so a type
+	// that states a fact there stays refused.
 	if !who.ints || who.facts && e.hasTestableFact(t) {
 		return needNone
 	}
@@ -212,7 +212,7 @@ func (e *emitter) applicationNeed(who guardSubject, t types.Apply) need {
 	return e.joinNeeds(who, dataFieldTypes(derivation))
 }
 
-// lifted is the need of an Effect or Promise whose value has the need n: the guard maps over
+// lifted is the need of an Effect, a Layer or a Promise whose value has the need n: the guard maps over
 // the container, which is a new value whenever the value inside needs anything.
 func (e *emitter) lifted(n need) need {
 	if n == needNone {
@@ -286,7 +286,7 @@ func (e *emitter) refuseUntestedFact(who guardSubject, t types.Type) {
 		if _, isArray := types.ArrayElement(t); isArray {
 			return
 		}
-		if _, _, _, isEffect := types.EffectParts(t); isEffect {
+		if _, _, _, isWork := types.RowParts(t); isWork {
 			return
 		}
 	}
@@ -295,7 +295,7 @@ func (e *emitter) refuseUntestedFact(who guardSubject, t types.Type) {
 	}
 }
 
-// applicationGuard builds the guard of an array, an Effect or Promise, an Option, a tuple, or a
+// applicationGuard builds the guard of an array, an Effect, a Layer or a Promise, an Option, a tuple, or a
 // declared data type, whose need is n.
 func (e *emitter) applicationGuard(who guardSubject, t types.Apply, n need, value string, names guardScope) (string, bool) {
 	inner := func(component types.Type) (string, bool) { return e.componentGuard(who, component, names) }
@@ -310,12 +310,18 @@ func (e *emitter) applicationGuard(who guardSubject, t types.Apply, n need, valu
 		item := e.temp("i")
 		return "(" + value + ") => { for (const " + item + " of " + value + ") (" + guard + ")(" + item + "); return " + value + "; }", true
 	}
-	if _, _, success, isEffect := types.EffectParts(t); isEffect {
+	if _, _, success, isWork := types.RowParts(t); isWork {
 		guard, ok := e.boundaryGuard(who, success, names)
 		if !ok {
 			return "", false
 		}
-		return "(" + value + ") => " + e.use("Map") + "(" + value + ", " + guard + ")", true
+		// A Layer is mapped by its own strategy, so a fresh or lazy layer stays one
+		// (runtime/js/layer.js MapLayer).
+		mapper := "Map"
+		if _, _, _, isLayer := types.LayerParts(t); isLayer {
+			mapper = "MapLayer"
+		}
+		return "(" + value + ") => " + e.use(mapper) + "(" + value + ", " + guard + ")", true
 	}
 	if checker.IsPromise(t) {
 		guard, ok := e.boundaryGuard(who, t.Args[0], names)

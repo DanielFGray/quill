@@ -1990,7 +1990,7 @@ one.
      and `isOwner` in the memory layer. It lists five: the in-memory `select` as well, for the reason above.
    - **Checked run.** `quill build -checked` tests each assumed result whose predicate is
      pure ([checked run](#checked-run)). A bodiless fact cannot be tested at run time. That
-     is a stated limit: for it the list is the whole audit. The test reads the declared type of the `assume`d binding or foreign member and wraps its value (a function's result, a record field, an array element, an Effect's value). A named refined type that the module declares is tested by the type's own predicate (`Day.holds`) where the declared type holds it in a result. A fact with a body, written in a declared type, is not tested yet: the checker hands emit no expanded, typed predicate for it, so a checked build refuses the module and names the fact. Two more shapes are refused in a checked build, each by name: the expression form `assume(value, P)` when P holds a conjunct a run could test (the checker drops the call, so emit cannot wrap it), and an `assume`d binding emitted as a shared loop (a linear array worker), where the wrapper has no place to stand. A release build emits both unchanged.
+     is a stated limit: for it the list is the whole audit. The test reads the declared type of the `assume`d binding or foreign member and wraps its value (a function's result, a record field, an array element, an Effect's value, the members a Layer gives). A named refined type that the module declares is tested by the type's own predicate (`Day.holds`) where the declared type holds it in a result. A fact with a body, written in a declared type, is not tested yet: the checker hands emit no expanded, typed predicate for it, so a checked build refuses the module and names the fact. Two more shapes are refused in a checked build, each by name: the expression form `assume(value, P)` when P holds a conjunct a run could test (the checker drops the call, so emit cannot wrap it), and an `assume`d binding emitted as a shared loop (a linear array worker), where the wrapper has no place to stand. A release build emits both unchanged.
 4. <a id="any-implementation-valid"></a>**Any implementation that satisfies a service's
    surface is valid.** A service whose surface states a fact needs no owning module for
    its layers. A bodiless fact is the exception: only its declaring module may state it in a service result ([item 2, Owner](#module-facts-two-kinds)). A fake cannot forge the fact, because its body must produce the refined
@@ -2374,7 +2374,11 @@ gives A, the members of the module it supplies. Layer is a core type with Effect
 parameters and variances, and it does not unify with Effect, so a provide tells a layer
 from a read of a module by its type. At run time a layer is an Effect that gives A, so
 the memo by the layer value, `fresh` and `lazy` work on it unchanged ([build
-strategies](#build-strategies)). The parameters keep the order of Quill's
+strategies](#build-strategies)). A map over its members does not: the memo and `fresh`
+know a layer by its identity, and a lazy layer gives a cell, not the members. So the
+runtime maps a layer with `MapLayer`, which keeps a fresh layer fresh and gives a lazy
+one a cell over the mapped layer, and a checked build guards an assumed layer this way
+([checked run](#checked-run)). The parameters keep the order of Quill's
 `Effect<R, E, A>`, not that of Effect's `Layer<ROut, E, RIn>`
 ([`Layer.ts`](https://github.com/Effect-TS/effect/blob/effect%404.1.4/packages/effect/src/Layer.ts#L56), effect 4.1.4), which serves TypeScript's
 default parameters, and A is the members, not a union of tags.

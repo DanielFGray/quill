@@ -23,7 +23,7 @@ regress/assume-expression-record-field-accepted.quill assume=1
 regress/assume-expression-value-term-accepted.quill assume=1
 regress/assume-foreign-owned-accepted.quill assume=2
 regress/assume-layer-accepted.quill assume=1
-regress/assume-layer-effect-accepted.quill assume=1 checked-refused=1
+regress/assume-layer-effect-accepted.quill assume=1
 regress/assume-named-result-accepted.quill assume=1
 regress/emit-foreign-members.quill foreign-trust=11
 regress/foreign-binding-let-argument.quill foreign-trust=1

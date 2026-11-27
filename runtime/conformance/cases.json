@@ -7805,6 +7805,253 @@
       }
     },
     {
+      "name": "a mapped layer under two keys builds once and gives the mapped members",
+      "why": "A checked build guards an assumed layer's members by mapping the layer (design.md#checked-run). The mapped layer is one value, so a provide builds it once under both keys.",
+      "effects": {
+        "layer": {
+          "tag": "mapLayer",
+          "of": {
+            "tag": "note",
+            "name": "build",
+            "then": {
+              "tag": "succeed",
+              "value": 5
+            }
+          },
+          "with": {
+            "tag": "add",
+            "of": {
+              "tag": "arg"
+            },
+            "by": 1
+          }
+        }
+      },
+      "program": {
+        "tag": "provideLayers",
+        "layers": [
+          {
+            "key": "a",
+            "of": {
+              "tag": "effect",
+              "name": "layer"
+            }
+          },
+          {
+            "key": "b",
+            "of": {
+              "tag": "effect",
+              "name": "layer"
+            }
+          }
+        ],
+        "of": {
+          "tag": "all",
+          "concurrency": "sequential",
+          "effects": [
+            {
+              "tag": "service",
+              "key": "a"
+            },
+            {
+              "tag": "service",
+              "key": "b"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          6,
+          6
+        ],
+        "order": [
+          "build"
+        ]
+      }
+    },
+    {
+      "name": "a mapped fresh layer still builds once for each key",
+      "why": "Mapping a fresh layer keeps it fresh, so a checked build's guard does not make two keys share one build.",
+      "effects": {
+        "layer": {
+          "tag": "mapLayer",
+          "of": {
+            "tag": "fresh",
+            "of": {
+              "tag": "note",
+              "name": "build",
+              "then": {
+                "tag": "succeed",
+                "value": 5
+              }
+            }
+          },
+          "with": {
+            "tag": "add",
+            "of": {
+              "tag": "arg"
+            },
+            "by": 1
+          }
+        }
+      },
+      "program": {
+        "tag": "provideLayers",
+        "layers": [
+          {
+            "key": "a",
+            "of": {
+              "tag": "effect",
+              "name": "layer"
+            }
+          },
+          {
+            "key": "b",
+            "of": {
+              "tag": "effect",
+              "name": "layer"
+            }
+          }
+        ],
+        "of": {
+          "tag": "all",
+          "concurrency": "sequential",
+          "effects": [
+            {
+              "tag": "service",
+              "key": "a"
+            },
+            {
+              "tag": "service",
+              "key": "b"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          6,
+          6
+        ],
+        "order": [
+          "build",
+          "build"
+        ]
+      }
+    },
+    {
+      "name": "a mapped lazy layer that nothing reads is never built",
+      "why": "Mapping a lazy layer keeps it lazy: the map gives a cell over the mapped inner layer, which builds only at a read.",
+      "program": {
+        "tag": "provideLayers",
+        "layers": [
+          {
+            "key": "svc",
+            "of": {
+              "tag": "mapLayer",
+              "of": {
+                "tag": "lazy",
+                "of": {
+                  "tag": "note",
+                  "name": "build",
+                  "then": {
+                    "tag": "succeed",
+                    "value": 5
+                  }
+                }
+              },
+              "with": {
+                "tag": "add",
+                "of": {
+                  "tag": "arg"
+                },
+                "by": 1
+              }
+            }
+          }
+        ],
+        "of": {
+          "tag": "succeed",
+          "value": 0
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": 0,
+        "order": []
+      }
+    },
+    {
+      "name": "a mapped lazy layer gives the mapped members at its first read, built once",
+      "why": "The cell of a mapped lazy layer builds the inner layer at the first read and gives its members through the map. A second read waits on that one build.",
+      "program": {
+        "tag": "provideLayers",
+        "layers": [
+          {
+            "key": "svc",
+            "of": {
+              "tag": "mapLayer",
+              "of": {
+                "tag": "lazy",
+                "of": {
+                  "tag": "note",
+                  "name": "build",
+                  "then": {
+                    "tag": "succeed",
+                    "value": 5
+                  }
+                }
+              },
+              "with": {
+                "tag": "add",
+                "of": {
+                  "tag": "arg"
+                },
+                "by": 1
+              }
+            }
+          }
+        ],
+        "of": {
+          "tag": "flatMap",
+          "of": {
+            "tag": "note",
+            "name": "before"
+          },
+          "then": {
+            "return": {
+              "tag": "all",
+              "concurrency": "sequential",
+              "effects": [
+                {
+                  "tag": "service",
+                  "key": "svc"
+                },
+                {
+                  "tag": "service",
+                  "key": "svc"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "expected": {
+        "kind": "success",
+        "value": [
+          6,
+          6
+        ],
+        "order": [
+          "before",
+          "build"
+        ]
+      }
+    },
+    {
       "name": "Effect cached: a run that interrupts itself is not kept",
       "why": "An interrupted exit is never kept, also when the run interrupts itself, so the next caller runs the effect again.",
       "source": {

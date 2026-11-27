@@ -1,5 +1,6 @@
 import { Ok } from './cause.js';
-import { FlatMap, Succeed, Sync } from './effect.js';
+import { FlatMap, Map as MapEffect, Succeed, Sync } from './effect.js';
+import { LazyCell } from './scope.js';
 
 // A provide builds each layer value once, however many labels it supplies, so
 // `provide { Clock: x, TestClock: x }` gives one clock under both labels
@@ -44,4 +45,20 @@ function LayerOf(effect) {
   return effect;
 }
 
-export { LayerMemo, Built, Fresh, LayerOf };
+// MapLayer is layer with f applied to the members its build gives, built by layer's own
+// strategy. A fresh layer stays fresh, so each key still gets its own build. A lazy
+// layer gives a LazyCell, not the members, and the cell is new and unread each time the
+// layer runs, so the map gives a cell over the mapped inner layer, which still builds at
+// its first read. A checked build guards an assumed layer's members this way
+// (design.md#checked-run).
+function MapLayer(layer, f) {
+  const mapped = MapEffect(layer, (built) => built instanceof LazyCell
+    ? new LazyCell(MapLayer(built.layer, f), built.scope, built.services, built.host)
+    : f(built));
+  if (freshLayers.has(layer)) {
+    freshLayers.add(mapped);
+  }
+  return mapped;
+}
+
+export { LayerMemo, Built, Fresh, LayerOf, MapLayer };

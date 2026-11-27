@@ -280,6 +280,13 @@ function build(ctx, node, arg) {
       return rt.Scoped(rt.FlatMap(rt.LayerMemo(), (memo) => provideLayers(ctx, node, memo, 0)));
     case 'fresh':
       return rt.Fresh(build(ctx, node.of, arg));
+    // lazy is the lazy form of a layer, which a provideLayers key supplies as it would
+    // any layer value.
+    case 'lazy':
+      return rt.Lazy(build(ctx, node.of, arg));
+    // mapLayer is the layer of with each build's members read through with.
+    case 'mapLayer':
+      return rt.MapLayer(build(ctx, node.of, arg), (held) => readValue(ctx, node.with, held));
     // provideLazy provides key from a lazy build of layer: the build runs at the first
     // read of key, in the provide's Scope, under the provide's row.
     case 'provideLazy':
