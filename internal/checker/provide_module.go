@@ -50,7 +50,10 @@ func (c *Checker) supplyModuleLabel(graph *layerGraph, definition *layerDefiniti
 		c.report(spec.span, label, "S18: "+kind+": the layer for "+c.labelName(label)+" has no member "+strings.Join(missing, ", "), nil, nil)
 		return
 	}
-	c.unify(spec.span, label, members, openRecord(surface, c.freshRow()))
+	// A member meets its signature by the subtype rule, as a value meets its declared
+	// type: one that takes a plain int where the signature takes a refined one is at least
+	// as general, and a fact the signature states of a result must be proved.
+	c.flow(spec.span, label, openRecord(surface, c.freshRow()), members, nil)
 	if previous, exists := graph.providers[label]; exists {
 		c.report(spec.span, label, "S18: "+kind+": duplicate service "+c.labelName(label)+" from layers "+c.labelName(previous)+" and "+c.labelName(spec.name), nil, nil)
 		return

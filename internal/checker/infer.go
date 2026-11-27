@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -237,6 +238,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		// Infer non-lambda arguments first. Their types can determine callback
 		// parameter types, which lets field access in a lambda see its record.
+		// hinted marks an argument whose expected type the call's own expected type
+		// changed, so a mismatch there names the result the call must give.
+		hinted := make([]bool, len(n.Arguments))
 		checkArgument := func(i int, arg syntax.Expr, av Expr, inferStart int) {
 			args[i] = av
 			// A call has enough context to say which parameter a literal's rejected
@@ -248,7 +252,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				}
 				for d := inferStart; d < len(c.diagnostics); d++ {
 					if c.diagnostics[d].Part {
-						c.diagnostics[d].Message += fmt.Sprintf(" (%s expects %s for %s)", c.callName(n.Function), c.printHoles(c.u.Resolve(parameters[i])), parameter)
+						c.diagnostics[d].Message += fmt.Sprintf(" (%s expects %s for %s%s)", c.callName(n.Function), c.printHoles(c.u.Resolve(parameters[i])), parameter, c.toGive(expected, hinted[i]))
 						c.diagnostics[d].Part = false
 					}
 				}
@@ -266,8 +270,8 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 				if argument == "" {
 					argument = "this value"
 				}
-				sentence := fmt.Sprintf("%s expects %s for %s, but %s has type %s", calleeName,
-					c.printHoles(c.u.Resolve(parameters[i])), parameter, argument,
+				sentence := fmt.Sprintf("%s expects %s for %s%s, but %s has type %s", calleeName,
+					c.printHoles(c.u.Resolve(parameters[i])), parameter, c.toGive(expected, hinted[i] && !c.headsDiffer(parameters[i], av.Info().Type)), argument,
 					c.printHoles(c.u.Resolve(av.Info().Type)))
 				c.rewriteMismatch(diagnosticStart, arg.Info().Span, sentence)
 				if name, ok := fn.(*Name); ok && argumentHints[name.Declaration] != "" && diagnosticStart < len(c.diagnostics) && c.diagnostics[diagnosticStart].Mismatch != nil {
@@ -282,7 +286,9 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			inferStart := len(c.diagnostics)
 			substituteEarlier(i)
 			if args[i] == nil {
-				args[i] = c.infer(arg, local, parameters[i])
+				var hint types.Type
+				hint, hinted[i] = c.argumentHint(function.Result(), expected, parameters[i])
+				args[i] = c.infer(arg, local, hint)
 			}
 			checkArgument(i, arg, args[i], inferStart)
 		}
@@ -300,7 +306,8 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 			}
 			inferStart := len(c.diagnostics)
 			substituteEarlier(i)
-			expectedArg := parameters[i]
+			expectedArg, hint := c.argumentHint(function.Result(), expected, parameters[i])
+			hinted[i] = hint
 			c.state.pendingEntry = entry
 			if i == 2 && c.isSeqFoldSyntax(n.Function) && len(n.Arguments) == 3 {
 				previous := c.lambdaBounds
@@ -385,42 +392,14 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		return &Construct{ExprInfo: info(result), Constructor: c.declaredName(name.Text), Fields: ordered, Representation: con.repr}
 	case *syntax.RecordExpr:
-		inferFields := func() ([]RecordField, []types.Entry) {
-			fields := make([]RecordField, 0, len(n.Fields))
-			entries := make([]types.Entry, 0, len(n.Fields))
-			seen := map[string]bool{}
+		if n.Base == nil {
 			expectedFields := map[string]types.Type{}
-			if n.Base == nil && expected != nil {
+			if expected != nil {
 				for _, entry := range coreRecordEntries(c.u.Resolve(expected)) {
 					expectedFields[entry.Label] = entry.Type
 				}
 			}
-			for _, field := range n.Fields {
-				// A capital key is a module, keyed by its identity (design.md#module-label).
-				label := field.Name
-				if key, isModule := c.moduleKey(label); isModule {
-					label = key
-					if field.Name == syntax.SelfName {
-						c.state.selfKeys = append(c.state.selfKeys, field.Span)
-					}
-				} else if message, unknown := c.unknownModuleLabel(types.Entry{Label: label}); unknown {
-					c.report(field.Span, field.Name, message, nil, nil)
-				}
-				if seen[label] {
-					c.report(field.Span, field.Name, "S12: duplicate record field", nil, nil)
-				}
-				seen[label] = true
-				// A field of a record literal checked against a record type is checked against that
-				// field's type, so a member lambda proves the result facts its type states.
-				value := c.infer(field.Value, local, expectedFields[label])
-				fields = append(fields, RecordField{Label: label, Value: value})
-				entries = append(entries, types.Entry{Label: label, Type: c.flowPart(field.Span, field.Name, expectedFields[label], value, field.Value)})
-			}
-			return fields, entries
-		}
-		if n.Base == nil {
-			fields, entries := inferFields()
-			return &Record{ExprInfo: info(types.Record(types.Row(entries...))), Fields: fields}
+			return c.inferRecordLiteral(n, local, expectedFields, true)
 		}
 		base := c.infer(n.Base, local, nil)
 		if update, ok := c.inferNamedUpdate(n, base, local, info); ok {
@@ -444,7 +423,7 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 		}
 		input := types.Type(types.Record(inputRow))
 		c.unify(n.Span, "record update", base.Info().Type, input)
-		fields, _ := inferFields()
+		fields := c.inferRecordLiteral(n, local, nil, true).(*Record).Fields
 		output := types.Type(tail)
 		for _, label := range labels {
 			for _, field := range fields {
@@ -681,4 +660,113 @@ func (c *Checker) inferNode(x syntax.Expr, local map[string]localBinding, expect
 	}
 	c.report(x.Info().Span, "expression", "unsupported expression", nil, nil)
 	return &Literal{ExprInfo: info(c.freshType())}
+}
+
+// argumentHint is the type an argument is inferred against: its parameter, as the call's
+// expected type would make it, and whether that expected type changed it. The call's result is unified with expected for the reading
+// and the unification is undone, so the expected type shapes how the argument is inferred,
+// a lambda's parameters and a record literal's members, and the call keeps the type its
+// arguments give it, as TypeScript's contextual typing does. So `Layer.succeed({ ... })`
+// under `Layer<never, never, M>` checks its record against M's surface, refinements and
+// requires clauses included, and a Host function a call passes on stays marked
+// (design.md#expected-type-into-a-call). An Effect or a Layer unifies only its value: the
+// requirement and error rows of a step are composed into its block's rows, not equal to
+// them. An expected type that is still a variable says nothing, and parameter is the hint.
+func (c *Checker) argumentHint(result, expected, parameter types.Type) (types.Type, bool) {
+	if expected == nil {
+		return parameter, false
+	}
+	result, expected = c.u.Resolve(result), c.u.Resolve(expected)
+	if _, unknown := expected.(types.Var); unknown {
+		return parameter, false
+	}
+	if _, _, value, isEffect := types.EffectParts(result); isEffect {
+		_, _, want, wantEffect := types.EffectParts(expected)
+		if !wantEffect {
+			return parameter, false
+		}
+		result, expected = value, want
+	} else if _, _, value, isLayer := types.LayerParts(result); isLayer {
+		_, _, want, wantLayer := types.LayerParts(expected)
+		if !wantLayer {
+			return parameter, false
+		}
+		result, expected = value, want
+	}
+	hint := parameter
+	_ = c.u.Transact(func() error {
+		if err := c.u.Unify(result, expected); err != nil {
+			return err
+		}
+		hint = c.u.Resolve(parameter)
+		return errReadOnly
+	})
+	return hint, c.print(hint) != c.print(c.u.Resolve(parameter))
+}
+
+// toGive is the clause a mismatch adds when the call's expected type chose its
+// argument's expected type, so the reader sees where that type came from. A caller
+// leaves it out where the argument and the parameter differ in their constructor, an
+// Effect given for a Layer: the expected type chooses only type arguments, so it took
+// no part in that mismatch.
+func (c *Checker) toGive(expected types.Type, hinted bool) string {
+	if !hinted {
+		return ""
+	}
+	return " to give " + c.printHoles(c.u.Resolve(expected))
+}
+
+// headsDiffer reports whether a and b are known to have different outer constructors.
+func (c *Checker) headsDiffer(a, b types.Type) bool {
+	head := func(t types.Type) string {
+		switch node := c.u.Head(t).(type) {
+		case types.Apply:
+			return node.Con.Module + "." + node.Con.Name
+		case types.Func:
+			return "function"
+		case types.RecordType:
+			return "record"
+		}
+		return ""
+	}
+	ha, hb := head(a), head(b)
+	return ha != "" && hb != "" && ha != hb
+}
+
+// errReadOnly ends a Transact whose bindings were only read, so the unifier undoes them.
+var errReadOnly = errors.New("read only")
+
+// inferRecordLiteral infers a record literal with no base. Each field's value is inferred
+// against expected's type for its label, so a member lambda proves the result facts its type
+// states. With check set, each value then flows into that type; without it the types are
+// hints only, which a provide gives its keys so that the layer checks report a key's own
+// mismatch (design.md#expected-type-into-a-call).
+func (c *Checker) inferRecordLiteral(n *syntax.RecordExpr, local map[string]localBinding, expected map[string]types.Type, check bool) Expr {
+	fields := make([]RecordField, 0, len(n.Fields))
+	entries := make([]types.Entry, 0, len(n.Fields))
+	seen := map[string]bool{}
+	for _, field := range n.Fields {
+		// A capital key is a module, keyed by its identity (design.md#module-label).
+		label := field.Name
+		if key, isModule := c.moduleKey(label); isModule {
+			label = key
+			if field.Name == syntax.SelfName {
+				c.state.selfKeys = append(c.state.selfKeys, field.Span)
+			}
+		} else if message, unknown := c.unknownModuleLabel(types.Entry{Label: label}); unknown {
+			c.report(field.Span, field.Name, message, nil, nil)
+		}
+		if seen[label] {
+			c.report(field.Span, field.Name, "S12: duplicate record field", nil, nil)
+		}
+		seen[label] = true
+		value := c.infer(field.Value, local, expected[label])
+		fields = append(fields, RecordField{Label: label, Value: value})
+		typ := value.Info().Type
+		if check {
+			typ = c.flowPart(field.Span, field.Name, expected[label], value, field.Value)
+		}
+		entries = append(entries, types.Entry{Label: label, Type: typ})
+	}
+	return &Record{ExprInfo: ExprInfo{Span: n.Span, Type: types.Record(types.Row(entries...))}, Fields: fields}
 }

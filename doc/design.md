@@ -1978,7 +1978,7 @@ one.
      obligation reads as the type's name (`assumed: fmt states Day`). An `assume` with
 
      nothing to state is refused as unnecessary. A refinement a call inside the body
-     demands of its argument is not taken, so it still needs a proof. A refinement is taken only where the body returns the value (the body, a returned lambda's body, the argument of a returned `ok`), so a call argument never meets it. A layer body proves a member fact where the checker can: the in-memory `insert` builds
+     demands of its argument is not taken, so it still needs a proof. A refinement is taken only where the body returns the value (the body, a returned lambda's body, the argument of a returned value-passing call such as `ok` or `Layer.effect`, [#expected-type-into-a-call](#expected-type-into-a-call)), so a call argument never meets it. A layer body proves a member fact where the checker can: the in-memory `insert` builds
      its post with `author: Some { value: viewer.id }`, which proves `canEdit`. Its `select`
      filters by `canSee`, but `Array.filter` does not refine its result
      ([#array-predicates](#array-predicates)), so `select` stays an obligation.
@@ -2409,7 +2409,8 @@ declaration.
 
 **Stated cost.** A fake does not say which module it supplies: `Layer.succeed({ bump:
 ... })` holds no label, so a missing member is reported at the provide key, not at the
-fake. `effect` is the identity in the runtime, so each use costs a call. A value is a
+fake. A fake written at a provide key is checked against that key's surface
+([expected type into a call](#expected-type-into-a-call)). `effect` is the identity in the runtime, so each use costs a call. A value is a
 layer or an Effect, never both; no program needs both. **Measured 2026-11-26** with
 `wc -c` on the unminified JavaScript of the six regress mains whose output changed,
 against the record form: each default layer is label length + 8 bytes shorter (37
@@ -2418,6 +2419,54 @@ label length + 4 bytes shorter (33 bytes for that label), and each build makes o
 object fewer. A hand-written layer is longer: `quill/env.js` grows by 27 bytes, because
 `testLayer` imports `succeed` from `quill/layer.js` (334 bytes), which the program then
 also emits. A bundler drops both when no test reads `testLayer` ([self](#self)).
+
+<a id="expected-type-into-a-call"></a>
+
+### A call's expected type gives its arguments their expected types
+
+Where a call has an expected type (a binding's signature, a record field's type, a
+provide key), the checker unifies the callee's result with it before it infers each
+argument, reads the parameter's type under that unification, and undoes the
+unification. The argument is inferred against what it reads, and the call keeps the type
+its arguments give it, which then meets the expected type by the subtype rule as any
+value does. This is local type inference, where the expected type picks the callee's type
+arguments (Pierce and Turner, ["Local type
+inference"](https://doi.org/10.1145/345099.345100), TOPLAS 2000), and the hint is a
+contextual type, as in TypeScript, not a binding the call keeps.
+
+So `Layer.succeed({ ... })` and `Layer.effect({ db <- Sql; ok({ ... }) })` under
+`Layer<…, Self>` check their record against the module's surface: each lambda takes its
+parameter types and its `requires` clause from the member's signature, and a member whose
+signature states a result fact must prove it. A capital key of a provide's record
+literal gives its value the expected type `Layer<_, _, M>`, with M the surface of the
+key's module, so `provide { PostStore: Layer.succeed({ ... }) }` needs no typed binding
+for the fake. A value-passing call is one whose type is `a -> F<…, a>` or
+`F<…, a> -> G<…, a>` with no constraints (`ok`, `Layer.succeed`, `Layer.effect`). By
+parametricity it returns the value it is given (Wadler, ["Theorems for
+free!"](https://doi.org/10.1145/99370.99404), FPCA 1989), so `assume` looks through it:
+`assume postgres : Layer<Sql, never, Self> = Layer.effect({ ... })` lists one obligation
+for each member the build's record cannot prove, as an assumed Effect does
+([#assume](#assume)).
+
+Three details hold the rule to what the argument shows:
+
+1. **An Effect or a Layer unifies only its value.** The requirement and error rows of a
+   step are composed into its block's rows ([#e-scoped-labels](#e-scoped-labels)), not
+   equal to them, so unifying them would bind a label row that the rest of the block
+   extends.
+2. **An expected type that is still a variable says nothing**, and the parameter is the
+   argument's expected type.
+3. **The Host mark of the value is kept** ([#foreign-host-type](#foreign-host-type)). A
+   checked lambda's result and a literal's part take their expected type with the Host
+   mark of the value carried onto it (`types.CarryHost`), so a Host function that
+   `sync(() -> makeParse(()))` passes on stays marked under `parse : string -> int`.
+
+**Stated cost.** A mismatch moves from the binding into the argument. Under
+`bad : Option<string>`, `Array.get([1, 2], 0)` is reported at `1` and `2`, with the
+clause "get expects Array<string> for argument 1 to give Option<string>", and under
+`bad : Array<string>`, `Array.map([1, 2], x -> x + 1)` is reported at the lambda's
+body. This is the trade-off of check mode in bidirectional typing (Dunfield and
+Krishnaswami, ["Bidirectional typing"](https://arxiv.org/abs/1908.05839)).
 
 <a id="layer-wiring"></a>
 

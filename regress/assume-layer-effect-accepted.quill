@@ -1,0 +1,25 @@
+-- quill-regress
+-- id: assume-layer-effect-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: modules
+-- role: must-compile
+-- note: design.md#expected-type-into-a-call. An assumed layer of the module's own members takes its expected type from its signature through Layer.effect, which passes its value on, so the build's record states the facts the module owns with no helper binding. The listing names one obligation, select's result; insert proves its fact.
+import "quill/layer" as Layer
+
+type Privacy = Public | Private
+pub type Pst = MkPst { owner: int, privacy: Privacy }
+pub fact canSee(who, post) = post.privacy == Public or post.owner == who
+pub fact canEdit(who, post) = post.owner == who
+
+pub select : (who: int) -> Effect<never, never, Array<Pst where p -> canSee(who, p)>>
+pub insert : (who: int) -> Effect<never, never, Pst where p -> canEdit(who, p)>
+
+pub assume memory : Layer<never, never, Self>
+pub memory = Layer.effect({
+  let rows = [MkPst { owner: 1, privacy: Private }];
+  ok({
+    select: who -> ok(rows),
+    insert: who -> ok(MkPst { owner: who, privacy: Public })
+  })
+})

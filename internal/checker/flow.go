@@ -138,7 +138,9 @@ func (c *Checker) flowPart(span syntax.Span, name string, expected types.Type, v
 	for i := start; i < len(c.diagnostics); i++ {
 		c.diagnostics[i].Part = true
 	}
-	return expected
+	// The part takes its expected type, with the Host mark of its value carried onto it
+	// (design.md#foreign-host-type).
+	return types.CarryHost(c.u.Resolve(expected), c.u.Resolve(actual))
 }
 
 // constructorsOf lists the constructors of the named type, in no fixed order.

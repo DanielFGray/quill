@@ -1,0 +1,13 @@
+-- quill-regress
+-- id: provide-inline-fake-forged-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: must imply n > 3
+-- feature: modules
+-- role: must-reject
+-- note: design.md#expected-type-into-a-call. A fake built at a provide key meets the key's surface, so a member whose result the surface refines must prove the refinement: 1 is not greater than 3.
+import "quill/layer" as Layer
+import "./module-refined-surface.quill" as M
+import "./module-refined-surface.quill" { isOwnerOf }
+
+main = provide { M: Layer.succeed({ take: (k, xs) -> ok(()), portal: (who, org) -> ok("x"), get: u -> ok(1) }) } in M.get(())

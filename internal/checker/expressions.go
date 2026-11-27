@@ -120,7 +120,8 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 	// A lambda body meets its declared result here (design.md#refined-types-are-nominal): a refined body
 	// widens to a base result, and any other value meets a refined result
 	// only through R.check. On either verdict the node's result is the
-	// declared one, so the binding's own flow reports nothing twice.
+	// declared one, so the binding's own flow reports nothing twice, with the Host
+	// mark of the body's value carried onto it (design.md#foreign-host-type).
 	resultType := body.Info().Type
 	if bodyExpected != nil {
 		if _, unknown := c.u.Head(bodyExpected).(types.Var); !unknown {
@@ -129,7 +130,7 @@ func (c *Checker) inferLambda(lambda *syntax.Lambda, local map[string]localBindi
 			} else if _, _, _, isEffect := types.EffectParts(c.u.Resolve(declaredResult)); isEffect {
 				c.flow(lambda.Body.Info().Span, "result", bodyExpected, body.Info().Type, lambda.Body)
 			}
-			resultType = c.u.Resolve(declaredResult)
+			resultType = types.CarryHost(c.u.Resolve(declaredResult), c.u.Resolve(body.Info().Type))
 		}
 	}
 	result := types.NamedFunction(parameterTypes, names, resultType)

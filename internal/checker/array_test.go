@@ -89,9 +89,12 @@ past : Option<int> = Array.get(xs, 99)
 	prelude := "import \"quill/prelude\"\n"
 	for _, c := range []struct{ source, part string }{
 		{`bad = Array.fold([1, 2], "", (a, x) -> a ++ x)`, "string and int do not unify"},
-		{`bad : Array<string> = Array.map([1, 2], x -> x + 1)`, "is declared Array<string>"},
+		// The declared type is the call's expected type, so it reaches the arguments
+		// (design.md#expected-type-into-a-call): the lambda's body is refused, and an
+		// array literal's elements name the result the call must give.
+		{`bad : Array<string> = Array.map([1, 2], x -> x + 1)`, "string and int do not unify"},
 		{`bad : string = Array.length([1, 2])`, "is declared string"},
-		{prelude + `bad : Option<string> = Array.get([1, 2], 0)`, "is declared Option<string>"},
+		{prelude + `bad : Option<string> = Array.get([1, 2], 0)`, "get expects Array<string> for argument 1 to give Option<string>"},
 		{prelude + `bad : Array<int> = Array.get([1, 2], 0)`, "is declared Array<int>"},
 	} {
 		if _, diagnostics := checkSource(t, c.source); !checkDiagHas(diagnostics, c.part) {

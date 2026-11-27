@@ -63,7 +63,7 @@ func (c *Checker) checkAssumed(name string, span syntax.Span, body syntax.Expr, 
 		check()
 		return
 	}
-	a := &assumption{name: name, body: body, found: map[string]bool{}, returned: returnedValues(body)}
+	a := &assumption{name: name, body: body, found: map[string]bool{}, returned: c.returnedValues(body)}
 	types.MapInlines(declared, func(inline types.Where, _ types.Type, _ []string) types.Where {
 		a.declared = append(a.declared, inline)
 		return inline
@@ -139,11 +139,11 @@ func (c *Checker) ownsStatedFacts(span syntax.Span, binding string, predicate ty
 // holds positions that are not fields, such as an element type, so it stops at the first
 // label the body's record literal does not write, and falls back to the whole body when the
 // body is not a record literal.
-func obligationMember(body syntax.Expr, at []string) ([]string, syntax.Span) {
+func (c *Checker) obligationMember(body syntax.Expr, at []string) ([]string, syntax.Span) {
 	node := body
 	var members []string
 	for _, label := range at {
-		record := recordOf(node)
+		record := c.recordOf(node)
 		if record == nil {
 			break
 		}
@@ -157,8 +157,9 @@ func obligationMember(body syntax.Expr, at []string) ([]string, syntax.Span) {
 	return members, node.Info().Span
 }
 
-// recordOf is the record literal a body returns, through lambdas, `let`, a block's last expression and `ok(...)`.
-func recordOf(node syntax.Expr) *syntax.RecordExpr {
+// recordOf is the record literal a body returns, through lambdas, `let`, a block's last
+// expression and a call that passes its argument's value on (passesValue).
+func (c *Checker) recordOf(node syntax.Expr) *syntax.RecordExpr {
 	for {
 		switch n := node.(type) {
 		case *syntax.RecordExpr:
@@ -170,7 +171,7 @@ func recordOf(node syntax.Expr) *syntax.RecordExpr {
 		case *syntax.DoExpr:
 			node = n.Result
 		case *syntax.Call:
-			if name, isName := n.Function.(*syntax.Name); !isName || name.Text != "ok" || len(n.Arguments) != 1 {
+			if !c.passesValue(n) {
 				return nil
 			}
 			node = n.Arguments[0]
@@ -349,14 +350,22 @@ func (c *Checker) tagLocalNames(predicate types.PredicateExpr, local map[string]
 }
 
 // returnedValues maps each expression whose value a binding's body returns to the labels of
-// the record members that lead to it. A value is returned through lambdas, `ok(...)`, `let`
+// the record members that lead to it. A value is returned through lambdas, a call that
+// passes its argument's value on (passesValue), `let`
 // and the fields of a record literal, the elements of an array and the elements of a tuple. A field is checked against its declared member type (a
 // layer member proves its own facts), so it is a returned value as well as part of the record.
-func returnedValues(body syntax.Expr) map[syntax.Expr][]string {
+func (c *Checker) returnedValues(body syntax.Expr) map[syntax.Expr][]string {
 	returned := map[syntax.Expr][]string{}
 	var collect func(node syntax.Expr, members []string)
 	collect = func(node syntax.Expr, members []string) {
 		for node != nil {
+			// A call that passes its argument's value on is not itself compared: its result
+			// carries what its argument proves or states, so a fact is listed once, where the
+			// argument builds it.
+			if call, isCall := node.(*syntax.Call); isCall && c.passesValue(call) {
+				node = call.Arguments[0]
+				continue
+			}
 			returned[node] = members
 			switch n := node.(type) {
 			case *syntax.Lambda:
@@ -387,12 +396,6 @@ func returnedValues(body syntax.Expr) map[syntax.Expr][]string {
 					collect(element, members)
 				}
 				return
-			case *syntax.Call:
-				name, isName := n.Function.(*syntax.Name)
-				if !isName || name.Text != "ok" || len(n.Arguments) != 1 {
-					return
-				}
-				node = n.Arguments[0]
 			default:
 				return
 			}
@@ -493,7 +496,7 @@ func (c *Checker) takeAsStated(stated *statedAt, at []string, expected types.Qua
 	if stated == nil {
 		return false
 	}
-	members, span := obligationMember(stated.compared, at)
+	members, span := c.obligationMember(stated.compared, at)
 	member := append(slices.Clone(stated.members), members...)
 	switch r := expected.(type) {
 	case types.Where:
@@ -592,4 +595,43 @@ func sameTerm(a, b types.PredicateExpr) bool {
 		return ok && x.Field == y.Field && sameTerm(x.Value, y.Value)
 	}
 	return false
+}
+
+// passesValue reports whether call hands its one argument's value on as its own: `ok(x)`,
+// and any function whose type, with no constraint, takes a value of a type variable a, or an
+// Effect or Layer of a, and gives an Effect or Layer of that same a. Such a function cannot
+// make an a of its own, so the value its result carries is the argument's, and a fact the
+// declared type states of it is a fact of the argument (Wadler, "Theorems for free!",
+// https://doi.org/10.1145/99370.99404). So `Layer.succeed({ ... })` and
+// `Layer.effect(do { ...; ok({ ... }) })` return their record, as `ok` does.
+func (c *Checker) passesValue(call *syntax.Call) bool {
+	name, isName := call.Function.(*syntax.Name)
+	if !isName || len(call.Arguments) != 1 {
+		return false
+	}
+	if c.scope.id(name.Text) == coreOK {
+		return true
+	}
+	scheme := c.schemeOf(name.Text)
+	if scheme == nil || len(scheme.Predicates) > 0 {
+		return false
+	}
+	function, isFunction := scheme.Type.(types.Func)
+	if !isFunction || len(function.Parameters()) != 1 {
+		return false
+	}
+	_, _, given, wrapped := types.RowParts(function.Result())
+	if !wrapped {
+		return false
+	}
+	variable, isVar := given.(types.Var)
+	if !isVar {
+		return false
+	}
+	taken := function.Parameters()[0]
+	if _, _, value, isWrapped := types.RowParts(taken); isWrapped {
+		taken = value
+	}
+	argument, isVar := taken.(types.Var)
+	return isVar && argument.Name == variable.Name
 }

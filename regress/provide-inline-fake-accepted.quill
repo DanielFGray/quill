@@ -1,0 +1,28 @@
+-- quill-regress
+-- id: provide-inline-fake-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: modules
+-- role: must-compile
+-- note: design.md#expected-type-into-a-call. A provide key gives its value the expected type Layer of the key's surface, and Layer.succeed and Layer.effect pass it to their argument, so a fake built in place takes each member's parameter types and requires clause and proves the result fact, with no typed binding. A binding's signature does the same.
+import "quill/layer" as Layer
+import "./module-refined-surface.quill" as M
+import "./module-refined-surface.quill" { isOwnerOf }
+
+inline = provide { M: Layer.succeed({ take: (k, xs) -> ok(()), portal: (who, org) -> ok("x"), get: u -> ok(4) }) } in M.get(())
+
+built : Layer<never, never, M>
+built = Layer.effect({
+  let n = 4;
+  ok({ take: (k, xs) -> ok(()), portal: (who, org) -> ok("x"), get: u -> ok(n) })
+})
+
+test "a fake built at a provide key supplies its module" = {
+  x <- inline;
+  expect(x == 4)
+}
+
+test "a layer typed by its signature supplies its module" = {
+  x <- provide { M: built } in M.get(());
+  expect(x == 4)
+}

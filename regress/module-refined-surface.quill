@@ -1,0 +1,12 @@
+-- quill-regress
+-- id: module-refined-surface
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: modules
+-- role: must-compile
+-- note: design.md#expected-type-into-a-call. A module whose surface holds a refined parameter, a requires clause and a result fact; the cases named provide-inline-fake-* supply it with a fake built in place.
+pub fact isOwnerOf(who, org)
+
+pub take : (k: int, xs: int where n -> n > 3) -> Effect<never, never, unit>
+pub portal : (who: int, org: int) -> Effect<never, never, string> requires isOwnerOf(who, org)
+pub get : unit -> Effect<never, never, int where n -> n > 3>

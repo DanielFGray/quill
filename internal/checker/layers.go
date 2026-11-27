@@ -324,7 +324,7 @@ type layerGraph struct {
 }
 
 func (c *Checker) inferProvide(n *syntax.ProvideExpr, local map[string]localBinding, info func(types.Type) ExprInfo) Expr {
-	layersExpr := c.infer(n.Layers, local, nil)
+	layersExpr := c.inferProvideLayers(n.Layers, local)
 	layerEntries, layerTail, layersAreRecord := c.recordShape(n.Layers.Info().Span, "provide layers", layersExpr.Info().Type)
 	if layersAreRecord && !types.Equal(c.u.Resolve(layerTail), types.RowEmpty{}) {
 		c.report(n.Layers.Info().Span, "provide", "S18: provide layer record must be closed", layerTail, types.RowEmpty{})
@@ -574,4 +574,27 @@ type serviceInfo struct {
 	// hostFree holds when the default reaches no host: no foreign import, and no
 	// label whose default does. A test builds only such a default (grammar.md S24).
 	hostFree bool
+}
+
+// inferProvideLayers infers a provide's layers. A record literal's capital key is
+// expected to be a Layer of its module's members, so a layer built in place, as
+// `Clock: Layer.succeed({ ... })`, is checked against the module's surface, refinements
+// and requires clauses included (design.md#expected-type-into-a-call). The expected
+// type is a hint: supplyModuleLabel checks the key and reports its mismatch.
+func (c *Checker) inferProvideLayers(layers syntax.Expr, local map[string]localBinding) Expr {
+	record, isRecord := layers.(*syntax.RecordExpr)
+	if !isRecord || record.Base != nil {
+		return c.infer(layers, local, nil)
+	}
+	hints := map[string]types.Type{}
+	for _, field := range record.Fields {
+		key, isModule := c.moduleKey(field.Name)
+		if !isModule {
+			continue
+		}
+		if service, known := c.services[key]; known {
+			hints[key] = types.LayerOf(types.Record(c.freshRow()), c.freshRow(), openRecord(c.declaredSurface(key, service), c.freshRow()))
+		}
+	}
+	return c.inferRecordLiteral(record, local, hints, false)
 }
