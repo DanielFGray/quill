@@ -195,6 +195,12 @@ func (c *Checker) expand(t types.Type, expanding map[string]bool) types.Type {
 		}
 		return rebuild()
 	}
+	if x.Con.Module == types.ModuleLabelModule {
+		return c.moduleMembers(x)
+	}
+	if members, isModule := c.namespaceType(x); isModule {
+		return members
+	}
 	if x.Con.Module == types.ServiceLabelModule {
 		// An unresolved label stays in place; validateTypeStructure reports it.
 		if service, declared := c.services[x.Con.Name]; declared {

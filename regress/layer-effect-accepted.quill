@@ -1,0 +1,37 @@
+-- quill-regress
+-- id: layer-effect-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#layer-type. effect from quill/layer makes a Layer from an Effect whose value is the module's members, so a layer runs setup when the provide builds it: here a Ref that bump reads. The provide builds the layer once, so two reads share one Ref, and a second provide builds it again. Counter as a type argument stands for the counter's members, in an Effect's A as in a Layer's, and Layer is both the core type and this file's namespace for quill/layer.
+import "quill/layer" as Layer
+import "./resource-module-counter.quill" as Counter
+
+setup : int -> Effect<never, never, Counter>
+setup = start -> do {
+  count <- ok(Ref.new(start)),
+  ok({ bump: u -> do {
+    n <- ok(Ref.get(count)),
+    ok(Ref.set(count, n + 1)),
+    ok(n + 1)
+  } })
+}
+
+counting : int -> Layer<never, never, Counter>
+counting = start -> Layer.effect(setup(start))
+
+read : unit -> Effect<Counter, never, int>
+read = u -> Counter.bump(())
+
+test "an effectful layer is built once for its provide" = provide { Counter: counting(10) } in do {
+  a <- read(()),
+  b <- read(()),
+  expect(a == 11 and b == 12)
+}
+
+test "each provide builds the layer again" = do {
+  a <- provide { Counter: counting(10) } in read(()),
+  b <- provide { Counter: counting(10) } in read(()),
+  expect(a == 11 and b == 11)
+}

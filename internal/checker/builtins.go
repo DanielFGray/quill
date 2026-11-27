@@ -95,13 +95,14 @@ func (c *Checker) seqType(element types.Type) types.Type {
 	return types.Apply{Con: c.namedConstructor("Seq"), Args: []types.Type{element}}
 }
 func (c *Checker) installPreludeBuiltins() {
-	for _, name := range []string{"Ref", "Map", "bytes", "true", "false", "Tuple2", "Tuple3"} {
+	for _, name := range []string{"Ref", "Map", "bytes", "true", "false", "Tuple2", "Tuple3", types.Layer.Name} {
 		id := DeclarationID{Module: coreModule, Name: name}
 		c.scope.bind(name, id)
 	}
 	c.typeParams[DeclarationID{Module: coreModule, Name: "bytes"}] = nil
 	c.typeParams[DeclarationID{Module: coreModule, Name: "Tuple2"}] = types.Tuple2.Params
 	c.typeParams[DeclarationID{Module: coreModule, Name: "Tuple3"}] = types.Tuple3.Params
+	c.typeParams[DeclarationID{Module: coreModule, Name: types.Layer.Name}] = types.Layer.Params
 	for _, name := range []string{"ok", "err", "acquireRelease", "expect"} {
 		c.shadowableCore[DeclarationID{Module: coreModule, Name: name}] = true
 	}

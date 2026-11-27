@@ -145,10 +145,10 @@ func (c *Checker) settleRuns(program *Program) {
 	}
 }
 
-// RequirementLabels is the labels in the R of the Effect typ, a resolved type. An open
+// RequirementLabels is the labels in the R of typ, a resolved Effect or Layer. An open
 // tail adds none.
 func RequirementLabels(typ types.Type) []string {
-	requirements, _, _, _ := types.EffectParts(typ)
+	requirements, _, _, _ := types.RowParts(typ)
 	var labels []string
 	if record, ok := requirements.(types.RecordType); ok {
 		for extend, ok := record.Row().(types.RowExtend); ok; extend, ok = extend.Tail().(types.RowExtend) {
@@ -256,7 +256,7 @@ func reaching(declarations []syntax.Decl, seed map[string]bool) map[string]bool 
 func (c *Checker) defaultBuildErrors(span syntax.Span, requirements []string, layers []Layer) types.Type {
 	var rows []types.Type
 	for _, layer := range DefaultsBuilt(requirements, layers) {
-		if _, errors, _, ok := c.effectRows(layer.Type); ok {
+		if _, errors, _, ok := c.splitRows(types.RowParts, layer.Type); ok {
 			rows = append(rows, errors)
 		}
 	}

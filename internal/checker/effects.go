@@ -72,8 +72,20 @@ func rowWithTail(entries []types.Entry, tail types.Type) types.Type {
 	return tail
 }
 func fieldType(fields map[string]types.Type, name string) types.Type { return fields[name] }
+
+// effectRows splits an Effect into its R as a row, its E and its A. A variable R is
+// made an open record first.
 func (c *Checker) effectRows(t types.Type) (r, e, a types.Type, ok bool) {
-	requirements, e, a, ok := types.EffectParts(c.u.Resolve(t))
+	return c.splitRows(types.EffectParts, t)
+}
+
+// layerRows is effectRows for a Layer: its R as a row, its E and its members.
+func (c *Checker) layerRows(t types.Type) (r, e, a types.Type, ok bool) {
+	return c.splitRows(types.LayerParts, t)
+}
+
+func (c *Checker) splitRows(parts func(types.Type) (types.Type, types.Type, types.Type, bool), t types.Type) (r, e, a types.Type, ok bool) {
+	requirements, e, a, ok := parts(c.u.Resolve(t))
 	if !ok {
 		return nil, nil, nil, false
 	}

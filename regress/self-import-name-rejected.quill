@@ -2,7 +2,7 @@
 -- id: self-import-name-rejected
 -- outcome: REJECTED
 -- phase: parse
--- diagnostic: Self names this module's own label and is written only as a record key
+-- diagnostic: Self names this module and is written only in a type
 -- feature: resource-modules
 -- role: must-reject
 -- note: grammar.md P19s, design.md#self. Self is reserved, so no import binds it: inside this file it names this module, not the counter.

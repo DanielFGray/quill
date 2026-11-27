@@ -6,8 +6,10 @@
 -- feature: resource-modules
 -- role: must-reject
 -- note: grammar.md S15, design.md#self. A module with no member has no label, so it cannot write Self.
+import "quill/layer" as Layer
+
 pub width : string -> int
 pub width = s -> String.length(s)
 
-pub widthLayer : Effect<never, never, { Self }>
-pub widthLayer = ok({ Self: { width: width } })
+pub widthLayer : Layer<never, never, Self>
+pub widthLayer = Layer.succeed({ width: width })

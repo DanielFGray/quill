@@ -38,4 +38,10 @@ function Fresh(layer) {
 
 const freshLayers = new WeakSet();
 
-export { LayerMemo, Built, Fresh };
+// LayerOf is the layer whose build is effect. A Layer and an Effect are one value at
+// run time; the checker keeps them apart (design.md#layer-type).
+function LayerOf(effect) {
+  return effect;
+}
+
+export { LayerMemo, Built, Fresh, LayerOf };

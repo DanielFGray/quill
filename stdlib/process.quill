@@ -11,6 +11,7 @@
 -- (design.md#server-host). testLayer scripts a process instead:
 -- provide { Process: Process.testLayer(script) } in body.
 import "quill/prelude"
+import "quill/layer" as Layer
 import "quill/stream" { Stream, Step, Chunk, End, fromPull, forEach }
 import "quill/clock" as Clock
 import "quill/concurrency" { all, race, Unbounded }
@@ -96,8 +97,8 @@ pub alias Script = { stdout: Array<string>, stderr: Array<string>, status: Optio
 -- testLayer answers each spawn with the script that script gives for the command,
 -- so a test can read the command and fail a spawn. Like the host's, a scripted
 -- process is killed when the scope that spawned it closes.
-pub testLayer : (Command -> Effect<never, (SpawnFailed), Script>) -> Effect<never, never, { Self }>
-testLayer = script -> ok({ Self: { spawn: command -> acquireRelease(scripted(command, script), (p, exit) -> kill(p)) } })
+pub testLayer : (Command -> Effect<never, (SpawnFailed), Script>) -> Layer<never, never, Self>
+testLayer = script -> Layer.succeed({ spawn: command -> acquireRelease(scripted(command, script), (p, exit) -> kill(p)) })
 
 -- The accessors below bind a field to a name before they use it: a use of a name
 -- opens the closed rows of its Effects, and a field read does not, so the field

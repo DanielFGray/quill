@@ -7,9 +7,9 @@ The source blocks below are byte-identical to their files.
 Production numbers refer to [the grammar](grammar.md). Value annotations are
 optional checks ([rows are inferred](design.md#rows-are-inferred)). A service
 declaration states a label and its surface; what the host passes is derived from
-main's R, not written in the declaration. There is no Layer or Context type
-constructor: [a layer is an effect](design.md#layer-is-an-effect), and the services
-an effect needs are [a record](design.md#r-is-a-record).
+main's R, not written in the declaration. There is no Context type constructor: a
+layer of services is an Effect, a layer of a module is a [Layer](design.md#layer-type),
+and the services an effect needs are [a record](design.md#r-is-a-record).
 
 ## a. Pure values and calls
 

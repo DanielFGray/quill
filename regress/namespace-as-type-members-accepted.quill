@@ -1,0 +1,17 @@
+-- quill-regress
+-- id: namespace-as-type-members-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#layer-type, design.md#namespace-imports. A resource module's namespace alone in a type outside R is the module's members, as a whole type as in a type argument, so a fake can name the module it supplies: fake : Counter is a record of the counter's members, and succeed makes it a layer.
+import "quill/layer" as Layer
+import "./resource-module-counter.quill" as Counter
+
+fake : Counter
+fake = { bump: u -> ok(7) }
+
+test "a fake typed by its module" = provide { Counter: Layer.succeed(fake) } in do {
+  n <- Counter.bump(()),
+  expect(n == 7)
+}

@@ -182,31 +182,22 @@ function readDefault(fiber, key) {
 
 // Lazy is a layer built at its first read, not when its provide builds it
 // (design.md#build-strategies). The provide's build of Lazy(layer) takes the provide's
-// Scope and services, and gives a record whose every field is a LazyCell over one shared
-// build. Service forces a cell when it reads one, so the first member call, or the
-// first build that captures the label, builds layer. The build runs as a fiber in the
-// provide's Scope under the provide's services, so its resources last until the
-// provide ends, whichever fiber read first, and an interrupted reader leaves it
-// running. Concurrent first readers wait on one Deferred, as readDefault's do. The
-// checker admits only a layer whose build cannot fail, so no read fails with the
-// build's typed error. The record's keys are the labels the layer gives, which only
-// the type knows, so a Proxy makes the cell for each key the provide reads.
+// Scope and services, and gives a LazyCell over the build, which the provide supplies
+// under the module's label. Service forces the cell when it reads it, so the first
+// member call, or the first build that captures the label, builds layer. The build
+// runs as a fiber in the provide's Scope under the provide's services, so its
+// resources last until the provide ends, whichever fiber read first, and an
+// interrupted reader leaves it running. Concurrent first readers wait on one
+// Deferred, as readDefault's do. The checker admits only a layer whose build cannot
+// fail, so no read fails with the build's typed error. A Layer gives one module's
+// members (design.md#layer-type), so one cell stands for the whole build.
 // Effect 4.0.2 packages/effect/src/Context.ts Reference computes its default "lazily
 // and cached on the reference".
 function Lazy(layer) {
-  return fromProgram(stepProgram((fiber) => {
-    const build = new LazyBuild(layer, scopeOf(fiber), [...fiber.provided], fiber.host);
-    const cells = new Map();
-    return valueProgram(new Proxy({}, {
-      get(_, key) {
-        if (typeof key !== 'string') return undefined;
-        if (!cells.has(key)) cells.set(key, new LazyCell(build, key));
-        return cells.get(key);
-      },
-    }));
-  }));
+  return fromProgram(stepProgram((fiber) =>
+    valueProgram(new LazyCell(layer, scopeOf(fiber), [...fiber.provided], fiber.host))));
 }
-class LazyBuild {
+class LazyCell {
   constructor(layer, scope, services, host) {
     this.layer = layer;
     this.scope = scope;
@@ -214,9 +205,9 @@ class LazyBuild {
     this.host = host;
     this.deferred = null;
   }
-  // record is the program that gives the built record, and starts the build at its
+  // read is the program that gives the built members, and starts the build at its
   // first run.
-  record() {
+  read() {
     if (this.deferred !== null) {
       return this.deferred.await().program;
     }
@@ -226,10 +217,6 @@ class LazyBuild {
     const build = OnExit(built, (exit) => deferred.done(exit));
     return FlatMap(ForkIn(build, this.scope), () => deferred.await()).program;
   }
-}
-class LazyCell {
-  constructor(build, key) { this.build = build; this.key = key; }
-  read() { return bind(this.build.record(), (record) => valueProgram(record[this.key]), null); }
 }
 // scopeOf is the Scope in force on fiber's row, as CurrentScope reads it.
 function scopeOf(fiber) {

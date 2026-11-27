@@ -253,10 +253,15 @@ VarName last as its tail: `Effect<Clock | r, e, a>` needs the module the file im
 `as Clock`. `never` there is the empty record, and `{}` is refused. A service label is
 written in braces, as the whole R, and a union holds no brace part
 (design.md#r-is-written-as-a-union). An UpperName key in a record type (P21, P25a) or a
-record literal (P44b) is a module, keyed by its identity, and `{ Clock }` alone in a type
-is the module with its surface (design.md#label-shorthand). A field name is lower case,
-so the parser reads every UpperName in these places as a module; that a namespace of the
-file names it is a check (S15).
+record literal (P44b) is a module, keyed by its identity: in the brace form of R it is
+the module's label, and in a provide it names the label its layer supplies. A field name
+is lower case, so the parser reads every UpperName in these places as a module; that a
+namespace of the file names it is a check (S15). `Layer<R, E, A>` is a core type with
+Effect's parameters, and it does not unify with Effect (design.md#layer-type). A
+namespace name alone in a type outside R, as in `Layer<never, never, Clock>` or
+`fake : Clock`, stands for the module's members, unless a type of that name is in scope
+(design.md#namespace-shares-type-name); that it names a resource module is a check
+(S11).
 
 **An open row's tail carries a lacks-set (design.md#r-lacks-set).** Every row variable has a set of
 labels it must not contain, and in `{ io: Io | r }` that set is `{ io }`: the
@@ -378,15 +383,16 @@ P19n RuntimeMember ::= "type" UpperName [ TypeParams ]
 P19s Self          ::= "Self"
 ```
 
-**`Self`** (P19s) is the UpperName a module writes its own label by, and it is written
-only as a record key: `{ Self }` or `{ Self: Type }` in a record type (P21, P25a), and
-`{ Self: value }` in a record literal (P44b, P45b), as in
-`pub testLayer : Array<Var> -> Effect<never, never, { Self }>`. One value names it:
+**`Self`** (P19s) is the UpperName a module writes itself by, and it is written only in
+a type and as a provide key. In a type it is this module: in R its label, as
+`Effect<{ Self }, never, int>`, and as another type argument its members, as
+`pub testLayer : Array<Var> -> Layer<never, never, Self>`. As a provide key (P44b),
+`provide { Self: Self.layer } in body`, it names the module's label. One value names it:
 `Self.layer` is the module's own default layer, as `Ns.layer` is an imported module's,
 and only a test writes it (S38). It is reserved, so the parser refuses it in every other
-place: as a type, a value alone or with another field, a pattern, a part of a union R,
-a declared name, a namespace (P19p) or an imported name (P19c) (design.md#self). That
-the module has members is a check (S15).
+place: with type arguments, as a value alone or with another field, a pattern, a
+declared name, a namespace (P19p) or an imported name (P19c) (design.md#self). That the
+module has members is a check (S15).
 
 A function is a value binding whose right side is a lambda (P17, P31). There is
 no `def` and no separate function declaration, because a function has no other
@@ -794,8 +800,9 @@ and releases each in reverse order when the body ends: `main` and each `test` do
 same (design.md#memoized-defaults). A default is built also when only an untaken
 branch reads its label. Its dependencies can come from host services or other
 defaults, built before it the same way. A
-`provide` layer has the same design.md#layer-is-an-effect shape, `Effect<Needs, e, { Provides }>`; it is
-not a function. The checker wires layer requirements to matching output labels,
+`provide` layer of services is an Effect, `Effect<Needs, e, { Provides }>`, and a layer
+of a module is a `Layer<Needs, e, Members>` (design.md#layer-type); neither is a
+function. The checker wires layer requirements to matching output labels,
 orders those layers, and leaves other requirements in R. Explicitly provided
 services take precedence over declaration defaults.
 
@@ -1564,33 +1571,36 @@ S15  Every name in a braced ImportDecl refers to a `pub` declaration of the targ
      type key or in a record literal key (P24a, P21, P25a, P44b) is a namespace of
      the file whose module has members; any other is rejected, and the report
      quotes the import's path when the namespace names a module with no members
-     (design.md#module-label). A namespace alone as a type is
-     rejected (S11). A namespace alone as a value of a resource module reads the
+     (design.md#module-label). A namespace alone as a type outside R
+     is its resource module's members (design.md#layer-type); for a module with no
+     members it is rejected (S11). A namespace alone as a value of a resource module reads the
      provided module: its type is an Effect whose R is the label and whose value
      is the surface (design.md#build-captures). `Ns.layer` is the module's default
      layer, and it is rejected for a module that has no default (S11); any other
      namespace alone as a value is rejected (S11). `Self` (P19s) in those keys is this file's own module, and
      it is accepted only when the module has members. A member whose value reads a
-     value whose signature writes `{ Self }`, or a value over the label (S36), is
+     value whose signature writes `Self`, or a value over the label (S36), is
      rejected, because the surface it reads would hold it.
 S16  An import path is a StringLit resolved relative to the directory of the
      importing file's path. The module's identity is that resolved path. There
      is no declared module name distinct from the path.
 S17  A strict value-initialization cycle is rejected.
-S18  `provide` requires a closed record of layers. Each layer is an Effect with
-     a closed R record of service dependencies and a closed, non-empty A record
-     of provided services. Dependencies on services in the layer record create
+S18  `provide` requires a closed record of layers. A lower-case key's layer is an
+     Effect with a closed R record of service dependencies and a closed, non-empty
+     A record of provided services. A capital key's layer is a `Layer<R, E, A>`
+     whose A is the members it gives (design.md#layer-type). Dependencies on services in the layer record create
      graph edges; the graph must be acyclic and layers build in dependency order.
      Matching services are removed from the provided Effect's R after types
      unify. Other R requirements remain, and what remains in main's R and needs
-     the host is the host contract (section 4). A lower-case key names a layer, which
-     supplies each label its A record holds. A capital key (P44b) names the module
-     label it supplies, and its value is a layer, such as `Ns.layer`, the default
-     layer of the module `Ns`. A namespace alone is a read, not a layer, and is
-     rejected, also through `fresh` or `lazy`, which give back the Effect they take:
-     the checker knows a read by its type, whose R is one module label and whose
-     value holds that module's members. That value gives one module, which has every member of
-     the label's surface, each at least as general, and may have more. Keys whose
+     the host is the host contract (section 4). A lower-case key names a layer of
+     services, which supplies each label its A record holds; a module there is
+     rejected, with the capital key to write. A capital key (P44b) names the module
+     label it supplies, and its value is a Layer, such as `Ns.layer`, the default
+     layer of the module `Ns`, or one that `succeed` or `effect` from `quill/layer`
+     makes. A namespace alone is a read of the provided module, an Effect, so it
+     does not unify with a Layer, also as the argument of `fresh` or `lazy`, and the
+     message names `Ns.layer`. The Layer's A has every member of the label's
+     surface, each at least as general, and may have more. Keys whose
      values are one layer value, such as one `Ns.layer` or one named layer, build it
      once in each run of the provide and supply each of their labels with it. Two
      layer values are two builds, also when they give one module, as two calls of a

@@ -878,7 +878,13 @@ func (e *emitter) wireLayerServices(layers []checker.Layer, layerIndex int, laye
 	provided := layer.Provides[serviceIndex]
 	e.f("%s(", e.use("Provide"))
 	e.wireLayerServices(layers, layerIndex, layer, value, serviceIndex+1, emitLayer, continuation)
-	e.f(", %s, %s)", strconv.Quote(e.labelKey(provided.Label)), value+e.fieldAccess(provided.From))
+	// A module's Layer gives its members; a layer of services gives a record of them
+	// (design.md#layer-type).
+	supplied := value
+	if !types.IsModuleLabel(provided.Label) {
+		supplied += "." + provided.Label
+	}
+	e.f(", %s, %s)", strconv.Quote(e.labelKey(provided.Label)), supplied)
 }
 
 func emitterModulePath(runtimeSpecifier string) string {

@@ -144,6 +144,7 @@ func CoreTypeParams(name string) []types.Param {
 var coreTypeParams = sync.OnceValue(func() map[string][]types.Param {
 	return map[string][]types.Param{
 		types.Array.Name:  types.Array.Params,
+		types.Layer.Name:  types.Layer.Params,
 		"Seq":             {{Name: "a"}},
 		types.Tuple2.Name: types.Tuple2.Params,
 		types.Tuple3.Name: types.Tuple3.Params,

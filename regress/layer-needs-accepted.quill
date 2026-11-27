@@ -1,0 +1,24 @@
+-- quill-regress
+-- id: layer-needs-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#layer-type, design.md#provide-a-module. A hand-written layer may need another module: fixed is a Layer<Counter, never, Tally>, whose build reads Counter, and the provide builds it with its other key in force, so the build reads the fake counter, not the default. The layer's build reads the Counter key, so that key is not unread (design.md#unread-key).
+import "quill/layer" as Layer
+import "./resource-module-counter.quill" as Counter
+import "./resource-module-tally.quill" as Tally
+
+build : Effect<Counter, never, Tally>
+build = do {
+  start <- Counter.bump(()),
+  ok({ next: u -> ok(start * 100) })
+}
+
+fixed : Layer<Counter, never, Tally>
+fixed = Layer.effect(build)
+
+test "a layer's build reads the provide's other key" = provide { Tally: fixed, Counter: Layer.succeed({ bump: u -> ok(4) }) } in do {
+  n <- Tally.next(()),
+  expect(n == 400)
+}

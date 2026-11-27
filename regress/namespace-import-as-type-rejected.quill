@@ -5,7 +5,7 @@
 -- diagnostic: is the namespace of
 -- feature: modules
 -- role: must-reject
--- note: A namespace is not a type either, so a signature that names it alone is refused like a value use (design.md#namespace-imports).
+-- note: The namespace of a module with no members is not a type either, so a signature that names it alone is refused like a value use (design.md#namespace-imports). A resource module's namespace as a type is its members (namespace-as-type-members-accepted).
 import "namespace-import-lib.quill" as Geo
 size : Geo -> int
 size = g -> 1

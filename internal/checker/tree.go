@@ -164,10 +164,6 @@ type Do struct {
 type LayerService struct {
 	Label string
 	Type  types.Type
-	// From is the label of the built record that supplies Label: Label itself, or for a
-	// capital key of a provide, the module its layer gives (design.md#provide-a-module).
-	// A need leaves it empty.
-	From string
 }
 type Layer struct {
 	Name     string

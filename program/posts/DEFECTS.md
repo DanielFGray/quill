@@ -32,7 +32,7 @@ these has a prog task of its own unless the entry says so.
   dependency once, as `provide-layers.quill` does for a plain value
   (`dbId <- db.getDb(())`).
 - **Needs:** a way to read a service as a value in a layer body, or a rule that a
-  layer's methods take the layer's R as their own (design.md#layer-is-an-effect).
+  layer's methods take the layer's R as their own (design.md#layer-type).
 
 ### P3 — A service surface must repeat the surface of every service it reads
 

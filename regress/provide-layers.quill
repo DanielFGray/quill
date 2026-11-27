@@ -3,7 +3,7 @@
 -- outcome: ACCEPTED
 -- feature: effect-provide-layers
 -- role: must-compile
--- note: design.md#layer-is-an-effect layers are Effects; service reads put their dependencies in R, and an explicit db layer override changes the provided service.
+-- note: design.md#layer-type. A layer of services is an Effect; service reads put their dependencies in R, and an explicit db layer override changes the provided service.
 service db : { getDb: unit -> int }
 service users : { countUsers: unit -> int }
 service orders : { readOrders: unit -> int }

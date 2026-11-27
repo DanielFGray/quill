@@ -25,6 +25,8 @@
 ../../regress/err-inferred-helper-tag-accepted.quill delete "}" -> (P19 Field) #0
 ../../regress/err-inferred-helper-tag-missing-rejected.quill delete "}" -> (P19 Field) #0
 ../../regress/err-inferred-helper-two-tags-accepted.quill delete "}" -> (P19 Field) #0
+../../regress/layer-effect-accepted.quill delete ")" -> (P41 Args) #0
+../../regress/layer-effect-accepted.quill delete ")" -> (P41 Args) #1
 ../../regress/refine-bound-bool-map-accepted.quill delete ")" -> (P41 Args) #0
 ../../regress/signed-row-variable-helper-accepted.quill delete "}" -> (P18 BracedFields) #0
 ../../regress/signed-row-variable-two-values-accepted.quill delete "}" -> (P18 BracedFields) #0

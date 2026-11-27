@@ -2,10 +2,10 @@
 -- id: self-value-rejected
 -- outcome: REJECTED
 -- phase: parse
--- diagnostic: Self names this module's own label and is written only as a record key
+-- diagnostic: Self names this module and is written only in a type
 -- feature: resource-modules
 -- role: must-reject
--- note: grammar.md P19s, design.md#self. Self is reserved, and is written only as a record key or in Self.layer, the module's default layer. A module calls its own members directly, so Self.get names nothing.
+-- note: grammar.md P19s, design.md#self. Self is reserved, and is written only in a type or in Self.layer, the module's default layer. A module calls its own members directly, so Self.get names nothing.
 import foreign js global {
   lookup : string -> string as "String"
 }

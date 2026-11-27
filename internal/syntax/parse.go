@@ -1835,10 +1835,12 @@ func (p *parser) readSimpleType(row bool) (types.Type, *Diagnostic) {
 		}
 		return v, nil
 	case UpperName, Effect, Never, Int, String, Bool, Float, Unit, Bytes:
-		if err := p.refuseSelf(token); err != nil {
-			return nil, err
-		}
 		p.pos++
+		if p.selfType(token) {
+			// Self as a type is this module (design.md#layer-type): its members, or its
+			// label where R reads it (requirementPart).
+			return types.ModuleLabel(token.Text), nil
+		}
 		return p.readNamedType(p.qualify(token, false))
 	}
 	return nil, p.fail("P23 SimpleType", "use a named type, variable, record row or union")
@@ -2002,7 +2004,7 @@ func (p *parser) requirementPart(start Token, part types.Type) (types.Type, *Dia
 			return nil, p.failAt(start, "P24 AppType", "an Effect that needs nothing writes R as never: Effect<never, e, a>")
 		}
 	case types.Apply:
-		if len(x.Args) == 0 && p.namespaces[x.Con.Name] {
+		if x.Con.Module == types.ModuleLabelModule || (len(x.Args) == 0 && p.namespaces[x.Con.Name]) {
 			return types.Record(types.Member(x.Con.Name, types.ModuleLabel(x.Con.Name), types.RowEmpty{})), nil
 		}
 	}
@@ -3562,9 +3564,6 @@ func (p *parser) readRequirementUnion() (types.Type, *Diagnostic) {
 		}
 		if token.Kind != UpperName {
 			return nil, p.failAt(token, "P24 AppType", "a part of a union R is a module, written by the namespace name its file imports it under, or a row variable last; a service label is written in braces as the whole R")
-		}
-		if err := p.refuseSelf(token); err != nil {
-			return nil, err
 		}
 		p.pos++
 		entries = append(entries, types.Entry{Label: token.Text, Type: types.ModuleLabel(token.Text)})

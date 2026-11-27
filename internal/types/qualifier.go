@@ -418,12 +418,12 @@ func (u *Unifier) Join(a, b Type) (result Type, edges bool, err error) {
 	return result, true, nil
 }
 
-// unifyRequirements unifies the requirement rows of two Effects with their slots kept.
-// It does nothing unless a and b are both Effects.
+// unifyRequirements unifies the requirement rows of two Effects, or of two Layers,
+// with their slots kept. It does nothing unless a and b have one such constructor.
 func (u *Unifier) unifyRequirements(a, b Type) error {
-	ra, _, _, okA := EffectParts(u.Head(a))
-	rb, _, _, okB := EffectParts(u.Head(b))
-	if !okA || !okB {
+	ra, _, _, okA := RowParts(u.Head(a))
+	rb, _, _, okB := RowParts(u.Head(b))
+	if !okA || !okB || !sameCon(u.Head(a).(Apply).Con, u.Head(b).(Apply).Con) {
 		return nil
 	}
 	return u.Unify(ra, rb)
@@ -510,7 +510,7 @@ func (j *joiner) node(a, b Type) Type {
 		if y, ok := b.(Apply); ok && len(x.Args) == len(y.Args) {
 			args := make([]Type, len(x.Args))
 			for i := range args {
-				if i == 0 && sameCon(x.Con, Effect) {
+				if _, _, _, rows := RowParts(x); i == 0 && rows {
 					args[i] = u.Resolve(x.Args[i])
 					continue
 				}

@@ -4,11 +4,12 @@
 -- phase: check
 -- feature: resource-modules
 -- role: must-compile
--- note: design.md#provide-a-module, design.md#label-shorthand. A capital key in a record type or a record literal is a module, keyed by identity: { Counter } in a type is the module with its surface. A provide takes a layer for a module's label, such as Counter.layer, the module's default layer.
+-- note: design.md#provide-a-module, design.md#layer-type. A capital key in a provide is a module, keyed by identity, and its value is a Layer for that module: Counter.layer, the module's default layer, or a fake made with succeed. Counter in a type argument stands for the module's members.
 import "./resource-module-counter.quill" as Counter
+import "quill/layer" as Layer
 
-fake : Effect<never, never, { Counter }>
-fake = ok({ Counter: { bump: u -> ok(7) } })
+fake : Layer<never, never, Counter>
+fake = Layer.succeed({ bump: u -> ok(7) })
 
 read : unit -> Effect<Counter, never, int>
 read = u -> Counter.bump(())

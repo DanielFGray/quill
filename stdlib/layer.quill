@@ -1,5 +1,11 @@
--- How a provide builds a layer (design.md#build-strategies). A provide builds each
--- layer value once, however many labels it supplies, so
+-- Layers (design.md#layer-type, design.md#build-strategies). A Layer<r, e, a> is a build
+-- that needs r, may fail with e, and gives a, a module's members; a provide supplies a
+-- module under the key that names it, as provide { Clock: TestClock.layer } in body.
+-- A namespace's default layer is M.layer. succeed and effect make a layer by hand, as
+-- Effect 4.1.4's Layer.succeed and Layer.effect do (packages/effect/src/Layer.ts:827 and
+-- 1039 at the tag effect@4.1.4 of github.com/Effect-TS/effect), with no tag, because the
+-- provide key names the label.
+-- A provide builds each layer value once, however many labels it supplies, so
 -- provide { Clock: TestClock.layer, TestClock: TestClock.layer } gives one clock under both labels.
 -- fresh(M.layer) is a layer that a provide builds again for each label it supplies with it.
 -- lazy(M.layer) builds M at its first read, a member call or a build step that reads
@@ -7,6 +13,8 @@
 -- takes only a layer whose build cannot fail: a setup that may fail goes in the module
 -- itself, held by quill/resource's cached.
 pub import runtime {
-  pure fresh : Effect<r, e, a> -> Effect<r, e, a> as "Fresh",
-  pure lazy : Effect<r, never, a> -> Effect<r, never, a> as "Lazy"
+  pure succeed : a -> Layer<never, never, a> as "Succeed",
+  pure effect : Effect<r, e, a> -> Layer<r, e, a> as "LayerOf",
+  pure fresh : Layer<r, e, a> -> Layer<r, e, a> as "Fresh",
+  pure lazy : Layer<r, never, a> -> Layer<r, never, a> as "Lazy"
 }

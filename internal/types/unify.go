@@ -576,6 +576,9 @@ func (u *Unifier) unifyRowVar(left RowVar, right Type) error {
 // unifyApply unifies the arguments of two applications of the same constructor.
 func (u *Unifier) unifyApply(left, right Apply) error {
 	if !sameCon(left.Con, right.Con) {
+		if reason, mixed := u.effectForLayer(left, right); mixed {
+			return u.mismatch(reason)
+		}
 		if left.Con.Name == right.Con.Name {
 			// Two declarations with one name, such as the same type from two modules.
 			// The printed types look alike, so the reason says why they differ.
@@ -1197,4 +1200,38 @@ func rowLacks(view rowView) []string {
 		return nil
 	}
 	return labelsOf(view.entries)
+}
+
+// effectForLayer is the reason for an Effect where a Layer is expected, or the other
+// way round (design.md#layer-type). A namespace alone reads the provided module, an
+// Effect whose R is that one module, open at its use, so the reason then names the
+// module's layer.
+func (u *Unifier) effectForLayer(left, right Apply) (string, bool) {
+	effect := left
+	if sameCon(left.Con, Layer) {
+		effect = right
+	} else if !sameCon(right.Con, Layer) {
+		return "", false
+	}
+	r, _, _, isEffect := EffectParts(effect)
+	if !isEffect {
+		return "", false
+	}
+	if record, ok := u.Resolve(r).(RecordType); ok {
+		if read, ok := u.Resolve(record.Row()).(RowExtend); ok && endsRow(u.Resolve(read.Tail())) {
+			if name, module := u.Modules.Module(read.Label); module {
+				return "an Effect is not a Layer: " + name + " alone reads the provided module; write " + name + ".layer for its default layer", true
+			}
+		}
+	}
+	return "an Effect is not a Layer: build a layer with succeed or effect from quill/layer", true
+}
+
+// endsRow reports whether a resolved row tail holds no label: empty, or a variable.
+func endsRow(tail Type) bool {
+	switch tail.(type) {
+	case RowEmpty, RowVar:
+		return true
+	}
+	return false
 }

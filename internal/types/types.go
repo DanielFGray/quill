@@ -560,6 +560,43 @@ func EffectParts(t Type) (r, e, a Type, ok bool) {
 	return x.Args[0], x.Args[1], x.Args[2], true
 }
 
+// Layer is a build that needs R, may fail with E, and gives A, a module's members
+// (design.md#layer-type). It is its own constructor, so a Layer never unifies with an
+// Effect: a provide takes a Layer for each module label, and a read of a module is an
+// Effect. Its rows follow Effect's rules (RowParts). Effect 4.1.4's
+// `Layer<in ROut, out E, out RIn>` (src/Layer.ts:56) is the prior art; Quill writes
+// Effect's order, and A is the members, because a provide key names the label.
+var Layer = Con{
+	Module: "<core>",
+	Name:   "Layer",
+	Params: Effect.Params,
+}
+
+// LayerOf builds Layer<R, E, A>.
+func LayerOf(r, e, a Type) Type { return Apply{Con: Layer, Args: []Type{r, e, a}} }
+
+// LayerParts splits Layer<R, E, A> into its requirement record type, error row and
+// members type.
+func LayerParts(t Type) (r, e, a Type, ok bool) {
+	x, ok := t.(Apply)
+	if !ok || !sameCon(x.Con, Layer) || len(x.Args) != 3 {
+		return nil, nil, nil, false
+	}
+	return x.Args[0], x.Args[1], x.Args[2], true
+}
+
+// RowParts splits an Effect or a Layer into R, E and A. The two describe work that
+// needs R and may fail with E, so the row rules treat them alike: R and E open at a
+// positive use and close at a boundary (design.md#effect-rows-open-at-each-use), and
+// R's function types are signatures, not values the host hands back. Every other
+// question asks EffectParts or LayerParts, so a Layer is never taken for an Effect.
+func RowParts(t Type) (r, e, a Type, ok bool) {
+	if r, e, a, ok = EffectParts(t); ok {
+		return r, e, a, true
+	}
+	return LayerParts(t)
+}
+
 // NewCon makes a type constructor of any name and arity. A constructor with no
 // params takes no arguments, which makes it a named type such as Io.
 func NewCon(name string, params ...Param) Con {

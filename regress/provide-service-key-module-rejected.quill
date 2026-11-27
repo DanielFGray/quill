@@ -1,0 +1,16 @@
+-- quill-regress
+-- id: provide-service-key-module-rejected
+-- outcome: REJECTED
+-- phase: check
+-- diagnostic: S18: provide: a lower-case key gives services, and Counter is a module
+-- feature: resource-modules
+-- role: must-reject
+-- note: grammar.md S18, design.md#provide-a-module. A lower-case key takes a layer of services, and a module is supplied only under its own capital key with a Layer, so a record that keys the counter under a lower-case key is refused with the form to write.
+import "./resource-module-counter.quill" as Counter
+
+fake = ok({ Counter: { bump: u -> ok(7) } })
+
+test "a module under a service key" = provide { fake } in do {
+  n <- Counter.bump(()),
+  expect(n == 7)
+}

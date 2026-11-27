@@ -7,12 +7,12 @@ import "testing"
 // may fail in the module: a build step holds it with cached, and each member runs it
 // (design.md#build-failure).
 func TestLazyRefusesAFallibleBuildAndNamesTheCachedIdiom(t *testing.T) {
-	_, diagnostics := checkSource(t, `import "quill/layer" { lazy }
+	_, diagnostics := checkSource(t, `import "quill/layer" { lazy, effect }
 
 error Oops { why: string }
 
-risky : Effect<never, (Oops), { port: int }>
-risky = err(Oops { why: "down" })
+risky : Layer<never, (Oops), { port: int }>
+risky = effect(err(Oops { why: "down" }))
 
 held = lazy(risky)
 `)
@@ -26,10 +26,10 @@ held = lazy(risky)
 		}
 	}
 
-	_, diagnostics = checkSource(t, `import "quill/layer" { lazy }
+	_, diagnostics = checkSource(t, `import "quill/layer" { lazy, succeed }
 
-safe : Effect<never, never, { port: int }>
-safe = ok({ port: 80 })
+safe : Layer<never, never, { port: int }>
+safe = succeed({ port: 80 })
 
 held = lazy(safe)
 `)

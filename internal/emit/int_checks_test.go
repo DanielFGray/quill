@@ -118,8 +118,9 @@ main = ok(sum(9007199254740991, 2))`})
 // quillModule is one source file of a program that emitCheckIntModules checks.
 type quillModule struct{ name, source string }
 
-// emitCheckIntModules checks the modules as one program, emits each under -check-int
-// and with its tests exported beside the others as name.js, and returns the JavaScript by module name and a run
+// emitCheckIntModules checks the modules as one program, emits each, and each standard
+// library module they import, under -check-int and with its tests exported beside the
+// others as name.js, and returns the JavaScript by module name and a run
 // function. run executes a script in that directory with node, so the script imports
 // a module as './name.js', and returns what it printed.
 func emitCheckIntModules(t *testing.T, modules ...quillModule) (map[string]string, func(script string) string) {
@@ -138,13 +139,15 @@ func emitCheckIntModules(t *testing.T, modules ...quillModule) (map[string]strin
 	}
 	dir := t.TempDir()
 	js := map[string]string{}
-	for _, module := range modules {
-		js[module.name] = EmitModule(programs[module.name], absRuntime(t), Origin{Name: module.name}, Options{CheckInt: true, Tests: true}).JS
-		path := filepath.Join(dir, strings.TrimSuffix(module.name, ".quill")+".js")
+	// programs also holds each standard library module the sources import, which the
+	// emitted imports read beside the sources.
+	for name, program := range programs {
+		js[name] = EmitModule(program, absRuntime(t), Origin{Name: name}, Options{CheckInt: true, Tests: true}).JS
+		path := filepath.Join(dir, strings.TrimSuffix(name, ".quill")+".js")
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(js[module.name]), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(js[name]), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

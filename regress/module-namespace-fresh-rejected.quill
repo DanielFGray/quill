@@ -2,10 +2,10 @@
 -- id: module-namespace-fresh-rejected
 -- outcome: REJECTED
 -- phase: check
--- diagnostic: S18: provide: the layer for Clock is a read of the provided module TestClock, not a layer: write TestClock.layer for its default layer
+-- diagnostic: fresh expects Layer<?, ?a, ?b> for argument 1, but TestClock has type Effect<
 -- feature: resource-modules
 -- role: must-reject
--- note: design.md#namespace-imports, grammar.md S18. fresh and lazy give back the Effect they are given, so fresh(TestClock) is still a read of the provided test clock, and the provide reports it as module-namespace-as-layer-rejected does. The checker tells a read from a layer by its type: R is one module label and the value holds that module's members.
+-- note: design.md#namespace-imports, design.md#layer-type. fresh takes a Layer, and a namespace alone is a read of the provided module, an Effect, so fresh(TestClock) is refused at the call, with the hint module-namespace-as-layer-rejected gives.
 import "quill/clock" as Clock
 import "quill/test_clock" as TestClock
 import "quill/layer" { fresh }

@@ -1021,13 +1021,16 @@ in the brace form, as the whole R: `Effect<{ io: Io | r }, e, a>`, `{ policy: â€
 no form that holds a service and a module together, so a signature that needs both
 cannot be written until ts-2b53dd deletes `service`, and the brace form of R with it.
 
-A capital key alone in a record type has the surface of the module it names:
-`Effect<Sql, never, { PostStore }>` is a layer that needs `Sql` and gives
-`{ PostStore: <surface of the module> }`. Record fields are always lower case, so a
-capital key can only mean a module, and the checker keys it by the module's identity.
-A lower-case label alone in a record type is a service label with its surface,
-`{ sql }`, under the same limit. The shorthand adds no type form: it expands before
-checking, and a surface is written once ([layer-is-an-effect](#layer-is-an-effect)).
+A capital key alone in the brace form of R is the module's label, `Effect<{ PostStore },
+e, a>`. Record fields are always lower case, so a capital key can only mean a module, and
+the checker keys it by the module's identity. A lower-case label alone in a record type
+is a service label with its surface, `{ sql }`, under the same limit. A namespace name
+alone as a type outside R, as a type argument or a whole type, stands for the module's
+members:
+`Layer<Sql, never, PostStore>` is a layer that needs `Sql` and gives the members of
+PostStore ([layer type](#layer-type)). A capital key in a record type outside R still
+expands to the module's surface, and no program writes it since a layer has its own type;
+it goes with the brace form of R.
 
 <a id="tuples"></a>
 
@@ -1878,7 +1881,7 @@ rest on one function, and no measurement shows a predicate near them.
 
 **Authorised 2026-10-28 (ts-513d24); `opaque type`, `fact` and `assume` are built, the label shorthand is not.** The build slices are filed in order:
 `opaque type`, then `fact` with and without a body, then `assume` with the obligation
-list, then the label shorthand ([#layer-is-an-effect](#layer-is-an-effect)). The target
+list, then the label shorthand ([#label-shorthand](#label-shorthand)). The target
 program is `program/posts` (`schema.quill` and `posts.quill`), which parses end to end
 and does not yet check: the label shorthand and the second record spread are built, and the remaining
 gaps are in `program/posts/DEFECTS.md` (P8 to P13), each a task in the task store. The threat model is mistakes in the application's own code, not
@@ -1998,10 +2001,11 @@ one.
    and the body `() -> 0` is refused for the same reason; (c) a member `unit -> a`,
    declared with a type variable, is chosen by the caller, so its result carries no fact
    and a later `requires n > 0` reports "not known here".
-5. <a id="label-shorthand"></a>**Signatures stay positional.** `Effect<R, E, A>`, with R
-   written as a union, and no `Layer` alias. A module's namespace name alone in a record
-   type is that module with its surface: `Effect<Sql, never, { PostStore }>`
-   ([R is written as a union](#r-is-written-as-a-union), [module label](#module-label)).
+5. <a id="label-shorthand"></a>**Signatures stay positional.** `Effect<R, E, A>` and
+   `Layer<R, E, A>`, with R written as a union. A module's namespace name alone as a type
+   outside R is that module's members: `Layer<Sql, never, PostStore>`
+   ([R is written as a union](#r-is-written-as-a-union), [module label](#module-label),
+   [layer type](#layer-type)).
 
 A module's checked interface also carries the *marked* bit of each [`stacksafe`
 export](#stacksafe-exports): it is a fact the importing module's checker reads, as it
@@ -2361,16 +2365,59 @@ culture of catching Throwable is the warning. A `die` in ordinary code is a find
 about the design. Midori separated bugs, which abandon, from recoverable errors, which
 are checked, and found that the split made both cheaper (Duffy, "The Error Model", 2016).
 
-<a id="layer-is-an-effect"></a>
+<a id="layer-type"></a>
 
-### A layer is an effect, and its dependencies travel only in R
+### A layer has its own type, and its dependencies travel only in R
 
-There is no Layer type constructor. A layer is `Effect<Needs, e, { Provides }>`: R is
-what it needs, and its value is a record keyed by the modules it gives, as
-`ok({ Clock: impl })` is.
-Everything it needs, whether a sibling service or a host capability, is in R. `provide`
-discharges what the other layers give and leaves the rest in its own R. Source:
-Effect's `Layer.effect`, and ZIO's `ZLayer` built from an effect.
+A layer of a module is a `Layer<R, E, A>`: a build that needs R, may fail with E, and
+gives A, the members of the module it supplies. Layer is a core type with Effect's
+parameters and variances, and it does not unify with Effect, so a provide tells a layer
+from a read of a module by its type. At run time a layer is an Effect that gives A, so
+the memo by the layer value, `fresh` and `lazy` work on it unchanged ([build
+strategies](#build-strategies)). The parameters keep the order of Quill's
+`Effect<R, E, A>`, not that of Effect's `Layer<ROut, E, RIn>`
+([`Layer.ts`](https://github.com/Effect-TS/effect/blob/effect%404.1.4/packages/effect/src/Layer.ts#L56), effect 4.1.4), which serves TypeScript's
+default parameters, and A is the members, not a union of tags.
+
+A namespace name, or `Self` inside a module, in a type outside R stands for that
+module's members, as a type argument or as a whole type: `Layer<Sql, never, PostStore>` needs Sql and gives PostStore's
+members, and `Layer<never, never, Self>` gives this module's members ([self](#self)). A
+type of the same name wins ([namespace shares type
+name](#namespace-shares-type-name)). In R the name is the module's label, as in an
+Effect. `Ns.layer`, the default layer of a resource module, is `Layer<R, E, Ns>`, where R
+is what its build steps read and E is what they may fail with. `quill/layer` makes the
+others:
+
+- `succeed : a -> Layer<never, never, a>` gives members that need no build, as
+  `Layer.succeed({ local: ignored -> ok(zone) })` in `quill/time`'s `testLayer`.
+- `effect : Effect<r, e, a> -> Layer<r, e, a>` runs a build each time a provide builds
+  the layer, as `Layer.effect(setup(10))`, where `setup` is an
+  `Effect<never, never, Counter>` that makes a Ref and gives the members that read it
+  (`regress/layer-effect-accepted.quill`).
+- `fresh` and `lazy` take a Layer and give one ([build strategies](#build-strategies)).
+
+`succeed` and `effect` are Effect's `Layer.succeed(tag, value)` and
+`Layer.effect(tag, build)` ([`Layer.ts`](https://github.com/Effect-TS/effect/blob/effect%404.1.4/packages/effect/src/Layer.ts#L827) and
+[line 1039](https://github.com/Effect-TS/effect/blob/effect%404.1.4/packages/effect/src/Layer.ts#L1039), effect 4.1.4) without the tag, because a provide key
+names the label a layer supplies ([provide a module](#provide-a-module)). Everything a
+layer needs, a module or a host capability, is in R. `provide` discharges what its keys
+give and leaves the rest in its own R.
+
+A layer of services, under a lower-case key, is still `Effect<Needs, e, { Provides }>`:
+its value is a record keyed by the services it gives. It goes with the service
+declaration.
+
+**Stated cost.** A fake does not say which module it supplies: `Layer.succeed({ bump:
+... })` holds no label, so a missing member is reported at the provide key, not at the
+fake. `effect` is the identity in the runtime, so each use costs a call. A value is a
+layer or an Effect, never both; no program needs both. **Measured 2026-11-26** with
+`wc -c` on the unminified JavaScript of the six regress mains whose output changed,
+against the record form: each default layer is label length + 8 bytes shorter (37
+bytes for a module whose label is `resource-module-counter.quill`), each provide key
+label length + 4 bytes shorter (33 bytes for that label), and each build makes one
+object fewer. A hand-written layer is longer: `quill/env.js` grows by 27 bytes, because
+`testLayer` imports `succeed` from `quill/layer.js` (334 bytes), which the program then
+also emits. A bundler drops both when no test reads `testLayer` ([self](#self)).
 
 <a id="layer-wiring"></a>
 
@@ -2500,7 +2547,7 @@ shows in R. So the type of a program lists everything the program can reach.
    writes it by the namespace name it imports the module under, or as `Self` inside
    the module.** The checker keys the label by the module's resolved path ([module
    paths](#module-paths)), so no module declares its label. After `import "quill/clock"
-   as Clock` a file writes `Effect<Clock, never, int>`, `ok({ Clock: impl })` and
+   as Clock` a file writes `Effect<Clock, never, int>`, `Layer<never, never, Clock>` and
    `provide { Clock: fake } in body`; after `import "./b/store.quill" as Replica` it
    writes `Replica`. To write a
    module in a signature, a file imports it `as Ns`. Rows compare labels by identity:
@@ -2519,34 +2566,34 @@ shows in R. So the type of a program lists everything the program can reach.
    general as the signatures, so a `wrap` of `int -> Array<int>` does not supply
    `a -> Array<a>`.
 
-   <a id="self"></a>**Inside a module, `Self` names the module's own label**, as a record
-   key in a type and in a value: `Effect<never, never, { Self }>` and
-   `ok({ Self: members })`. So a layer that supplies the module stays in the module it
-   supplies, as `testLayer(vars)` in `quill/env` and a production layer function such
+   <a id="self"></a>**Inside a module, `Self` names the module** in a type: in R it is
+   the module's label, `Effect<Self, never, int>`, and as another type argument it is
+   the module's members, `Layer<never, never, Self>` ([layer type](#layer-type)). So a
+   layer that supplies the module stays in the module it supplies, as `testLayer(vars)` in `quill/env` and a production layer function such
    as `postgres(url)` do, and its type says that it gives the whole surface. From
    outside, `Self` is the module itself, and prints under the importer's name for it:
    after `import "quill/env" as Env`, `Env.testLayer(vars)` has type
-   `Effect<never, never, { Env }>`, and `provide { Env: Env.testLayer(vars) }` supplies
-   it. `Self` is a reserved name, valid only as a record key and in `Self.layer`, the
-   module's own default layer, which a test of the module provides as an importer
-   provides `Ns.layer` ([tests](#test-is-an-effect)). So it is never a value alone, a
-   type, a namespace or an imported name (grammar.md P19s), and a module with no member
+   `Layer<never, never, Env>`, and `provide { Env: Env.testLayer(vars) }` supplies
+   it. `Self` is a reserved name, valid only in a type, as a provide key and in
+   `Self.layer`, the module's own default layer, which a test of the module provides as
+   an importer provides `Ns.layer` ([tests](#test-is-an-effect)). So it is never a
+   value alone, a namespace or an imported name (grammar.md P19s), and a module with no member
    has no label to write (S15). A module does not read its own label whole: a [value
    over the label](#over-label) reads only its members, and an importer reads the
-   module whole with `name <- Ns` ([build captures](#build-captures)). The surface that `{ Self }` stands for is
+   module whole with `name <- Ns` ([build captures](#build-captures)). The surface that `Self` stands for is
    the members, which member inference finds once their bodies are typed, so the
-   checker types a value whose signature writes `{ Self }`, each value over the label,
+   checker types a value whose signature writes `Self`, each value over the label,
    and each value that reads one of these after every other value of the module. Such a
    value cannot be a member: the surface it reads would hold it. Prior art: Effect writes a layer on its tag class, as in
    `static layer = Layer.effect(this, ...)` and `Effect.Service<Self>()`
    ([Effect](https://github.com/Effect-TS/effect)), where `this` and `Self` name
-   the service the class declares. **Measured, 2026-11-21:** a test layer in a production
+   the service the class declares. **Measured, 2026-11-26:** a test layer in a production
    module costs a bundled program nothing. A program that imports `quill/env` and calls
    `Env.get`, built by `quill build` and bundled by `bun build --minify --target=node`
-   (bun 1.4.5), is 17,743 bytes (5,876 at `gzip -9 -n`) with `testLayer` and 17,739
-   (5,874) without it. bun drops the unused `testLayer`, and the 4 bytes are the
-   minifier joining two declarations differently. Unbundled, `quill/env.js` grows from
-   428 to 667 bytes. A heavy test layer moves to a sibling file only if a measurement
+   (bun 1.4.5), is 17,428 bytes (5,813 at `gzip -9 -n`) with `testLayer` and 17,424
+   (5,818) without it. bun drops the unused `testLayer` and its import of
+   `quill/layer`, and the 4 bytes are the minifier joining declarations differently.
+   Unbundled, `testLayer` and its import add 247 bytes to `quill/env.js`. A heavy test layer moves to a sibling file only if a measurement
    shows a bundler keeping it.
 3. <a id="memoized-defaults"></a>**The module body is the default layer, and a builder
    builds it once, before its body.** A module's build steps are its build, and what
@@ -2707,15 +2754,16 @@ shows in R. So the type of a program lists everything the program can reach.
    supplies, and its value is the layer that supplies it.** In `provide { Clock:
    TestClock.layer } in body`, the key names the label, Clock, and the value is
    TestClock's default layer, which the compiler makes from the module body
-   ([namespace imports](#namespace-imports)). A namespace alone is a read of the
-   provided module, not a layer, and a provide refuses it with the hint to write
-   `TestClock.layer` (grammar.md S18). The value gives one module, and the checker matches its members
+   ([namespace imports](#namespace-imports)). The value is a Layer ([layer
+   type](#layer-type)). A namespace alone is a read of the provided module, an Effect,
+   so it does not unify with a Layer, and the message names `TestClock.layer`
+   (grammar.md S18). The Layer's A is the members it gives, and the checker matches them
    against the label's signatures, facts included, so a test module that breaks a
    member's result fact is refused. The value may hold more members than the label
    (width): TestClock has `adjust` and `setTime` beside Clock's `now` and `sleep`. A
-   value that gives two modules goes under a lower-case key, which names a layer that
-   supplies every label it holds ([a layer is an effect](#layer-is-an-effect)), and a
-   capital key over it is refused (grammar.md S18). One provide builds each layer value
+   Layer gives one module, so a lower-case key, which takes a layer of services and
+   supplies every service its record holds, refuses a module and names the capital key
+   to write (grammar.md S18). One provide builds each layer value
    once, however many labels it supplies: `provide { Clock: TestClock.layer, TestClock:
    TestClock.layer } in body` gives the body one test clock, which its `Clock.sleep` and its
    `TestClock.adjust` both read. The run keys each build by the layer value, as the
@@ -2992,8 +3040,9 @@ timeout, would validate or remove this entry
    the idle timer under them. `get` has an empty R. A shared build therefore does not
    depend on which borrower arrived first. Effect overlays the first borrower's services
    on the make-time ones.
-5. **A layer is an effect, so a `LayerMap` is an `RcMap` of layer results.** Effect's
-   `get(key)` (a layer) and `contextEffect(key)` (an effect) are one Quill value, `use`.
+5. **A layer's build is an effect, so a `LayerMap` is an `RcMap` of layer results.**
+   Effect's `contextEffect(key)` (an effect) is `use`, and its `get(key)` (a layer) is
+   `effect(use(key))` with `effect` from `quill/layer` ([layer type](#layer-type)).
    A module takes no type parameters, so a program writes a thin module whose members
    are `use`, `useOption` and `invalidate` over one map, and `surface(map)` builds the
    value. A layer makes the map and provides it; the map closes with the `provide` that
@@ -4322,10 +4371,10 @@ names its module.
    qualified constructor matches in the declaring module and a qualified error meets
    its bare spelling. A protocol may be qualified in a constraint and an `implement`
    head (`implement Geo.Sized<Box>`, P14d), and `Geo.Sized.size` names its method.
-3. **A namespace writes its module's label.** In R, in a record type, in a record
-   literal and in a provide, the namespace name is the module's label:
-   `Effect<Clock, never, int>`, `ok({ Clock: impl })`, `provide { Clock: fake } in body`
-   ([module label](#module-label)). The checker keys the label by the module's
+3. **A namespace writes its module's label.** In R and in a provide key, the namespace
+   name is the module's label: `Effect<Clock, never, int>`, `provide { Clock: fake } in
+   body` ([module label](#module-label)). As another type argument it is the module's
+   members, `Layer<never, never, Clock>` ([layer type](#layer-type)). The checker keys the label by the module's
    identity, so the name an import chooses does not change the row: two files that
    import one module under two names write one label. Record fields are always lower
    case, so a capital key can only mean a module. A namespace also qualifies member
@@ -4344,8 +4393,10 @@ names its module.
    `src/ai/McpServer.ts:1484`; also `src/cluster/MessageStorage.ts:1331` and
    `src/cluster/internal/entityReaper.ts:58`;
    [effect-smol](https://github.com/Effect-TS/effect-smol)).
-5. **Errors.** A namespace alone is not a type (S11), so `f : Time -> int` is refused
-   with a hint to name a member. A module with a member that has no body ([bodiless
+5. **Errors.** A namespace alone as a type, outside R, is a resource module's members
+   ([layer type](#layer-type)), so `fake : Counter` is a record of Counter's members.
+   The namespace of a module with no members is not a type (S11), so `f : Geo -> int`
+   is refused with a hint to name a member. A module with a member that has no body ([bodiless
    member](#bodiless-member)) has no default, and `Mail.layer` is refused with the
    reason and the provide that supplies the label: `provide { Mail: fake } in body`
    (S11). A namespace of a module with no members, such as `x = Time`, is not a value

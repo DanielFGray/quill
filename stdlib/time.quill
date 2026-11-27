@@ -8,6 +8,7 @@
 -- instant comes from the host, because the rules live in the host's time-zone
 -- database (design.md#time).
 import "quill/prelude"
+import "quill/layer" as Layer
 import runtime {
   pure ZoneKnown : string -> bool,
   pure ZoneOffset : (string, int) -> int,
@@ -131,8 +132,8 @@ offsetAt = (zone, ms) -> ZoneOffset(zone.id, ms)
 pub local : unit -> Effect<never, never, Zone>
 local = ignored -> do { id <- LocalZone(()), ok(Zone { id }) }
 
-pub testLayer : Zone -> Effect<never, never, { Self }>
-testLayer = zone -> ok({ Self: { local: ignored -> ok(zone) } })
+pub testLayer : Zone -> Layer<never, never, Self>
+testLayer = zone -> Layer.succeed({ local: ignored -> ok(zone) })
 
 -- ---------------------------------------------------------------------------
 -- Calendar arithmetic. Howard Hinnant, "chrono-Compatible Low-Level Date

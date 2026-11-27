@@ -62,7 +62,7 @@ func (c *Checker) labelOfModule(file *syntax.File, program *Program) *moduleLabe
 		needed = append(needed, types.Entry{Label: label, Type: typ})
 	}
 	slices.SortFunc(needed, byLabel)
-	label.layer = types.EffectOf(closedRecord(needed), errors, types.Record(types.Member(c.file, label.surface, types.RowEmpty{})))
+	label.layer = types.LayerOf(closedRecord(needed), errors, label.surface)
 	label.hostFree = c.reachesNoHost(file.Declarations, needed)
 	slices.SortFunc(members, byLabel)
 	program.LayerMembers = members
@@ -210,15 +210,7 @@ func (c *Checker) keyModuleLabels(t types.Type, expand func(types.Type) types.Ty
 		if !ok {
 			return nil, false
 		}
-		value := x.Value()
-		if placeholder, isPlaceholder := value.(types.Apply); isPlaceholder && placeholder.Con.Module == types.ModuleLabelModule {
-			if service, imported := c.services[key]; imported {
-				value = c.declaredSurface(key, service)
-			}
-		} else {
-			value = expand(value)
-		}
-		return types.Member(key, value, expand(x.Tail())), true
+		return types.Member(key, expand(x.Value()), expand(x.Tail())), true
 	case types.RowVar:
 		lacks := slices.Clone(x.Lacks)
 		changed := false
@@ -236,6 +228,43 @@ func (c *Checker) keyModuleLabels(t types.Type, expand func(types.Type) types.Ty
 		return x, true
 	}
 	return nil, false
+}
+
+// moduleMembers is the surface of the module that placeholder writes, a namespace in a
+// type (design.md#layer-type). Self stays the placeholder until resolveSelf swaps in the
+// module's own surface, and a namespace of a module with no label stays it too, for
+// unknownModuleLabel to report.
+func (c *Checker) moduleMembers(placeholder types.Apply) types.Type {
+	key, ok := c.moduleKey(placeholder.Con.Name)
+	if !ok {
+		return placeholder
+	}
+	if service, imported := c.services[key]; imported {
+		return c.declaredSurface(key, service)
+	}
+	return placeholder
+}
+
+// namespaceType is the members of the resource module that x, a bare name in a type,
+// names by its namespace (design.md#layer-type). A type of that name wins, because a
+// namespace may share its name with a type (design.md#namespace-shares-type-name), and
+// the namespace of a module with no label is no type (namespaceMessage).
+func (c *Checker) namespaceType(x types.Apply) (types.Type, bool) {
+	if x.Con.Module != "" || len(x.Args) > 0 {
+		return nil, false
+	}
+	if _, isType := c.scope.lookup(x.Con.Name); isType {
+		return nil, false
+	}
+	ns, ok := c.scope.namespaces[x.Con.Name]
+	if !ok {
+		return nil, false
+	}
+	service, resource := c.services[ns.module]
+	if !resource {
+		return nil, false
+	}
+	return c.declaredSurface(ns.module, service), true
 }
 
 // unknownModuleLabel is the S15 report for a module label that entry writes but no

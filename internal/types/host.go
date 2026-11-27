@@ -50,9 +50,9 @@ func ContainsHost(t Type) bool {
 }
 
 func anyFunction(t Type, match func(Func) bool) bool {
-	if app, ok := t.(Apply); ok && sameCon(app.Con, Effect) {
-		// An Effect is a description of work, not a function value, and its requirements
-		// row holds the signatures of services it will use.
+	if _, _, _, ok := RowParts(t); ok {
+		// An Effect or a Layer is a description of work, not a function value, and its
+		// requirements row holds the signatures of services it will use.
 		return false
 	}
 	if f, ok := t.(Func); ok && match(f) {
@@ -130,9 +130,10 @@ func actualTail(actual Type, label string) Type {
 	return actual
 }
 
-// isEffectRequirementOrError reports whether argument i of an Effect application is its
+// isEffectRequirementOrError reports whether argument i of an Effect or a Layer is its
 // requirements row R or its error row E. Their function types are signatures the
-// effect needs or the errors it raises, not functions the host hands back.
+// work needs or the errors it raises, not functions the host hands back.
 func isEffectRequirementOrError(app Apply, i int) bool {
-	return sameCon(app.Con, Effect) && i < 2
+	_, _, _, rows := RowParts(app)
+	return rows && i < 2
 }

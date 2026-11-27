@@ -242,7 +242,9 @@ process.stdout.write(lines.join('\n'));`)
 // design.md#test-is-an-effect).
 func TestValueOverLabelRunsOverEachBuilder(t *testing.T) {
 	js, run := emitCheckIntModules(t,
-		quillModule{"tally.quill", `count <- ok(Ref.new(0))
+		quillModule{"tally.quill", `import "quill/layer" as Layer
+
+count <- ok(Ref.new(0))
 
 pub bump : unit -> Effect<never, never, int>
 pub bump = u -> do {
@@ -256,8 +258,8 @@ pub twice = u -> do {
   ok(a * 10 + b)
 }
 
-pub fake : int -> Effect<never, never, { Self }>
-fake = k -> ok({ Self: { bump: u -> ok(k) } })
+pub fake : int -> Layer<never, never, Self>
+fake = k -> Layer.succeed({ bump: u -> ok(k) })
 
 test "an own test runs twice over a fresh build" = do {
   n <- twice(()),

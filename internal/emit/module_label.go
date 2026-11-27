@@ -66,8 +66,8 @@ func (e *emitter) emitModuleLayerImports() {
 }
 
 // layerValue is the Effect a resource module's default layer ends with: the record
-// of its exported members as they are, keyed by the module, as a provide reads it
-// (design.md#memoized-defaults). A label a member reads is read when the member runs
+// of its exported members as they are, which a provide supplies under the module's
+// label (design.md#memoized-defaults, design.md#layer-type). A label a member reads is read when the member runs
 // (design.md#build-captures). It is "null" when the module has no default.
 func (e *emitter) layerValue(program *checker.Program) string {
 	if len(program.LayerMembers) == 0 {
@@ -77,7 +77,7 @@ func (e *emitter) layerValue(program *checker.Program) string {
 	for i, member := range program.LayerMembers {
 		members[i] = e.recordKey(member.Label) + ": " + member.Label
 	}
-	return e.use("Succeed") + "({ " + strconv.Quote(e.labelKey(e.modulePath)) + ": { " + strings.Join(members, ", ") + " } })"
+	return e.use("Succeed") + "({ " + strings.Join(members, ", ") + " })"
 }
 
 // ownSupplied is body run under its own module's label, as layer, the module's default
@@ -86,7 +86,7 @@ func (e *emitter) layerValue(program *checker.Program) string {
 // (design.md#over-label).
 func (e *emitter) ownSupplied(layer, body string) string {
 	key := strconv.Quote(e.labelKey(e.modulePath))
-	return e.use("FlatMap") + "(" + layer + ", ($own) => " + e.use("Provide") + "(" + body + ", " + key + ", $own[" + key + "]))"
+	return e.use("FlatMap") + "(" + layer + ", ($own) => " + e.use("Provide") + "(" + body + ", " + key + ", $own))"
 }
 
 // fieldAccess reads the field label of a record value: `.label`, or `["key"]` for a

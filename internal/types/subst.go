@@ -915,7 +915,7 @@ func polarizedChildren(t Type, polarity int) []polarizedChild {
 	return nil
 }
 
-// walkPolarizedEffects visits every Effect in t with the polarity of its
+// walkPolarizedEffects visits every Effect and Layer in t with the polarity of its
 // position. Instantiation opens and SimplifyEffectRows closes only where this
 // walk reports positive polarity — one descent for both.
 func walkPolarizedEffects(t Type, polarity int, visit func(app Apply, polarity int)) {
@@ -933,7 +933,7 @@ func walkPolarizedEffects(t Type, polarity int, visit func(app Apply, polarity i
 			seen[sk] = true
 		}
 		if app, ok := t.(Apply); ok {
-			if _, _, _, isEffect := EffectParts(app); isEffect {
+			if _, _, _, rows := RowParts(app); rows {
 				visit(app, pol)
 			}
 		}
@@ -1126,7 +1126,7 @@ func labelsOf(entries []Entry) []string {
 // function effect (Koka puts effects on arrows); Quill puts Effect in the type,
 // so Instantiation walks polarity and opens every positive occurrence instead.
 func (u *Unifier) extendEffect(t Apply) Apply {
-	r, e, a, ok := EffectParts(t)
+	r, e, a, ok := RowParts(t)
 	if !ok {
 		return t
 	}
@@ -1134,7 +1134,7 @@ func (u *Unifier) extendEffect(t Apply) Apply {
 	if !ok {
 		return t
 	}
-	return EffectOf(Record(u.OpenEffectRow(record.Row())), u.OpenEffectRow(e), a).(Apply)
+	return Apply{Con: t.Con, Args: []Type{Record(u.OpenEffectRow(record.Row())), u.OpenEffectRow(e), a}}
 }
 
 // OpenEffectRow extends a closed effect row with a fresh tail, preserving its
@@ -1250,7 +1250,7 @@ func (u *Unifier) closeEffectTails(t Type, protected map[string]bool) error {
 }
 
 func (u *Unifier) closeOneEffect(node Type, protected map[string]bool) error {
-	r, e, _, ok := EffectParts(node)
+	r, e, _, ok := RowParts(node)
 	if !ok {
 		return nil
 	}

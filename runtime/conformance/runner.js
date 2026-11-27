@@ -283,8 +283,8 @@ function build(ctx, node, arg) {
     // provideLazy provides key from a lazy build of layer: the build runs at the first
     // read of key, in the provide's Scope, under the provide's row.
     case 'provideLazy':
-      return rt.Scoped(rt.FlatMap(rt.Lazy(rt.Map(build(ctx, node.layer, arg), (value) => ({ [node.key]: value }))),
-        (record) => rt.Provide(build(ctx, node.of, arg), node.key, record[node.key])));
+      return rt.Scoped(rt.FlatMap(rt.Lazy(build(ctx, node.layer, arg)),
+        (cell) => rt.Provide(build(ctx, node.of, arg), node.key, cell)));
     // cached makes a cached form of of and builds use with it in hand; each cachedRun
     // inside use runs that one cached effect.
     case 'cached':

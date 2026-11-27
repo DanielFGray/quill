@@ -1,7 +1,6 @@
 package checker
 
 import (
-	"slices"
 	"sort"
 	"strings"
 
@@ -42,7 +41,10 @@ func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string
 			c.report(service.span, label, "S18: service "+label+" default layer "+service.defaultLayer+" is not declared", nil, nil)
 			continue
 		}
-		if _, _, _, ok := c.effectRows(c.u.Resolve(binding.Type)); !ok {
+		// A module's default is its Layer, which supplies that one label; a service's
+		// default is an Effect whose record gives the services.
+		module := types.IsModuleLabel(label)
+		if _, _, _, ok := c.effectRows(c.u.Resolve(binding.Type)); !module && !ok {
 			c.report(service.span, label, "S18: service default must have an Effect type", c.u.Resolve(binding.Type), nil)
 			continue
 		}
@@ -51,7 +53,11 @@ func (c *Checker) serviceLayerSpecs(bindings []Binding) ([]layerSpec, map[string
 			refSpan = binding.Value.Info().Span
 		}
 		ref := &Name{ExprInfo: ExprInfo{Type: c.u.Resolve(binding.Type), Span: refSpan}, Text: service.defaultLayer, Declaration: c.scope.id(service.defaultLayer)}
-		specs = append(specs, layerSpec{name: service.defaultLayer, typ: c.u.Resolve(binding.Type), value: ref, span: service.span})
+		spec := layerSpec{name: service.defaultLayer, typ: c.u.Resolve(binding.Type), value: ref, span: service.span}
+		if module {
+			spec.supplies = label
+		}
+		specs = append(specs, spec)
 		byLayer[service.defaultLayer] = true
 		defaults[label] = service.defaultLayer
 	}
@@ -95,29 +101,19 @@ func (c *Checker) defineLayerGraph(specs []layerSpec, kind string) layerGraph {
 		// provides that nothing else constrains. A row a provided method takes from its
 		// arguments stays open, so a polymorphic member stays polymorphic
 		// (SimplifyEffectRows).
-		c.simplifyEffects(spec.span, spec.name, spec.typ, nil)
 		definition := &layerDefinition{name: spec.name, typ: spec.typ, value: spec.value, needs: map[string]types.Type{}, errors: types.RowEmpty{}}
 		graph.definitions[spec.name] = definition
+		if spec.supplies != "" {
+			c.supplyModuleLabel(&graph, definition, spec, kind)
+			continue
+		}
+		c.simplifyEffects(spec.span, spec.name, spec.typ, nil)
 		requirements, errors, output, isEffect := c.effectRows(c.u.Resolve(spec.typ))
 		if !isEffect {
 			c.report(spec.span, spec.name, "S18: "+kind+": layer must be an Effect", spec.typ, nil)
 			continue
 		}
-		if module, isRead := c.moduleRead(requirements, output); isRead {
-			c.report(spec.span, spec.name, "S18: "+kind+": the layer for "+c.labelName(spec.name)+" is a read of the provided module "+module+", not a layer: write "+module+"."+moduleLayerField+" for its default layer", nil, nil)
-			continue
-		}
-		definition.errors = errors
-		graph.errors = append(graph.errors, errors)
-		reqEntries, reqTail, reqOK := c.recordShape(spec.span, kind+" layer "+spec.name+" requirements", types.Record(requirements))
-		if reqOK {
-			if !types.Equal(c.u.Resolve(reqTail), types.RowEmpty{}) {
-				c.report(spec.span, spec.name, "S18: "+kind+" layer requirements must be closed", reqTail, types.RowEmpty{})
-			}
-			for _, required := range reqEntries {
-				definition.needs[required.Label] = c.u.Resolve(required.Type)
-			}
-		}
+		c.layerNeeds(definition, &graph, spec, kind, requirements, errors)
 		providedEntries, outputTail, outputOK := c.recordShape(spec.span, kind+" layer "+spec.name+" output", output)
 		if !outputOK {
 			continue
@@ -129,12 +125,12 @@ func (c *Checker) defineLayerGraph(specs []layerSpec, kind string) layerGraph {
 			c.report(spec.span, spec.name, "S18: "+kind+" layer output record must provide a service", output, nil)
 			continue
 		}
-		if spec.supplies != "" {
-			c.supplyModuleLabels(&graph, definition, spec, kind, providedEntries)
-			continue
-		}
 		for _, provided := range providedEntries {
-			definition.provides = append(definition.provides, LayerService{Label: provided.Label, Type: provided.Type, From: provided.Label})
+			if types.IsModuleLabel(provided.Label) {
+				c.report(spec.span, provided.Label, "S18: "+kind+": a lower-case key gives services, and "+c.labelName(provided.Label)+" is a module: supply it under its own key with a Layer, as "+c.labelName(provided.Label)+": "+c.labelName(provided.Label)+"."+moduleLayerField, nil, nil)
+				continue
+			}
+			definition.provides = append(definition.provides, LayerService{Label: provided.Label, Type: provided.Type})
 			if service, declared := c.services[provided.Label]; declared {
 				// The layer's members must be at least as general as declared: the
 				// declared variables are held rigid, so a narrower member cannot bind them.
@@ -150,6 +146,23 @@ func (c *Checker) defineLayerGraph(specs []layerSpec, kind string) layerGraph {
 		}
 	}
 	return graph
+}
+
+// layerNeeds records what a layer needs, its R, and the errors its build may raise, its
+// E. R must be closed: a layer's needs are known where the provide stands.
+func (c *Checker) layerNeeds(definition *layerDefinition, graph *layerGraph, spec layerSpec, kind string, requirements, errors types.Type) {
+	definition.errors = errors
+	graph.errors = append(graph.errors, errors)
+	entries, tail, ok := c.recordShape(spec.span, kind+" layer "+spec.name+" requirements", types.Record(requirements))
+	if !ok {
+		return
+	}
+	if !types.Equal(c.u.Resolve(tail), types.RowEmpty{}) {
+		c.report(spec.span, spec.name, "S18: "+kind+" layer requirements must be closed", tail, types.RowEmpty{})
+	}
+	for _, required := range entries {
+		definition.needs[required.Label] = c.u.Resolve(required.Type)
+	}
 }
 
 func (c *Checker) unifyLayerNeeds(graph layerGraph, span syntax.Span) {
@@ -561,38 +574,4 @@ type serviceInfo struct {
 	// hostFree holds when the default reaches no host: no foreign import, and no
 	// label whose default does. A test builds only such a default (grammar.md S24).
 	hostFree bool
-}
-
-// moduleRead reports whether a layer's R and value are those of a namespace read,
-// `Ns` used as a value (design.md#namespace-imports): R is one module label and the
-// value holds exactly that module's members. A layer's value is keyed by the labels
-// it gives, and no label is a member's name, so a layer never has this shape. It
-// gives the module's name as this file writes it.
-func (c *Checker) moduleRead(requirements, output types.Type) (string, bool) {
-	row, ok := c.u.Resolve(requirements).(types.RowExtend)
-	if !ok || !types.IsModuleLabel(row.Label) || !types.Equal(c.u.Resolve(row.Tail()), types.RowEmpty{}) {
-		return "", false
-	}
-	service, ok := c.services[row.Label]
-	if !ok {
-		return "", false
-	}
-	members, _ := serviceSurface(c.declaredSurface(row.Label, service))
-	record, ok := c.u.Resolve(output).(types.RecordType)
-	if !ok {
-		return "", false
-	}
-	var labels []string
-	for extend, ok := c.u.Resolve(record.Row()).(types.RowExtend); ok; extend, ok = c.u.Resolve(extend.Tail()).(types.RowExtend) {
-		labels = append(labels, extend.Label)
-	}
-	if len(labels) != len(members) {
-		return "", false
-	}
-	for _, member := range members {
-		if !slices.Contains(labels, member.Label) {
-			return "", false
-		}
-	}
-	return c.labelName(row.Label), true
 }

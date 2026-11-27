@@ -10,6 +10,7 @@
 -- aborts the host's fetch. testLayer answers requests from a function instead:
 -- provide { Http: Http.testLayer(serve) } in body.
 import "quill/prelude"
+import "quill/layer" as Layer
 import "quill/stream" { Stream, Step, Chunk, End, fromPull }
 import "quill/bytes" { decodeText }
 
@@ -88,12 +89,12 @@ pub alias Reply = { status: int, headers: Array<Header>, body: Array<bytes> }
 
 -- testLayer answers each request with the reply that serve gives for it, so a
 -- test can read the request, and fail it with RequestFailed.
-pub testLayer : (Request -> Effect<never, (RequestFailed), Reply>) -> Effect<never, never, { Self }>
-testLayer = serve -> ok({ Self: { send: request -> do {
+pub testLayer : (Request -> Effect<never, (RequestFailed), Reply>) -> Layer<never, never, Self>
+testLayer = serve -> Layer.succeed({ send: request -> do {
   reply <- serve(request),
   left <- ok(Ref.new(reply.body)),
   ok({ status: reply.status, headers: reply.headers, body: replyPull(left) })
-} } })
+} })
 
 -- replyPull answers one chunk per pull. The chunks left live in a Ref made by the
 -- send, because a pull is one Effect run again at each step.

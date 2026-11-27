@@ -4,7 +4,7 @@
 -- phase: check
 -- feature: resource-modules
 -- role: must-compile
--- note: design.md#layer-is-an-effect. A builder closes the R and E of a default layer, but not a row that a provided member takes from its arguments, so counted stays polymorphic: here its rows are the rows of the Effect each call gives it.
+-- note: design.md#layer-type. A builder closes the R and E of a default layer, but not a row that a provided member takes from its arguments, so counted stays polymorphic: here its rows are the rows of the Effect each call gives it.
 import "./resource-module-generic-member.quill" as Tally
 
 error Short {}

@@ -6,13 +6,13 @@ import (
 )
 
 // A module writes its own label as Self, keyed by the module's path as an importer's
-// namespace name is (design.md#self). A record literal key `Self` needs nothing more.
-// The shorthand `{ Self }` in a type stands for the module's surface, and the surface
+// namespace name is (design.md#self). A provide key `Self` needs nothing more.
+// `Self` as a type argument stands for the module's surface, and the surface
 // is the module's members, which member inference finds only once their bodies are
 // typed. So a value whose signature writes the shorthand, and each value that reads
 // one, is typed after every other value, and the surface is resolved between the two.
 
-// selfOrder is order with each group that holds a value writing `{ Self }` in its
+// selfOrder is order with each group that holds a value writing `Self` in its
 // signature, a value over the module's own label (moduleMembers.overLabel), or a value
 // reading either, moved to the end, both parts in their order.
 // No early group reads a late one, so the result is still a dependency order. at is
@@ -62,7 +62,7 @@ func (c *Checker) selfOrder(declarations []syntax.Decl, order [][]int) (ordered 
 }
 
 // resolveSelf makes the module's own label known to its own code, once each value
-// that does not reach `{ Self }` is typed: the surface its members give, under the
+// that does not reach `Self` is typed: the surface its members give, under the
 // module's path. Each late signature then holds that surface where it wrote the
 // shorthand. A module with no member leaves the shorthand unresolved, and
 // refuseSelfWithoutMembers reports it.
@@ -110,7 +110,7 @@ func (c *Checker) resolveSelf(file *syntax.File, checked map[int]Binding, late m
 // refuseSelfWithoutMembers reports S15 for each Self in a module with no member,
 // which has no label to write: a record key in a value, and each signature whose
 // shorthand stayed unresolved. A late member reads Self's surface while it is part of
-// that surface, so it is refused too: one that reads a value writing `{ Self }`, and
+// that surface, so it is refused too: one that reads a value writing `Self`, and
 // one that reads a value over the module's own label.
 func (c *Checker) refuseSelfWithoutMembers(file *syntax.File, late map[string]bool) {
 	public := publicNames(file)
@@ -207,7 +207,7 @@ func (c *Checker) hasLabel(file *syntax.File) bool {
 	return false
 }
 
-// writesSelf reports whether t holds the parser's placeholder for `{ Self }`.
+// writesSelf reports whether t holds the parser's placeholder for `Self`.
 func writesSelf(t types.Type) bool {
 	if t == nil {
 		return false

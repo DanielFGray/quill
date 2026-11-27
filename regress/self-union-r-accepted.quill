@@ -1,0 +1,23 @@
+-- quill-regress
+-- id: self-union-r-accepted
+-- outcome: ACCEPTED
+-- phase: check
+-- feature: resource-modules
+-- role: must-compile
+-- note: design.md#self, design.md#r-is-written-as-a-union. Self is a module in a type, so it is a part of a union R as a namespace is: Effect<Self, never, int> is a value over the module's own label, as Effect<{ Self }, never, int> is.
+count <- ok(Ref.new(0))
+
+pub bump : unit -> Effect<never, never, int>
+pub bump = u -> do {
+  ok(Ref.set(count, Ref.get(count) + 1)),
+  ok(Ref.get(count))
+}
+
+pub twice : unit -> Effect<Self, never, int>
+pub twice = u -> do {
+  a <- bump(()),
+  b <- bump(()),
+  ok(a * 10 + b)
+}
+
+main = twice(())

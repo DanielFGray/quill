@@ -189,6 +189,30 @@ func TestOwnTestProvidesItsModule(t *testing.T) {
 	}
 }
 
+// A layer made by effect from quill/layer runs its setup when a provide builds it: two
+// reads in one provide share what the setup made, a second provide builds it again, and
+// a build that needs another module reads the provide's other key (design.md#layer-type).
+func TestLayerEffectRunsItsSetupOncePerProvide(t *testing.T) {
+	requireNode(t)
+	var out bytes.Buffer
+	status, err := runTests([]string{"../../regress/layer-effect-accepted.quill", "../../regress/layer-needs-accepted.quill"}, runtimePath, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != 0 {
+		t.Fatalf("status %d; output:\n%s", status, out.String())
+	}
+	for _, line := range []string{
+		"layer-effect-accepted.quill: an effectful layer is built once for its provide",
+		"layer-effect-accepted.quill: each provide builds the layer again",
+		"layer-needs-accepted.quill: a layer's build reads the provide's other key",
+	} {
+		if !strings.Contains(out.String(), "ok "+line+"\n") {
+			t.Errorf("no ok line for %q; output:\n%s", line, out.String())
+		}
+	}
+}
+
 // Two entries with one file name in different directories are two programs: both
 // run, and the output names each path before its lines. Before entries were
 // loaded separately, the second one's output replaced the first's.
