@@ -1,24 +1,8 @@
 pre-push:
   commands:
-    verify:
-      run: |
-        set -eu
-        unformatted=$(gofmt -l internal program)
-        if [ -n "$unformatted" ]; then
-          printf '%s\n' "$unformatted" >&2
-          exit 1
-        fi
-        go_cache=$(go env GOCACHE)
-        if [ ! -d "$go_cache" ] || [ ! -w "$go_cache" ]; then
-          mkdir -p /tmp/quill-go-cache
-          export GOCACHE=/tmp/quill-go-cache
-        fi
-        go vet ./...
-        ./script/safe-go-test.sh ./...
-        ./script/lint.sh
-        node --test runtime/js/*.test.js
-        cd playground
-        bun run typecheck
-        bun run lint
-        bun run test
-        bun run build
+    # `ops signoff pre-push` runs scripts/verify on the exported tree of each pushed commit
+    # and records a signoff for main, develop and branch stages; a failing verify refuses the
+    # push. {1} and {2} are git's remote name and URL.
+    signoff:
+      run: ops signoff pre-push {1} {2}
+      use_stdin: true

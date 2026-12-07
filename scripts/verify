@@ -1,5 +1,28 @@
 #!/usr/bin/env bash
-# The release gate runs this on an export of the commit (no .git, no node_modules).
-# It checks nothing yet: `ops signoff` builds the tree's image, which is the check a
-# deploy-only release needs. Add the typecheck and tests here before releasing app code.
+# What "checked" means for quill. `ops signoff` runs this on an export of the commit: no .git
+# and no node_modules, so it installs the playground's packages from the lock file first.
+# The push hook (lefthook.yml) runs it through `ops signoff pre-push`, so it is the only
+# check a push runs.
 set -euo pipefail
+
+unformatted=$(gofmt -l internal program)
+if [ -n "$unformatted" ]; then
+  printf '%s\n' "$unformatted" >&2
+  exit 1
+fi
+go_cache=$(go env GOCACHE)
+if [ ! -d "$go_cache" ] || [ ! -w "$go_cache" ]; then
+  mkdir -p /tmp/quill-go-cache
+  export GOCACHE=/tmp/quill-go-cache
+fi
+go vet ./...
+./script/safe-go-test.sh ./...
+./script/lint.sh
+node --test runtime/js/*.test.js
+
+bun install --frozen-lockfile
+cd playground
+bun run typecheck
+bun run lint
+bun run test
+bun run build
