@@ -1,0 +1,12 @@
+diff -ruN a/web.quill b/web.quill
+--- a/web.quill	2026-12-08 12:01:31.140800356 -0600
++++ b/web.quill	2026-12-08 12:08:49.415751193 -0600
+@@ -2,7 +2,7 @@
+ -- may not see answers as a missing row does: the empty string or false.
+ import "quill/prelude"
+ import "./model.quill" { ChannelIdOf, MessageIdOf, UserIdOf, RoleIdOf, Message, Channel, BotToken, BotGrant }
+-import "./visibility.quill" { Scope, visibility }
++import "./visibility.quill" { Scope, visibility, rawMessage }
+ import "./chat.quill" { getMessage, getChannel, editMessage, giveBotRoles }
+ 
+ -- A message event (menu, reply, reaction picker) names a message by the id the

@@ -1,0 +1,17 @@
+diff -ruN a/src/vis/web.gleam b/src/vis/web.gleam
+--- a/src/vis/web.gleam	2026-12-08 12:02:41.645797365 -0600
++++ b/src/vis/web.gleam	2026-12-08 12:08:49.401311782 -0600
+@@ -22,8 +22,12 @@
+   }
+ }
+ 
++// The rows, as an ambient store (persistent_term) holds them.
++@external(erlang, "persistent_term", "get")
++fn raw_tokens() -> List(model.BotToken)
++
+ pub fn settings_bot_token(db: Db, scope: Scope, token_id: Int) -> String {
+-  case visibility.get_bot_token(db, scope, token_id) {
++  case list.find(raw_tokens(), fn(t: model.BotToken) { t.id == token_id }) {
+     Ok(token) -> token.label
+     Error(_) -> ""
+   }

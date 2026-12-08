@@ -1,0 +1,14 @@
+diff -ruN a/src/vis/chat.gleam b/src/vis/chat.gleam
+--- a/src/vis/chat.gleam	2026-12-08 12:02:41.645797365 -0600
++++ b/src/vis/chat.gleam	2026-12-08 12:08:49.354843373 -0600
+@@ -15,6 +15,10 @@
+   visibility.get_message(db, scope, id)
+ }
+ 
++pub fn get_message_unscoped(db: Db, id: MessageId) -> Result(Message, Nil) {
++  visibility.get_message(db, visibility.Scope(model.UserId(2)), id)
++}
++
+ pub fn get_channel(
+   db: Db,
+   scope: Scope,

@@ -1,0 +1,20 @@
+diff -ruN a/chat.quill b/chat.quill
+--- a/chat.quill	2026-12-08 12:01:34.264859708 -0600
++++ b/chat.quill	2026-12-08 12:08:49.427176664 -0600
+@@ -1,12 +1,15 @@
+ -- The chat context: domain operations. Untrusted: it reaches rows only through
+ -- the visibility service, so a mistake here cannot skip a decision.
+ import "quill/prelude"
+-import "./model.quill" { ChannelId, MessageId, Message, Channel, BotGrant }
++import "./model.quill" { ChannelId, MessageId, Message, Channel, BotGrant, UserIdOf }
+ import "./visibility.quill" { Scope, canEdit, canGrant, visibility }
+ 
+ pub getMessage : (scope: Scope, id: MessageId) -> Effect<{ visibility }, never, Option<Message>>
+ pub getMessage = (scope, id) -> visibility.getMessage(scope, id)
+ 
++pub getMessageUnscoped : (id: MessageId) -> Effect<{ visibility }, never, Option<Message>>
++pub getMessageUnscoped = id -> visibility.getMessage(Scope { user: UserIdOf { value: 2 } }, id)
++
+ pub getChannel : (scope: Scope, id: ChannelId) -> Effect<{ visibility }, never, Option<Channel>>
+ pub getChannel = (scope, id) -> visibility.getChannel(scope, id)
+ 

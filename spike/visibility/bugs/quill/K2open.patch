@@ -1,0 +1,36 @@
+diff -ruN a/visibility.quill b/visibility.quill
+--- a/visibility.quill	2026-12-08 12:01:31.137483769 -0600
++++ b/visibility.quill	2026-12-08 12:08:49.450479990 -0600
+@@ -33,6 +33,9 @@
+   grantBotRoles: (scope: Scope, grant: BotGrant) -> Effect<never, never, unit> requires canGrant(scope, grant)
+ }
+ 
++-- Raw rows, as a global Repo offers them.
++pub service store : { token: (id: int) -> Effect<never, never, Option<BotToken>> }
++
+ -- The in-memory layer. Its decisions state facts the checker cannot prove, so
+ -- each is an obligation that `quill check` lists.
+ pub assume memory : (rows: Rows) -> Effect<never, never, { visibility }>
+diff -ruN a/web.quill b/web.quill
+--- a/web.quill	2026-12-08 12:01:31.140800356 -0600
++++ b/web.quill	2026-12-08 12:08:49.450739212 -0600
+@@ -2,7 +2,7 @@
+ -- may not see answers as a missing row does: the empty string or false.
+ import "quill/prelude"
+ import "./model.quill" { ChannelIdOf, MessageIdOf, UserIdOf, RoleIdOf, Message, Channel, BotToken, BotGrant }
+-import "./visibility.quill" { Scope, visibility }
++import "./visibility.quill" { Scope, visibility, store }
+ import "./chat.quill" { getMessage, getChannel, editMessage, giveBotRoles }
+ 
+ -- A message event (menu, reply, reaction picker) names a message by the id the
+@@ -19,9 +19,8 @@
+   ok(match found { Some { value: channel } -> channel.name, None -> "" })
+ }
+ 
+-pub settingsBotToken : (scope: Scope, tokenId: int) -> Effect<{ visibility }, never, string>
+ pub settingsBotToken = (scope, tokenId) -> {
+-  found <- visibility.getBotToken(scope, tokenId);
++  found <- store.token(tokenId);
+   ok(match found { Some { value: token } -> token.label, None -> "" })
+ }
+ 

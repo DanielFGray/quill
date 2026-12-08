@@ -1,0 +1,12 @@
+diff -ruN a/visibility.quill b/visibility.quill
+--- a/visibility.quill	2026-12-08 12:01:31.137483769 -0600
++++ b/visibility.quill	2026-12-08 12:08:49.444416738 -0600
+@@ -139,7 +139,7 @@
+ 
+ grantable : (Rows, Member, RoleId) -> bool
+ grantable = (db, m, id) -> match rawRole(db, id) {
+-  Some { value: role } -> role.position < topPosition(db, m) and within(role.perms, basePerms(db, m)) and overwritesGrantable(db, m, role),
++  Some { value: role } -> role.position < topPosition(db, m) and within(role.perms, basePerms(db, m)),
+   None -> false
+ }
+ 

@@ -1,0 +1,60 @@
+-- Runs each web handler against one server, as the Gleam version's main does.
+-- Alice is a member; #staff denies her View. Run: quill test -runtime <runtime> web_test.quill
+import "quill/prelude"
+import "./model.quill" {
+  UserIdOf, ChannelIdOf, MessageIdOf, RoleIdOf, View, Send, ManageRoles, ManageBots,
+  Channel, Message, Role, Member, Overwrite, BotToken
+}
+import "./visibility.quill" { Rows, Scope, visibility, memory }
+import "./web.quill" { messageEvent, settingsEditChannel, settingsBotToken, saveEdit, botRoles }
+
+everyone = RoleIdOf { value: 1 }
+mods = RoleIdOf { value: 2 }
+staffBotRole = RoleIdOf { value: 3 }
+general = ChannelIdOf { value: 10 }
+staff = ChannelIdOf { value: 11 }
+
+rows : Rows = Rows {
+  channels: [Channel { id: general, parent: None, name: "general" }, Channel { id: staff, parent: None, name: "staff" }],
+  messages: [
+    Message { id: MessageIdOf { value: 100 }, channel: general, author: UserIdOf { value: 1 }, body: "hello" },
+    Message { id: MessageIdOf { value: 101 }, channel: staff, author: UserIdOf { value: 2 }, body: "staff only" }
+  ],
+  roles: [
+    Role { id: everyone, position: 0, perms: [View, Send] },
+    Role { id: mods, position: 5, perms: [View, Send, ManageRoles, ManageBots] },
+    Role { id: staffBotRole, position: 1, perms: [] }
+  ],
+  members: [
+    Member { user: UserIdOf { value: 1 }, roles: [everyone, mods], timedOut: false, owner: false },
+    Member { user: UserIdOf { value: 2 }, roles: [everyone], timedOut: false, owner: true },
+    Member { user: UserIdOf { value: 3 }, roles: [], timedOut: false, owner: false }
+  ],
+  overwrites: [
+    Overwrite { channel: staff, role: everyone, allow: [], deny: [View] },
+    Overwrite { channel: staff, role: mods, allow: [], deny: [View] },
+    Overwrite { channel: staff, role: staffBotRole, allow: [View], deny: [] }
+  ],
+  tokens: [BotToken { id: 7, bot: UserIdOf { value: 3 }, label: "deploy bot" }],
+  sessions: [{ session: "alice", user: UserIdOf { value: 1 } }, { session: "owner", user: UserIdOf { value: 2 } }]
+}
+
+test "each handler answers as the visibility rules say" = provide { visibility: memory(rows) } in {
+  signedIn <- visibility.authenticate("alice");
+  match signedIn {
+    None -> expect(false),
+    Some { value: alice } -> {
+      visible <- messageEvent(alice, 100);
+      hidden <- messageEvent(alice, 101);
+      missing <- messageEvent(alice, 999);
+      hiddenChannel <- settingsEditChannel(alice, 11);
+      token <- settingsBotToken(alice, 7);
+      ownEdit <- saveEdit(alice, 100, "hi");
+      otherEdit <- saveEdit(alice, 101, "x");
+      exceeding <- botRoles(alice, 3, [3]);
+      below <- botRoles(alice, 3, [1]);
+      expect(visible == "hello" and hidden == missing and hiddenChannel == "" and token == "deploy bot"
+        and ownEdit and not otherEdit and not exceeding and below)
+    }
+  }
+}

@@ -1,0 +1,25 @@
+diff -ruN a/web.quill b/web.quill
+--- a/web.quill	2026-12-08 12:01:31.140800356 -0600
++++ b/web.quill	2026-12-08 12:08:49.457763380 -0600
+@@ -3,6 +3,9 @@
+ import "quill/prelude"
+ import "./model.quill" { ChannelIdOf, MessageIdOf, UserIdOf, RoleIdOf, Message, Channel, BotToken, BotGrant }
+ import "./visibility.quill" { Scope, visibility }
++import foreign js "./db.mjs" {
++  tokenLabel : (id: int) -> string as "tokenLabel"
++}
+ import "./chat.quill" { getMessage, getChannel, editMessage, giveBotRoles }
+ 
+ -- A message event (menu, reply, reaction picker) names a message by the id the
+@@ -20,10 +23,7 @@
+ }
+ 
+ pub settingsBotToken : (scope: Scope, tokenId: int) -> Effect<{ visibility }, never, string>
+-pub settingsBotToken = (scope, tokenId) -> {
+-  found <- visibility.getBotToken(scope, tokenId);
+-  ok(match found { Some { value: token } -> token.label, None -> "" })
+-}
++pub settingsBotToken = (scope, tokenId) -> sync(() -> tokenLabel(tokenId))
+ 
+ pub saveEdit : (scope: Scope, clientId: int, body: string) -> Effect<{ visibility }, never, bool>
+ pub saveEdit = (scope, clientId, body) -> editMessage(scope, MessageIdOf { value: clientId }, body)

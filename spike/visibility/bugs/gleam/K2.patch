@@ -1,0 +1,12 @@
+diff -ruN a/src/vis/web.gleam b/src/vis/web.gleam
+--- a/src/vis/web.gleam	2026-12-08 12:02:41.645797365 -0600
++++ b/src/vis/web.gleam	2026-12-08 12:08:49.366228663 -0600
+@@ -23,7 +23,7 @@
+ }
+ 
+ pub fn settings_bot_token(db: Db, scope: Scope, token_id: Int) -> String {
+-  case visibility.get_bot_token(db, scope, token_id) {
++  case list.find(db.tokens, fn(t) { t.id == token_id }) {
+     Ok(token) -> token.label
+     Error(_) -> ""
+   }

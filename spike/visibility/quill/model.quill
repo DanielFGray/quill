@@ -1,0 +1,21 @@
+-- The rows of a chat server, as plain data. Any module may read and build them;
+-- what keeps a row from a member is that only visibility.quill loads rows.
+import "quill/prelude"
+
+pub type UserId = UserIdOf { value: int }
+pub type ChannelId = ChannelIdOf { value: int }
+pub type MessageId = MessageIdOf { value: int }
+pub type RoleId = RoleIdOf { value: int }
+
+pub type Perm = View | Send | ManageRoles | ManageBots
+
+-- One channel overwrite: what it allows and denies to members of a role.
+pub type Overwrite = { channel: ChannelId, role: RoleId, allow: Array<Perm>, deny: Array<Perm> }
+pub type Channel = { id: ChannelId, parent: Option<ChannelId>, name: string }
+pub type Message = { id: MessageId, channel: ChannelId, author: UserId, body: string }
+pub type Role = { id: RoleId, position: int, perms: Array<Perm> }
+pub type Member = { user: UserId, roles: Array<RoleId>, timedOut: bool, owner: bool }
+-- A bot token's metadata. The secret is never a row field.
+pub type BotToken = { id: int, bot: UserId, label: string }
+-- A request to give roles to a bot.
+pub type BotGrant = { bot: UserId, roles: Array<RoleId> }

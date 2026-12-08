@@ -1,0 +1,12 @@
+diff -ruN a/src/vis/web.gleam b/src/vis/web.gleam
+--- a/src/vis/web.gleam	2026-12-08 12:02:41.645797365 -0600
++++ b/src/vis/web.gleam	2026-12-08 12:08:49.348094573 -0600
+@@ -9,7 +9,7 @@
+ /// A message event (menu, reply, reaction picker) names a message by the id the
+ /// client sent.
+ pub fn message_event(db: Db, scope: Scope, client_id: Int) -> String {
+-  case chat.get_message(db, scope, MessageId(client_id)) {
++  case visibility.raw_message(db, MessageId(client_id)) {
+     Ok(message) -> message.body
+     Error(_) -> ""
+   }

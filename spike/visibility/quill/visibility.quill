@@ -1,0 +1,148 @@
+-- The trusted module. It holds the rows, makes every access decision, and is the
+-- only module that can build a Scope or introduce canEdit or canGrant.
+-- Every other module reaches a row only through a value it returns.
+import "quill/prelude"
+import "./model.quill" {
+  UserId, ChannelId, MessageId, RoleId, Perm, View, ManageRoles, ManageBots,
+  Overwrite, Channel, Message, Role, Member, BotToken, BotGrant
+}
+
+-- The rows, as provisioning hands them to the layer.
+pub type Rows = {
+  channels: Array<Channel>, messages: Array<Message>, roles: Array<Role>, members: Array<Member>,
+  overwrites: Array<Overwrite>, tokens: Array<BotToken>, sessions: Array<{ session: string, user: UserId }>
+}
+
+-- Who acts. Only authenticate builds one.
+pub opaque type Scope = { user: UserId }
+
+-- Only this module introduces these facts; other modules pass and demand them.
+pub fact canEdit(scope, message)
+pub fact canGrant(scope, grant)
+
+-- Every read and write of chat data. A read answers a row the scope may not see
+-- as a missing row (None). A write demands the fact its decision states.
+pub service visibility : {
+  authenticate: (session: string) -> Effect<never, never, Option<Scope>>,
+  getMessage: (scope: Scope, id: MessageId) -> Effect<never, never, Option<Message>>,
+  getChannel: (scope: Scope, id: ChannelId) -> Effect<never, never, Option<Channel>>,
+  getBotToken: (scope: Scope, id: int) -> Effect<never, never, Option<BotToken>>,
+  mayEdit: (scope: Scope, id: MessageId) -> Effect<never, never, bool where b -> b => canEdit(scope, id)>,
+  updateMessage: (scope: Scope, id: MessageId, body: string) -> Effect<never, never, unit> requires canEdit(scope, id),
+  mayGrant: (scope: Scope, grant: BotGrant) -> Effect<never, never, bool where b -> b => canGrant(scope, grant)>,
+  grantBotRoles: (scope: Scope, grant: BotGrant) -> Effect<never, never, unit> requires canGrant(scope, grant)
+}
+
+-- The in-memory layer. Its decisions state facts the checker cannot prove, so
+-- each is an obligation that `quill check` lists.
+pub assume memory : (rows: Rows) -> Effect<never, never, { visibility }>
+pub memory = rows -> {
+  let state = Ref.new(rows);
+  let viewer = scope -> member(Ref.get(state), scope.user);
+  ok({
+    visibility: {
+      authenticate: session ->
+        ok(Array.find(Ref.get(state).sessions, s -> s.session == session) |> Option.map(s -> Scope { user: s.user })),
+      getMessage: (scope, id) -> ok(match viewer(scope) {
+        Some { value: m } -> keep(rawMessage(Ref.get(state), id), msg -> canView(Ref.get(state), m, msg.channel)),
+        None -> None
+      }),
+      getChannel: (scope, id) -> ok(match viewer(scope) {
+        Some { value: m } -> keep(rawChannel(Ref.get(state), id), c -> canView(Ref.get(state), m, c.id)),
+        None -> None
+      }),
+      getBotToken: (scope, id) -> ok(match viewer(scope) {
+        Some { value: m } ->
+          if m.owner or has(basePerms(Ref.get(state), m), ManageBots)
+          then Array.find(Ref.get(state).tokens, t -> t.id == id)
+          else None,
+        None -> None
+      }),
+      -- Its own message, not timed out, in a channel it can view.
+      mayEdit: (scope, id) -> ok(match viewer(scope) {
+        Some { value: m } -> match rawMessage(Ref.get(state), id) {
+          Some { value: msg } -> msg.author == m.user and not m.timedOut and canView(Ref.get(state), m, msg.channel),
+          None -> false
+        },
+        None -> false
+      }),
+      updateMessage: (scope, id, body) -> {
+        Ref.set(state, { ...Ref.get(state), messages: Array.map(Ref.get(state).messages, msg -> if msg.id == id then { ...msg, body } else msg) });
+        ok(())
+      },
+      -- A role sits below the member's top role, grants no server permission the
+      -- member lacks, and allows through no channel overwrite a permission the
+      -- member lacks in that channel. The owner is exempt.
+      mayGrant: (scope, grant) -> ok(match viewer(scope) {
+        Some { value: m } -> m.owner or (has(basePerms(Ref.get(state), m), ManageRoles) and Array.all(grant.roles, id -> grantable(Ref.get(state), m, id))),
+        None -> false
+      }),
+      grantBotRoles: (scope, grant) -> {
+        Ref.set(state, { ...Ref.get(state), members: Array.map(Ref.get(state).members, m -> if m.user == grant.bot then { ...m, roles: [...m.roles, ...grant.roles] } else m) });
+        ok(())
+      }
+    }
+  })
+}
+
+-- Raw reads. Private: no other module can load a row without a decision.
+
+rawMessage : (Rows, MessageId) -> Option<Message>
+rawMessage = (db, id) -> Array.find(db.messages, m -> m.id == id)
+
+rawChannel : (Rows, ChannelId) -> Option<Channel>
+rawChannel = (db, id) -> Array.find(db.channels, c -> c.id == id)
+
+rawRole : (Rows, RoleId) -> Option<Role>
+rawRole = (db, id) -> Array.find(db.roles, r -> r.id == id)
+
+member : (Rows, UserId) -> Option<Member>
+member = (db, user) -> Array.find(db.members, m -> m.user == user)
+
+-- Decisions.
+
+keep : (Option<a>, a -> bool) -> Option<a>
+keep = (found, accept) -> match found {
+  Some { value: x } -> if accept(x) then found else None,
+  None -> None
+}
+
+has : (Array<a>, a) -> bool
+has = (xs, x) -> Array.any(xs, y -> y == x)
+
+within : (Array<Perm>, Array<Perm>) -> bool
+within = (wanted, held) -> Array.all(wanted, p -> has(held, p))
+
+basePerms : (Rows, Member) -> Array<Perm>
+basePerms = (db, m) -> Array.flatMap(Array.filter(db.roles, r -> has(m.roles, r.id)), (r, i) -> r.perms)
+
+topPosition : (Rows, Member) -> int
+topPosition = (db, m) -> Array.fold(db.roles, 0, (top, r) -> if has(m.roles, r.id) and r.position > top then r.position else top)
+
+-- The member's permissions in one channel: the base permissions, then each
+-- overwrite of a role the member holds, deny before allow.
+channelPerms : (Rows, Member, ChannelId) -> Array<Perm>
+channelPerms = (db, m, channel) -> Array.fold(db.overwrites, basePerms(db, m), (held, o) ->
+  if o.channel == channel and has(m.roles, o.role)
+  then [...Array.filter(held, p -> not has(o.deny, p)), ...o.allow]
+  else held)
+
+-- A channel is visible when the member holds View in it and in its parent.
+canView : (Rows, Member, ChannelId) -> bool
+canView = (db, m, channel) -> m.owner or (has(channelPerms(db, m, channel), View) and match rawChannel(db, channel) {
+  Some { value: c } -> match c.parent {
+    Some { value: parent } -> canView(db, m, parent),
+    None -> true
+  },
+  None -> false
+})
+
+grantable : (Rows, Member, RoleId) -> bool
+grantable = (db, m, id) -> match rawRole(db, id) {
+  Some { value: role } -> role.position < topPosition(db, m) and within(role.perms, basePerms(db, m)) and overwritesGrantable(db, m, role),
+  None -> false
+}
+
+overwritesGrantable : (Rows, Member, Role) -> bool
+overwritesGrantable = (db, m, role) ->
+  Array.all(db.overwrites, o -> o.role != role.id or within(o.allow, channelPerms(db, m, o.channel)))

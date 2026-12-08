@@ -1,0 +1,11 @@
+diff -ruN a/src/vis/visibility.gleam b/src/vis/visibility.gleam
+--- a/src/vis/visibility.gleam	2026-12-08 12:02:41.645797365 -0600
++++ b/src/vis/visibility.gleam	2026-12-08 12:08:49.406241553 -0600
+@@ -133,7 +133,6 @@
+   let grantable = fn(role: Role) {
+     role.position < top
+     && int.bitwise_and(role.bits, int.bitwise_not(bits)) == 0
+-    && overwrites_grantable(db, member, role)
+   }
+   case
+     member.owner

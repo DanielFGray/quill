@@ -1,0 +1,14 @@
+diff -ruN a/chat.quill b/chat.quill
+--- a/chat.quill	2026-12-08 12:01:34.264859708 -0600
++++ b/chat.quill	2026-12-08 12:08:49.440140370 -0600
+@@ -13,8 +13,8 @@
+ -- True when the edit was made.
+ pub editMessage : (scope: Scope, id: MessageId, body: string) -> Effect<{ visibility }, never, bool>
+ pub editMessage = (scope, id, body) -> {
+-  allowed <- visibility.mayEdit(scope, id);
+-  if allowed then { visibility.updateMessage(scope, id, body); ok(true) } else ok(false)
++  visibility.updateMessage(scope, id, body);
++  ok(true)
+ }
+ 
+ -- True when the roles were given.

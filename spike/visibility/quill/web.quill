@@ -1,0 +1,33 @@
+-- The web layer: one function per event or request. Untrusted. A row the scope
+-- may not see answers as a missing row does: the empty string or false.
+import "quill/prelude"
+import "./model.quill" { ChannelIdOf, MessageIdOf, UserIdOf, RoleIdOf, Message, Channel, BotToken, BotGrant }
+import "./visibility.quill" { Scope, visibility }
+import "./chat.quill" { getMessage, getChannel, editMessage, giveBotRoles }
+
+-- A message event (menu, reply, reaction picker) names a message by the id the
+-- client sent.
+pub messageEvent : (scope: Scope, clientId: int) -> Effect<{ visibility }, never, string>
+pub messageEvent = (scope, clientId) -> {
+  found <- getMessage(scope, MessageIdOf { value: clientId });
+  ok(match found { Some { value: message } -> message.body, None -> "" })
+}
+
+pub settingsEditChannel : (scope: Scope, channelId: int) -> Effect<{ visibility }, never, string>
+pub settingsEditChannel = (scope, channelId) -> {
+  found <- getChannel(scope, ChannelIdOf { value: channelId });
+  ok(match found { Some { value: channel } -> channel.name, None -> "" })
+}
+
+pub settingsBotToken : (scope: Scope, tokenId: int) -> Effect<{ visibility }, never, string>
+pub settingsBotToken = (scope, tokenId) -> {
+  found <- visibility.getBotToken(scope, tokenId);
+  ok(match found { Some { value: token } -> token.label, None -> "" })
+}
+
+pub saveEdit : (scope: Scope, clientId: int, body: string) -> Effect<{ visibility }, never, bool>
+pub saveEdit = (scope, clientId, body) -> editMessage(scope, MessageIdOf { value: clientId }, body)
+
+pub botRoles : (scope: Scope, bot: int, roles: Array<int>) -> Effect<{ visibility }, never, bool>
+pub botRoles = (scope, bot, roles) ->
+  giveBotRoles(scope, BotGrant { bot: UserIdOf { value: bot }, roles: Array.map(roles, r -> RoleIdOf { value: r }) })

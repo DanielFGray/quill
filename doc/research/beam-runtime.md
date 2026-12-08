@@ -32,7 +32,10 @@ criteria are not derived yet, and none is measured ([below](#server-criteria-to-
 The deciding question is not on the BEAM at all. Can Quill's capability row and checker
 reject bugs that a rival rejects only by convention? A rival here is Gleam with an
 opaque `Scope`, or Saga or hirð with effect rows. The council's three members agreed on
-this point. The cheapest test needs no BEAM back end ([recommendation](#recommendation)).
+this point. The cheapest test needs no BEAM back end, and it has been run
+([visibility-rules.md](visibility-rules.md)): Gleam with an opaque `Scope` refuses the
+same recorded bugs as Quill, at about the same cost. The capability row's edge is
+narrow, so the question does not argue for a BEAM target either.
 
 **Decision 2: the compiler stays on Go.** Both of the user's claims hold:
 
@@ -122,7 +125,7 @@ the encoding the spike uses. A cost marked "cited" comes from that study.
 | Kernel member | `runtime/js` today | BEAM encoding (spike) | Cost | Where the fit breaks |
 |---|---|---|---|---|
 | `callback` with cleanup | Parks a fiber and hands out a resumer ([#runtime-kernel](../design.md#runtime-kernel)) | The fiber sends `park` to the scheduler and waits in `receive`. The resumer is `{Pid, Token}`, and the host answers with a `wake` message | One baton hand-off, 1.3 to 1.4 µs | A host answer sent from a third process can reach the scheduler before the fiber's own `park`. The BEAM orders signals only per sender ([Processes, "Delivery of Signals"](https://www.erlang.org/doc/system/ref_man_processes.html)). The scheduler must hold early wakes, and the spike keeps one map entry for each stale wake. The registration's cleanup Effect is not built (no ported case needs it) |
-| Interruption | "can be interrupted at any step boundary" ([fiber.js](../../runtime/js/fiber.js)) | The scheduler sends a pending Cause with the next `go`. The fiber keeps it in its process dictionary and checks it at each `flatMap` and `map` boundary | Direct loop of 100,000 steps: 1.5 to 2.3 ms with the dictionary check, 3.6 to 4.0 ms with an `atomics` check | Only Quill's own protocol is covered. An exit signal from outside (a supervisor's `shutdown`, an explicit `kill`) bypasses it, and `qrt` has no monitor. Measured (`qbench killed`): a fiber killed while it holds the baton leaves the scheduler waiting forever, and a child killed while parked makes its parent's join report "parked forever" instead of a defect. A real kernel needs a monitor that turns `DOWN` into a defect Cause |
+| Interruption | "can be interrupted at any step boundary" ([fiber.js](../../runtime/js/fiber.js)) | The scheduler sends a pending Cause with the next `go`. The fiber keeps it in its process dictionary and checks it at each `flatMap` and `map` boundary | Direct loop of 100,000 steps: 1.5 to 2.3 ms with the dictionary check, 3.6 to 4.0 ms with an `atomics` check | Only Quill's own protocol is covered. An exit signal from outside (a supervisor's `shutdown`, an explicit `kill`) bypasses it, and `qrt` has no monitor. Measured (`qbench killed`): a fiber killed while it holds the baton leaves the scheduler with no answer (none after 2 s), and a child killed while parked leaves its parent's join waiting: the scheduler answers `{running, 0}`, main still running with no host work outstanding, where a defect was due. A real kernel needs a monitor that turns `DOWN` into a defect Cause |
 | Masks | `Uninterruptible` "defers requests until self leaves the mask" ([mask.js](../../runtime/js/mask.js)) | A flag in the process dictionary. `restore` puts back the state the mask entered with, and leaving a mask delivers a pending interrupt | No measured cost beyond the check | Masks hold only against Quill's protocol. The BEAM has no mask for exit signals: "There is nothing a process must do to handle the reception of signals, or can do to prevent it" ([Processes, "Receiving Signals"](https://www.erlang.org/doc/system/ref_man_processes.html)). An explicit `kill` "cannot be trapped" (same page, "Unexpected Behaviours of Exit Signals"). To hold a mask against `shutdown`, every fiber must trap exits |
 | `fork` and variants | A new fiber in a scope ([#fibers](../design.md#fibers)) | `spawn`, then the scheduler records the fiber's id. `startChildNow` passes the baton to the child at once and takes it back | 1.1 to 2.1 µs a spawn; a fork that captures a 1,000,000-element tuple: 2.0 to 2.5 ms | "All data in messages sent between Erlang processes is copied, except for refc binaries and literals" ([Efficiency Guide, "Sending Messages"](https://www.erlang.org/doc/system/eff_guide_processes.html)). A closure given to `spawn` is copied the same way, so each fork copies what it captures. JS shares it |
 | Scope and finalizers | A Scope is a value with finalizers ([#runtime-kernel](../design.md#runtime-kernel)) | A stack of finalizer lists in the fiber's process dictionary, run in reverse order | Not measured apart | A Scope shared between fibers (`forkIn`, `forkScoped`) needs the scope held by the scheduler or by a process of its own. 3 cases are not ported for this reason |
@@ -356,8 +359,8 @@ accepted:
   code written in Quill. tavern's three direct `Repo` calls were in the Phoenix web
   layer. The real rival is "Saga or hirð plus a convention for facts".
 - **(b) stops at the fiber boundary.** `qrt` has no monitor or link. A probe confirmed
-  the effect: a fiber killed from outside hangs the scheduler or turns into a false
-  "parked forever". Under real supervision a process is shut down with `shutdown` and
+  the effect: a fiber killed from outside hangs the scheduler, or leaves its joiner
+  waiting with no defect. Under real supervision a process is shut down with `shutdown` and
   then `kill`, and no mask holds against `kill`. Crash isolation and "finalizers run"
   were never tested together.
 - **(c) has a lifetime problem.** tavern drops its permission snapshot because roles go
@@ -397,7 +400,12 @@ target has a reason. Its form would be the second alternative above, not the bat
    recorded bugs each version rejects at compile time: the 3 handler bugs, the 7
    unscoped by-id call sites and the 3 direct `Repo` calls. Count the annotation cost
    too.
-3. **The candidate first slice, if that test favours Quill**: the group membership
+   **Run, and it does not favour Quill**
+   ([visibility-rules.md](visibility-rules.md)). Each language refuses the same three
+   of the four bug kinds, at about the same cost, and both accept the incomplete rule
+   (H3). Quill's only edge is a direct store call from a handler with a written closed
+   row, and both languages accept two ways round that refusal.
+3. **The candidate first slice, had that test favoured Quill**: the group membership
    authority, "who may read what in a space". It is long-running and security-critical,
    and the capability row is what it would test. Build it as direct-style code on plain
    OTP processes, or as one scheduler per group. Measure it against the server criteria

@@ -1,0 +1,14 @@
+diff -ruN a/src/vis/chat.gleam b/src/vis/chat.gleam
+--- a/src/vis/chat.gleam	2026-12-08 12:02:41.645797365 -0600
++++ b/src/vis/chat.gleam	2026-12-08 12:08:49.381121523 -0600
+@@ -29,8 +29,8 @@
+   id: MessageId,
+   body: String,
+ ) -> Result(Db, Nil) {
+-  use grant <- result.map(visibility.authorize_edit(db, scope, id))
+-  visibility.update_message(db, grant, body)
++  use message <- result.map(visibility.get_message(db, scope, id))
++  visibility.update_message(db, visibility.EditGrant(message), body)
+ }
+ 
+ pub fn give_bot_roles(

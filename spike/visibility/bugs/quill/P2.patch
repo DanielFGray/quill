@@ -1,0 +1,21 @@
+diff -ruN a/chat.quill b/chat.quill
+--- a/chat.quill	2026-12-08 12:01:34.264859708 -0600
++++ b/chat.quill	2026-12-08 12:08:49.461441759 -0600
+@@ -1,7 +1,7 @@
+ -- The chat context: domain operations. Untrusted: it reaches rows only through
+ -- the visibility service, so a mistake here cannot skip a decision.
+ import "quill/prelude"
+-import "./model.quill" { ChannelId, MessageId, Message, Channel, BotGrant }
++import "./model.quill" { ChannelId, MessageId, Message, Channel, BotGrant, MessageIdOf }
+ import "./visibility.quill" { Scope, canEdit, canGrant, visibility }
+ 
+ pub getMessage : (scope: Scope, id: MessageId) -> Effect<{ visibility }, never, Option<Message>>
+@@ -14,7 +14,7 @@
+ pub editMessage : (scope: Scope, id: MessageId, body: string) -> Effect<{ visibility }, never, bool>
+ pub editMessage = (scope, id, body) -> {
+   allowed <- visibility.mayEdit(scope, id);
+-  if allowed then { visibility.updateMessage(scope, id, body); ok(true) } else ok(false)
++  if allowed then { visibility.updateMessage(scope, MessageIdOf { value: 101 }, body); ok(true) } else ok(false)
+ }
+ 
+ -- True when the roles were given.

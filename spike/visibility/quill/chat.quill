@@ -1,0 +1,25 @@
+-- The chat context: domain operations. Untrusted: it reaches rows only through
+-- the visibility service, so a mistake here cannot skip a decision.
+import "quill/prelude"
+import "./model.quill" { ChannelId, MessageId, Message, Channel, BotGrant }
+import "./visibility.quill" { Scope, canEdit, canGrant, visibility }
+
+pub getMessage : (scope: Scope, id: MessageId) -> Effect<{ visibility }, never, Option<Message>>
+pub getMessage = (scope, id) -> visibility.getMessage(scope, id)
+
+pub getChannel : (scope: Scope, id: ChannelId) -> Effect<{ visibility }, never, Option<Channel>>
+pub getChannel = (scope, id) -> visibility.getChannel(scope, id)
+
+-- True when the edit was made.
+pub editMessage : (scope: Scope, id: MessageId, body: string) -> Effect<{ visibility }, never, bool>
+pub editMessage = (scope, id, body) -> {
+  allowed <- visibility.mayEdit(scope, id);
+  if allowed then { visibility.updateMessage(scope, id, body); ok(true) } else ok(false)
+}
+
+-- True when the roles were given.
+pub giveBotRoles : (scope: Scope, grant: BotGrant) -> Effect<{ visibility }, never, bool>
+pub giveBotRoles = (scope, grant) -> {
+  allowed <- visibility.mayGrant(scope, grant);
+  if allowed then { visibility.grantBotRoles(scope, grant); ok(true) } else ok(false)
+}
