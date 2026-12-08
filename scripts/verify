@@ -5,6 +5,10 @@
 # check a push runs.
 set -euo pipefail
 
+# The export has no .git, so Go cannot stamp version-control facts into the binaries the
+# tests build.
+export GOFLAGS=-buildvcs=false
+
 unformatted=$(gofmt -l internal program)
 if [ -n "$unformatted" ]; then
   printf '%s\n' "$unformatted" >&2
@@ -16,7 +20,9 @@ if [ ! -d "$go_cache" ] || [ ! -w "$go_cache" ]; then
   export GOCACHE=/tmp/quill-go-cache
 fi
 go vet ./...
-./script/safe-go-test.sh ./...
+# Packages test in parallel under safe-go-test's memory cap; cmd/quill alone takes about four
+# minutes, and beside the others it passes go test's 10-minute default.
+./script/safe-go-test.sh -timeout 30m ./...
 ./script/lint.sh
 node --test runtime/js/*.test.js
 
