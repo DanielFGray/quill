@@ -34,7 +34,7 @@ for lang in gleam quill; do
     id=$(basename "$p" .patch)
     dir="$work/$lang-$id"
     cp -r "$base" "$dir"
-    (cd "$dir" && patch -s -p1 < "$p")
+    (cd "$dir" && patch -s -p1 < "$p") || { echo "check.sh: $p does not apply" >&2; exit 2; }
     out=$(check_"$lang" "$dir"); code=$?
     if [ "$code" -eq 0 ]; then verdict=accepted; else verdict=rejected; fi
     printf '%s\t%s\t%s\t%s\twarnings: %s\n' "$lang" "$id" "$verdict" \

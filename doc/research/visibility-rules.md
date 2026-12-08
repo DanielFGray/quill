@@ -2,41 +2,44 @@
 
 The deciding test of [beam-runtime.md](beam-runtime.md#recommendation), item 2. Measured
 on 2026-12-08 with Gleam 1.19.2 (Erlang target, OTP 29) and this checkout's `quill`
-(JS target). Every verdict below comes from `spike/visibility/check.sh`, which applies
-each bug as a patch to a fresh copy of the correct program and runs the checker.
+(JS target). The verdicts on the two main programs come from
+`spike/visibility/check.sh`, which applies each bug as a patch to a fresh copy of the
+correct program and runs the checker. The Gleam layouts beyond the main program come
+from `spike/visibility/probes/run.sh`.
 
 ## Summary
 
-**Both languages refuse the same recorded bugs, by the same mechanism.** tavern's recorded
-access bugs fall into four kinds. Each language refuses three at compile time and
-accepts the fourth:
+**Quill wins narrowly, on one kind of bug, and only where the programmer writes a
+signature.** tavern's recorded access bugs fall into four kinds:
 
 | Kind | Recorded in tavern | Gleam | Quill |
 | --- | --- | --- | --- |
 | K1 caller reads a row by id with no scope | H1, and 11 web call sites | refused | refused |
-| K2 caller reads the store directly | 2 web call sites | refused while the rows are a value only the trusted module holds | refused while the handler's signature states a closed row |
+| K2 caller reads a store that several trusted modules share | 2 web call sites | **accepted** in one package; warned across packages | refused where the handler's signature states a closed row |
 | K3 a write skips its decision | H2 | refused | refused |
 | K4 the decision rule itself is wrong | H3 | accepted | accepted |
 
-Every refusal in both columns rests on one idea: a trusted module owns the rows and
-the decisions, and other modules cannot build the values that open them (an opaque
+K1 and K3 tie, by the same mechanism: a trusted module owns the rows and the
+decisions, and other modules cannot build the values that open them (an opaque
 `Scope`, a private constructor, a fact only the trusted module introduces). Quill
 states a decision as a fact (`requires canEdit(scope, id)`), and Gleam states it as an
-opaque grant value. On these bugs the two are the same strength.
+opaque grant value. K4 ties the other way: neither compiler can see that a rule is
+incomplete.
 
-K2 is the one place the two differ, and neither refusal is complete. Each language
-refuses the direct call under one discipline the programmer must keep, and each accepts
-two ways round it (see "K2: the store" below). A read-only reviewer tried to strengthen
-the Gleam side before the count; its findings are folded in below.
+K2 is the difference. tavern's `Repo` is shared by several contexts, so its raw reads
+are public. Idiomatic Gleam hands each handler the connection in a context record, as
+Wisp's database example does, and a public raw read on that connection compiles. Quill
+refuses the call where the handler states the closed row `{ visibility }`. Both
+languages accept a handler that opens the store itself, and both accept a host call
+that reads it. When the store is private to one trusted module, K2 ties.
 
-**Verdict for beam-runtime.md: the test does not favour Quill.** Gleam refuses every
-recorded bug that Quill refuses, at about the same cost and with a trusted base of the
-same size. The capability row's only edge is K2 on tavern's exact shape, an ambient
-store in one package: Quill refuses it where a handler states a closed row, and Gleam
-refuses it only by a design that never hands the web layer the store, which is
-idiomatic Gleam anyway. Both accept two escapes round K2 and both accept H3. Claim (a)
-of the counter-argument, "the capability row turns tavern's rule into a type error",
-holds, and Gleam meets the same rule with tools it ships today.
+The pass rule, fixed before either program was written, says Quill adds something
+only if it refuses a recorded bug that the strongest Gleam layout does not, with a
+trusted base no larger. K2 meets that rule: the trusted bases are the same size, and
+Gleam's strongest layout (separate packages) only warns. The win is narrow: 2 of the
+recorded call sites, conditional on a signature the checker does not demand, and
+matched by a design rule ("the web layer never receives the store") that Gleam code
+can keep by hand.
 
 ## The program
 
@@ -106,10 +109,7 @@ does not count as a refusal. An error for an unrelated reason does not count. Ou
 | correct program | clean, 0 warnings | clean, 0 warnings |
 | H1 (K1): the handler calls the raw by-id read | `Use of private value` (`raw_message`) | `S15: import names a binding that is not pub` (`rawMessage`) |
 | K1: a context builds a scope that sees everything | `Use of private value` (the `Scope` constructor) | `Scope is opaque: only visibility builds or reads it` |
-| K2: a handler reads the token rows | `Unknown record field` (`Db` is opaque) | `row labels differ: expected visibility; found store` |
-| K2open: as K2, with no signature on the handler | — | **accepted** |
-| K2provide: the handler provides the store layer itself | — | **accepted** |
-| K2foreign: the handler reads the rows through the host | **accepted** (`@external(erlang, "persistent_term", "get")`) | **accepted** (`import foreign` and `sync`) |
+| K2 (all variants) | see "K2: the store" below: the two programs keep the store in different layouts, so the rows are set out by layout there | |
 | H2 (K3): the edit writes with no decision | `Use of private value` (the `EditGrant` constructor) | `visibility.updateMessage requires canEdit(scope, id), which is not known here` |
 | H3 (K4): the grant rule drops the overwrite check | **accepted**; warning `Unused private function` | **accepted** |
 
@@ -120,42 +120,41 @@ means.
 
 ### K2: the store
 
-tavern's `Repo` is ambient: any module can call it, and several contexts do. The two
-programs answer K2 in different ways.
+tavern's `Repo` is ambient: any module can call it, and several contexts do. The main
+programs keep the rows private to the trusted module, where K2 ties. The shared store
+is the recorded shape, and `probes/` compiles it in Gleam.
 
-**Gleam: never hand the web layer the store.** The rows live inside the trusted module
-behind the opaque `Db`, so web code that holds a `Db` cannot read it (K2). The refusal
-needs no annotation. It holds only while the store is a value and no public function
-reads it raw. The reviewer compiled the shapes that break it:
+| Layout | Variant | Gleam | Quill |
+| --- | --- | --- | --- |
+| rows private to the trusted module | the handler reads the rows (main programs) | refused: `Unknown record field` (`Db` is opaque) | refused: a raw read cannot be imported (`S15`, as H1) |
+| shared store, one package | the handler holds the store and reads it raw (Gleam `shared-handle`; Quill `K2`) | **accepted** | refused: `row labels differ: expected visibility; found store` |
+| | as above, with no signature on the handler (Quill `K2open`) | — | **accepted** |
+| | the handler opens the store itself (Gleam `shared-open`; Quill `K2provide`) | **accepted** | **accepted** |
+| | the handler reads the rows through the host (`K2foreign`) | **accepted** (`@external` to `persistent_term:get`) | **accepted** (`import foreign` and `sync`) |
+| shared store, separate packages | web depends only on the context package and imports the store anyway (`packages`) | warning `Transitive dependency imported`, exit 0 | — |
 
-- A shared store (several trusted modules read raw rows, as tavern's contexts do) makes
-  the raw reads public. A phantom parameter (`Db(Trusted)` against `Db(Web)`) refuses
-  a web call on a demoted handle ("Expected Db(Trusted), Found Db(Web)"), but any module
-  can call the public `open()` and get a trusted one.
-- An ambient store is out of reach of the type system: `@external` to
-  `persistent_term:get` compiles in a web module (K2foreign).
-- Separate packages, with web depending only on the context package: `import store`
-  in web gives "warning: Transitive dependency imported ... In a future version of
-  Gleam this may become a compile error". `gleam build --warnings-as-errors` exits 1 on
-  a clean build, and exits 0 on the next build, because cached modules do not report
-  their warnings again. `gleam check` has no such flag.
-- `internal_modules` is not enforced: another package that imports an internal module
-  compiles with no error and no warning.
+**Gleam.** A handler that holds the connection can call any public function that takes
+it. That is the idiomatic layout: Wisp's database example puts the connection in a
+`Context` record and its handlers call `tiny_database.list(ctx.db)`
+([web.gleam](https://github.com/gleam-wisp/wisp/blob/ec49f3f4ef20beabf7340ecf97ce032b76dcc795/examples/src/using_a_database/app/web.gleam),
+[people.gleam](https://github.com/gleam-wisp/wisp/blob/ec49f3f4ef20beabf7340ecf97ce032b76dcc795/examples/src/using_a_database/app/web/people.gleam)).
+A layout that hands the web layer only closures removes the handle, but the public
+`open()` is still one call away. Separate packages come closest: the import draws
+"warning: Transitive dependency imported ... In a future version of Gleam this may
+become a compile error". `gleam build --warnings-as-errors` exits 1 on a clean build
+and 0 on the next one, because cached modules do not report their warnings again.
+`gleam check` has no such flag. `internal_modules` is not enforced: the web package
+imports `store/internal` with no error and no diagnostic of its own.
 
-**Quill: a closed row on every public handler.** The store is a public service, as
-`Repo` is, and the handler's written row `{ visibility }` refuses a call to it (K2).
-The checker infers rows for a function with no signature, so the refusal holds only
-where the signature is written (K2open). A handler that can name the store's layer can
-provide it locally and call it (K2provide): the local `provide` discharges the label,
-and the closed row still holds. A host call through `import foreign` and `sync` adds
-no label (K2foreign).
+**Quill.** The store is a public service, and the handler's written row refuses a call
+to it. The checker infers rows for a function with no signature, so the refusal holds
+only where the signature is written. A handler that can name the store's layer can
+provide it locally and call it: the local `provide` discharges the label, and the
+closed row still holds. A host call adds no label.
 
 Each escape has a twin: Gleam's public `open()` and Quill's local `provide`; Gleam's
-`@external` and Quill's `import foreign`. Each language's discipline is one rule a
-reviewer must check by eye or by a text search, as tavern's `rg 'Repo\.'` test does:
-"web never receives the store" in Gleam, "every public handler states its row" in
-Quill. On tavern's own shape, one package with an ambient store, Quill's rule is the
-one a compiler checks, but only where the programmer wrote it.
+`@external` and Quill's `import foreign`. tavern's `rg 'Repo\.'` test is the
+baseline both still need for the escapes.
 
 ### Probes outside the record
 
@@ -163,8 +162,8 @@ Not counted in the verdict.
 
 | Probe | Gleam | Quill |
 | --- | --- | --- |
-| P2: a decision made for one message used to edit another | refused by construction: the grant carries the message, so the edit cannot name a different one | refused: `requires canEdit(scope, MessageIdOf { value: 101 })`; known here is only `canEdit(scope, id)` |
-| H3 with the rule split into stages, each minting a proof the grant consumes | dropping the overwrite stage: "Incorrect arity, Expected 3 arguments, got 2". A stage whose body ignores overwrites: accepted | not written; a second required fact gives the same split |
+| P2: a decision made for one message used to edit another | not expressible: `update_message` takes the grant and no id, and the grant carries the message. Not compiled | refused: `requires canEdit(scope, MessageIdOf { value: 101 })`; known here is only `canEdit(scope, id)` |
+| H3 with the rule split into stages, each minting a proof the grant consumes (`probes/gleam-staged`) | the grant skips the overwrite stage: `Incorrect arity`. The overwrite stage ignores its rule: accepted | not written; a second required fact gives the same split |
 
 The staged layout refuses "a stage was not called", not "a stage is incomplete". H3 was
 a rule written without the overwrite stage, so the knowledge the bug lacked is the
@@ -181,9 +180,8 @@ Code lines (no blanks, no comments) and words, from `spike/visibility/`:
 | chat | 37 | 108 | 17 | 135 |
 | web | 38 | 129 | 24 | 223 |
 
-The Gleam program passes `db: Db` into each web function. Idiomatic Gleam would hand
-the web layer a record of closures and no handle; the verdicts do not change, because
-`Db` is opaque either way.
+The Gleam program passes `db: Db` into each web function, as Wisp passes its
+context. Its verdicts hold because `Db` is opaque and no raw read is public.
 
 `gleam format` puts one argument on a line, which accounts for most of the line gap;
 Quill takes 10 to 73% more words in every module. Quill's
@@ -198,17 +196,19 @@ constructors.
 
 ## The baseline: tavern's Elixir today
 
-tavern's "Enforcement" section, at the design commit:
+tavern's "Enforcement" section, at the design commit
+[0ee4f60](https://github.com/DanielFGray/tavern/commit/0ee4f60) (the web folder was
+`lib/rfchat_web` then):
 
 | Kind | tavern |
 | --- | --- |
 | K1 | runtime: each domain operation pattern-matches `%Scope{}`, so a missing scope crashes. Any module can build a `%Scope{}` literal, so a forged scope is not caught |
-| K2 | a test runs `rg 'Repo\.' lib/tavern_web` and expects no match |
+| K2 | a test runs `rg 'Repo\.'` over the web folder and expects no match |
 | K3 | the per-surface tests (a row the actor cannot view never appears in any response) |
 | K4 | the same tests, and only for the cases they send |
 
-Both typed versions move K1, K2 and K3 from tests and a text search to the compiler.
-Neither moves K4.
+Both typed versions move K1 and K3 from tests to the compiler. Quill moves K2 too,
+where signatures are written. Neither moves K4.
 
 ## What the program found in Quill
 
@@ -222,4 +222,5 @@ Neither moves K4.
   bitwise operators").
 - No `Array.contains` and no `Option.filter`; a missing namespace member is reported as
   "record has no such field" (task "Prelude: Array.contains and Option.filter").
-- `_ <- e` in a do block is a parse error; a bare `e;` step is the form.
+- `_ <- e` in a do block is a parse error that names the capture rule; a bare `e;` step
+  is the form (task "Do block: `_ <- e` is a parse error that names the capture rule").

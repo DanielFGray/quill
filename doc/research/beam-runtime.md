@@ -34,8 +34,8 @@ reject bugs that a rival rejects only by convention? A rival here is Gleam with 
 opaque `Scope`, or Saga or hirð with effect rows. The council's three members agreed on
 this point. The cheapest test needs no BEAM back end, and it has been run
 ([visibility-rules.md](visibility-rules.md)): Gleam with an opaque `Scope` refuses the
-same recorded bugs as Quill, at about the same cost. The capability row's edge is
-narrow, so the question does not argue for a BEAM target either.
+same recorded bugs as Quill but one, at about the same cost. The one is a handler's
+call to a shared store, which Quill refuses where the handler states a closed row.
 
 **Decision 2: the compiler stays on Go.** Both of the user's claims hold:
 
@@ -400,12 +400,13 @@ target has a reason. Its form would be the second alternative above, not the bat
    recorded bugs each version rejects at compile time: the 3 handler bugs, the 7
    unscoped by-id call sites and the 3 direct `Repo` calls. Count the annotation cost
    too.
-   **Run, and it does not favour Quill**
-   ([visibility-rules.md](visibility-rules.md)). Each language refuses the same three
-   of the four bug kinds, at about the same cost, and both accept the incomplete rule
-   (H3). Quill's only edge is a direct store call from a handler with a written closed
-   row, and both languages accept two ways round that refusal.
-3. **The candidate first slice, had that test favoured Quill**: the group membership
+   **Run: it favours Quill narrowly** ([visibility-rules.md](visibility-rules.md)).
+   Both refuse the unscoped reads and the write that skips its decision, and both
+   accept the incomplete rule (H3), at about the same cost. Quill alone refuses a
+   handler's call to a store that several contexts share (tavern's 2 `Repo` calls), and
+   only where the handler's signature states a closed row. Both accept a handler that
+   opens the store itself, and a host call.
+3. **The candidate first slice, if that test favours Quill**: the group membership
    authority, "who may read what in a space". It is long-running and security-critical,
    and the capability row is what it would test. Build it as direct-style code on plain
    OTP processes, or as one scheduler per group. Measure it against the server criteria
