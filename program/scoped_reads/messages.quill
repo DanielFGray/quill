@@ -1,0 +1,23 @@
+-- A scoped read: a member reads a message only in a channel they can view. The
+-- surface takes a Scope first and answers None for a row it may not see, as for
+-- a row that does not exist.
+
+import "quill/prelude"
+import "./model.quill" { Message, MessageId }
+import "./auth.quill" { Scope, userId }
+import "./repo.quill" { repo }
+import "./visibility.quill" as Visibility
+
+store <- repo
+
+pub get : (scope: Scope, id: MessageId) -> Effect<never, never, Option<Message>>
+pub get = (scope, id) -> do {
+  found <- store.messageById(id),
+  match found {
+    None -> ok(None),
+    Some { value: message } -> do {
+      permissions <- store.memberChannelPermissions(userId(scope)),
+      if Visibility.mayView(message.channel, permissions) then ok(Some { value: message }) else ok(None)
+    }
+  }
+}

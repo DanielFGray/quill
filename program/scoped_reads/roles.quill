@@ -1,0 +1,13 @@
+-- Role writes. A grant demands the authority's fact, so a grant without the
+-- authority call fails to compile.
+
+import "quill/prelude"
+import "./model.quill" { UserId, RoleId }
+import "./auth.quill" { Scope }
+import "./authority.quill" { mayGrant }
+
+pub error Forbidden {}
+
+pub service roles : {
+  grant: (scope: Scope, bot: UserId, role: RoleId) -> Effect<never, (Forbidden), unit> requires mayGrant(scope, role)
+}

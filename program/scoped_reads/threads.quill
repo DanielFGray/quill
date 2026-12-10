@@ -1,0 +1,21 @@
+-- A scoped thread read. A thread is visible when its channel is.
+
+import "quill/prelude"
+import "./model.quill" { Thread, ThreadId }
+import "./auth.quill" { Scope, userId }
+import "./repo.quill" { repo }
+import "./visibility.quill" as Visibility
+
+store <- repo
+
+pub get : (scope: Scope, id: ThreadId) -> Effect<never, never, Option<Thread>>
+pub get = (scope, id) -> do {
+  found <- store.threadById(id),
+  match found {
+    None -> ok(None),
+    Some { value: thread } -> do {
+      permissions <- store.memberChannelPermissions(userId(scope)),
+      if Visibility.mayView(thread.channel, permissions) then ok(Some { value: thread }) else ok(None)
+    }
+  }
+}

@@ -1,0 +1,21 @@
+-- scoped-reads: rejects row labels differ
+-- Three direct Repo calls in the web layer, the other shape of the review's
+-- inventory: a raw get, a raw single-row read, and a raw query. Registered at
+-- the router, each is held to the closed row of scoped reads.
+
+import "quill/prelude"
+import "./repo.quill" { repo }
+import "./web.quill" as Web
+
+loadMessage = scope -> repo.get("messages", "1")
+
+countMembers = scope -> repo.one("SELECT count(*) FROM members")
+
+listChannels = scope -> repo.query("SELECT id FROM channels")
+
+main = do {
+  Web.registerQueryHandler(loadMessage),
+  Web.registerQueryHandler(countMembers),
+  Web.registerQueryHandler(listChannels),
+  ok(())
+}

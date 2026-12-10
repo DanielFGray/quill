@@ -1,0 +1,35 @@
+-- The one registration boundary of the web layer. Every handler that reaches a
+-- page is passed through a registration function whose parameter names the
+-- closed row the web layer allows: the scoped reads, never the raw store. A
+-- handler with more requirements is refused here, so a handler with no type
+-- annotation of its own is still held to the row.
+--
+-- The guarantee holds only for handlers that come through this boundary. An
+-- unregistered handler is an ordinary function and the checker holds it to no
+-- row at all (see read-unregistered-repo.quill).
+
+import "quill/prelude"
+import "./model.quill" { Message, MessageId, Channel, ChannelId, Thread, ThreadId, Member, UserId }
+import "./auth.quill" { Scope }
+
+-- The row every page handler may use: the scoped reads, and nothing raw.
+-- Borrowed from the imported modules so the label is their identity.
+import "./messages.quill" as Messages
+import "./channels.quill" as Channels
+import "./threads.quill" as Threads
+import "./members.quill" as Members
+
+pub registerMessageHandler : (handler: (scope: Scope, id: MessageId) -> Effect<{ Messages, Channels, Threads, Members }, never, Option<Message>>) -> Effect<never, never, unit>
+pub registerMessageHandler = handler -> ok(())
+
+pub registerChannelHandler : (handler: (scope: Scope, id: ChannelId) -> Effect<{ Messages, Channels, Threads, Members }, never, Option<Channel>>) -> Effect<never, never, unit>
+pub registerChannelHandler = handler -> ok(())
+
+pub registerThreadHandler : (handler: (scope: Scope, id: ThreadId) -> Effect<{ Messages, Channels, Threads, Members }, never, Option<Thread>>) -> Effect<never, never, unit>
+pub registerThreadHandler = handler -> ok(())
+
+pub registerMemberHandler : (handler: (scope: Scope, id: UserId) -> Effect<{ Messages, Channels, Threads, Members }, never, Option<Member>>) -> Effect<never, never, unit>
+pub registerMemberHandler = handler -> ok(())
+
+pub registerQueryHandler : (handler: (scope: Scope) -> Effect<{ Messages, Channels, Threads, Members }, never, a>) -> Effect<never, never, unit>
+pub registerQueryHandler = handler -> ok(())

@@ -1,0 +1,12 @@
+-- scoped-reads: not-caught only a registered handler is held to the router's row
+-- The limit of the read guarantee: a handler that reads the raw store and never
+-- reaches web.quill is an ordinary function with an inferred row, and it
+-- compiles. The type error exists only where a page registers the handler.
+
+import "quill/prelude"
+import "./model.quill" { MessageId }
+import "./repo.quill" { repo }
+
+leak = (scope, id) -> repo.messageById(id)
+
+main = ok(())

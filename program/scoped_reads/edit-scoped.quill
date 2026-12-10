@@ -1,0 +1,14 @@
+-- scoped-reads: compiles
+-- The same edit with the view check: Visibility.checkMessage's true result is
+-- the `canView` fact the write demands.
+
+import "quill/prelude"
+import "./chat.quill" { chat, Forbidden }
+import "./visibility.quill" as Visibility
+
+edit = (scope, id, body) -> do {
+  visible <- Visibility.checkMessage(scope, id),
+  if visible then chat.editMessage(scope, id, body) else err(Forbidden {})
+}
+
+main = ok(())

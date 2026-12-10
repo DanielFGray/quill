@@ -1,0 +1,17 @@
+-- scoped-reads: compiles
+-- The same two channel handlers through the scoped read: a manager sees and
+-- changes only a channel they can view.
+
+import "quill/prelude"
+import "./channels.quill" as Channels
+import "./web.quill" as Web
+
+editChannel = (scope, id) -> Channels.get(scope, id)
+
+deleteChannel = (scope, id) -> Channels.get(scope, id)
+
+main = do {
+  Web.registerChannelHandler(editChannel),
+  Web.registerChannelHandler(deleteChannel),
+  ok(())
+}

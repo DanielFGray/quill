@@ -1,0 +1,10 @@
+-- scoped-reads: rejects missing argument
+-- A handler given only the client's id has no Scope to pass. It cannot build
+-- one either: Scope is opaque and only the auth module builds it.
+
+import "quill/prelude"
+import "./messages.quill" as Messages
+
+openMessage = id -> Messages.get(id)
+
+main = ok(())

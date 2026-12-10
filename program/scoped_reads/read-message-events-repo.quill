@@ -1,0 +1,32 @@
+-- scoped-reads: rejects row labels differ
+-- The six GuildLive message events of ts-0da67b loaded any message by the id
+-- the client sent. The handlers carry no row of their own; each is registered
+-- through web.quill, whose parameter is the closed row of scoped reads. The raw
+-- store is not in that row, so registration is refused.
+
+import "quill/prelude"
+import "./model.quill" { Message, MessageId }
+import "./repo.quill" { repo }
+import "./web.quill" as Web
+
+toggleMessageActionMenu = (scope, id) -> repo.messageById(id)
+
+confirmDeleteMessage = (scope, id) -> repo.messageById(id)
+
+toggleReactionPicker = (scope, id) -> repo.messageById(id)
+
+toggleMessageControls = (scope, id) -> repo.messageById(id)
+
+replyMessage = (scope, id) -> repo.messageById(id)
+
+replyInThread = (scope, id) -> repo.messageById(id)
+
+main = do {
+  Web.registerMessageHandler(toggleMessageActionMenu),
+  Web.registerMessageHandler(confirmDeleteMessage),
+  Web.registerMessageHandler(toggleReactionPicker),
+  Web.registerMessageHandler(toggleMessageControls),
+  Web.registerMessageHandler(replyMessage),
+  Web.registerMessageHandler(replyInThread),
+  ok(())
+}

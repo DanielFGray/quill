@@ -1,0 +1,14 @@
+-- scoped-reads: compiles
+-- The same grant through the authority's real rule: a role is grantable only
+-- when its overwrites allow nothing the actor lacks in that channel.
+
+import "quill/prelude"
+import "./authority.quill" as Authority
+import "./roles.quill" { roles, Forbidden }
+
+grant = (scope, bot, role) -> do {
+  allowed <- Authority.grantable(scope, role),
+  if allowed then roles.grant(scope, bot, role) else err(Forbidden {})
+}
+
+main = ok(())

@@ -1,0 +1,11 @@
+-- scoped-reads: rejects requires mayGrant(scope, role)
+-- A bot role grant with no authority check. The write demands the fact only
+-- the authority module can establish, so this handler fails to compile. The
+-- handler carries no row annotation; the fact alone is what catches it.
+
+import "quill/prelude"
+import "./roles.quill" { roles, Forbidden }
+
+grant = (scope, bot, role) -> roles.grant(scope, bot, role)
+
+main = ok(())

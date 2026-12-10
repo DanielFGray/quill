@@ -1,0 +1,26 @@
+-- scoped-reads: compiles
+-- The by-id reads the web layer makes, each through the service that owns the
+-- decision, and each registered at the router's closed row of scoped reads.
+
+import "quill/prelude"
+import "./messages.quill" as Messages
+import "./channels.quill" as Channels
+import "./threads.quill" as Threads
+import "./members.quill" as Members
+import "./web.quill" as Web
+
+getMessage = (scope, id) -> Messages.get(scope, id)
+
+getChannel = (scope, id) -> Channels.get(scope, id)
+
+getThread = (scope, id) -> Threads.get(scope, id)
+
+getMember = (scope, id) -> Members.get(scope, id)
+
+main = do {
+  Web.registerMessageHandler(getMessage),
+  Web.registerChannelHandler(getChannel),
+  Web.registerThreadHandler(getThread),
+  Web.registerMemberHandler(getMember),
+  ok(())
+}

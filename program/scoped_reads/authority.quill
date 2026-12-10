@@ -1,0 +1,52 @@
+-- The role grant authority. `mayGrant` is the module-owned fact: the grant
+-- write demands it, and only this module introduces it.
+
+import "quill/prelude"
+-- Role is imported because the body reads a field of roleById's result, and an
+-- imported signature does not bring its named type into scope on its own.
+import "./model.quill" { UserId, RoleId, Role, Overwrite, ChannelPermissions }
+import "./auth.quill" { Scope, userId }
+import "./repo.quill" { repo }
+
+pub fact mayGrant(scope, role)
+
+store <- repo
+
+-- The real rule: the role's server-wide permissions are all the actor's, and
+-- every overwrite the role names allows only permissions the actor has in that
+-- channel.
+pub assume grantable : (scope: Scope, role: RoleId) -> Effect<never, never, bool where b -> b => mayGrant(scope, role)>
+pub grantable = (scope, role) -> do {
+  candidate <- store.roleById(role),
+  actor <- store.memberPermissions(userId(scope)),
+  perChannel <- store.memberChannelPermissions(userId(scope)),
+  overwrites <- store.roleOverwrites(role),
+  match candidate {
+    None -> ok(false),
+    Some { value: r } -> ok(within(actor, r.permissions) and Array.all(overwrites, o -> withinChannel(perChannel, o)))
+  }
+}
+
+-- The bug the security review found: it compares only the role's server-wide
+-- permissions and ignores the overwrites, so a role whose overwrite opens a
+-- private channel is still grantable. The body satisfies the same assumed
+-- result, and no type can see the difference: `mayGrant` says the authority
+-- decided, not that the decision is right.
+pub assume grantableIgnoringOverwrites : (scope: Scope, role: RoleId) -> Effect<never, never, bool where b -> b => mayGrant(scope, role)>
+pub grantableIgnoringOverwrites = (scope, role) -> do {
+  candidate <- store.roleById(role),
+  actor <- store.memberPermissions(userId(scope)),
+  match candidate {
+    None -> ok(false),
+    Some { value: r } -> ok(within(actor, r.permissions))
+  }
+}
+
+-- Every permission in `wanted` is in `have`.
+within : (Array<string>, Array<string>) -> bool
+within = (have, wanted) -> Array.all(wanted, p -> Array.any(have, q -> q == p))
+
+-- Every permission the overwrite allows is one the member has in that channel.
+-- A member with no entry there has no permissions in it.
+withinChannel : (Array<ChannelPermissions>, Overwrite) -> bool
+withinChannel = (bits, overwrite) -> Array.length(overwrite.allow) == 0 or Array.any(bits, b -> b.channel == overwrite.channel and within(b.permissions, overwrite.allow))

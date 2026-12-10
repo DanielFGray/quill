@@ -1,0 +1,18 @@
+-- A scoped member read. Every active member sees every member; a deleted or
+-- banned scope sees none, so the read still takes a Scope first.
+
+import "quill/prelude"
+import "./model.quill" { Member, UserId }
+import "./auth.quill" { Scope, userId }
+import "./repo.quill" { repo }
+
+store <- repo
+
+pub get : (scope: Scope, id: UserId) -> Effect<never, never, Option<Member>>
+pub get = (scope, id) -> do {
+  actor <- store.memberById(userId(scope)),
+  match actor {
+    None -> ok(None),
+    Some { value: member } -> store.memberById(id)
+  }
+}

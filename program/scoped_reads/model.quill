@@ -1,0 +1,24 @@
+-- The chat data these cases read. Each id is its own one-constructor type, so
+-- a MessageId is never passed where a ChannelId is wanted.
+
+import "quill/prelude"
+
+pub type UserId = UserIdOf { value: string }
+pub type MessageId = MessageIdOf { value: string }
+pub type ChannelId = ChannelIdOf { value: string }
+pub type ThreadId = ThreadIdOf { value: string }
+pub type RoleId = RoleIdOf { value: string }
+
+pub type Message = { id: MessageId, channel: ChannelId, author: UserId, body: string }
+pub type Channel = { id: ChannelId, parent: Option<ChannelId> }
+pub type Thread = { id: ThreadId, channel: ChannelId }
+pub type Member = { user: UserId, role: RoleId }
+pub type Role = { id: RoleId, permissions: Array<string> }
+
+-- One role's overwrite on one channel: the permissions it allows and the ones
+-- it denies, in that channel.
+pub type Overwrite = { role: RoleId, channel: ChannelId, allow: Array<string>, deny: Array<string> }
+
+-- A member's effective permissions in one channel. A permission is a name,
+-- not a bit, so a rule is readable without a mask.
+pub type ChannelPermissions = { channel: ChannelId, permissions: Array<string> }

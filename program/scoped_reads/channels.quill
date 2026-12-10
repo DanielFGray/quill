@@ -1,0 +1,22 @@
+-- A scoped channel read: a manager sees and changes only a channel they can
+-- view, so the read takes a Scope first and answers None for a hidden row.
+
+import "quill/prelude"
+import "./model.quill" { Channel, ChannelId }
+import "./auth.quill" { Scope, userId }
+import "./repo.quill" { repo }
+import "./visibility.quill" as Visibility
+
+store <- repo
+
+pub get : (scope: Scope, id: ChannelId) -> Effect<never, never, Option<Channel>>
+pub get = (scope, id) -> do {
+  found <- store.channelById(id),
+  match found {
+    None -> ok(None),
+    Some { value: channel } -> do {
+      permissions <- store.memberChannelPermissions(userId(scope)),
+      if Visibility.mayView(channel.id, permissions) then ok(Some { value: channel }) else ok(None)
+    }
+  }
+}

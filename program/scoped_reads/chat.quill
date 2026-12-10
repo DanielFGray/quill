@@ -1,0 +1,14 @@
+-- A write. The edit takes the Scope and the id, never a message the caller
+-- loaded, and it demands the view fact that only the Visibility module can
+-- establish. A caller without that check fails to compile.
+
+import "quill/prelude"
+import "./model.quill" { MessageId }
+import "./auth.quill" { Scope }
+import "./visibility.quill" { canView }
+
+pub error Forbidden {}
+
+pub service chat : {
+  editMessage: (scope: Scope, id: MessageId, body: string) -> Effect<never, (Forbidden), unit> requires canView(scope, id)
+}

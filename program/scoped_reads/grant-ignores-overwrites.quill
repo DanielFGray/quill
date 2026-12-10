@@ -1,0 +1,16 @@
+-- scoped-reads: not-caught the wrong decision inside the authority
+-- The ts-5ebefb bug: the authority compares only server-wide permissions and
+-- ignores channel overwrites. It meets the same `mayGrant` fact, so this grant
+-- compiles and a role that opens a private channel can be granted. The fact
+-- says the authority decided; it cannot say the decision is right.
+
+import "quill/prelude"
+import "./authority.quill" as Authority
+import "./roles.quill" { roles, Forbidden }
+
+grant = (scope, bot, role) -> do {
+  allowed <- Authority.grantableIgnoringOverwrites(scope, role),
+  if allowed then roles.grant(scope, bot, role) else err(Forbidden {})
+}
+
+main = ok(())

@@ -1,0 +1,24 @@
+-- The raw store, the shape of tavern's Repo. Every method takes a bare id or
+-- statement and answers any row: a caller here has lost the Scope. The web
+-- layer must not name this service, and a handler whose closed row omits
+-- `repo` cannot.
+
+import "quill/prelude"
+import "./model.quill" {
+  UserId, MessageId, ChannelId, ThreadId, RoleId,
+  Message, Channel, Thread, Member, Role, Overwrite, ChannelPermissions
+}
+
+pub service repo : {
+  messageById: (id: MessageId) -> Effect<never, never, Option<Message>>,
+  channelById: (id: ChannelId) -> Effect<never, never, Option<Channel>>,
+  threadById: (id: ThreadId) -> Effect<never, never, Option<Thread>>,
+  memberById: (id: UserId) -> Effect<never, never, Option<Member>>,
+  get: (table: string, id: string) -> Effect<never, never, Option<string>>,
+  one: (statement: string) -> Effect<never, never, Option<string>>,
+  query: (statement: string) -> Effect<never, never, Array<string>>,
+  roleById: (id: RoleId) -> Effect<never, never, Option<Role>>,
+  roleOverwrites: (role: RoleId) -> Effect<never, never, Array<Overwrite>>,
+  memberPermissions: (user: UserId) -> Effect<never, never, Array<string>>,
+  memberChannelPermissions: (user: UserId) -> Effect<never, never, Array<ChannelPermissions>>
+}

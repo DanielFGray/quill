@@ -1,0 +1,37 @@
+-- The one place a view decision is made, and the only module that establishes
+-- the fact `canView`. Reads call the pure decision; the edit write demands the
+-- fact that only checkMessage can produce.
+
+import "quill/prelude"
+-- A field access on a value whose type an imported signature names needs that
+-- type in scope, so Message is imported beside MessageId.
+import "./model.quill" { Message, MessageId, ChannelId, ChannelPermissions }
+import "./auth.quill" { Scope, userId }
+import "./repo.quill" { repo }
+
+pub fact canView(scope, id)
+
+store <- repo
+
+-- The permission a scope needs to view a channel.
+viewChannel : string
+viewChannel = "view_channel"
+
+-- The decision over permissions the caller already loaded: one channel's
+-- entries name the view permission for that channel.
+pub mayView : (channel: ChannelId, permissions: Array<ChannelPermissions>) -> bool
+pub mayView = (channel, permissions) -> Array.any(permissions, p -> p.channel == channel and Array.any(p.permissions, q -> q == viewChannel))
+
+-- The fact a write demands. Its true result carries `canView`, and only this
+-- module may state that result.
+pub assume checkMessage : (scope: Scope, id: MessageId) -> Effect<never, never, bool where b -> b => canView(scope, id)>
+pub checkMessage = (scope, id) -> do {
+  found <- store.messageById(id),
+  match found {
+    None -> ok(false),
+    Some { value: message } -> do {
+      permissions <- store.memberChannelPermissions(userId(scope)),
+      ok(mayView(message.channel, permissions))
+    }
+  }
+}

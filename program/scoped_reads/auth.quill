@@ -1,0 +1,29 @@
+-- Authentication is the only module that builds a Scope. Every other module
+-- takes one, so holding a Scope means a session or a bot token was verified.
+--
+-- Tavern's rule: authentication, pure helpers and provisioning take no Scope;
+-- every domain operation takes one as its first argument.
+
+import "quill/prelude"
+import "./model.quill" { UserId, UserIdOf }
+
+pub error Unauthenticated {}
+
+pub opaque type Scope = ScopeOf { userId: UserId, bot: bool }
+
+-- A session credential names the member who signed in.
+pub signIn : string -> Effect<never, (Unauthenticated), Scope>
+pub signIn = session -> if session == "" then err(Unauthenticated {}) else ok(ScopeOf { userId: UserIdOf { value: session }, bot: false })
+
+-- A bot token names the bot it belongs to. The real check also refuses a
+-- revoked or expired token row on every call; the model keeps the shape.
+pub signInBot : string -> Effect<never, (Unauthenticated), Scope>
+pub signInBot = token -> if token == "" then err(Unauthenticated {}) else ok(ScopeOf { userId: UserIdOf { value: token }, bot: true })
+
+-- The member a decision is made for. Reading the hidden field is legal here
+-- because this module owns the type.
+pub userId : (scope: Scope) -> UserId
+pub userId = scope -> scope.userId
+
+pub isBot : (scope: Scope) -> bool
+pub isBot = scope -> scope.bot

@@ -1,0 +1,11 @@
+-- scoped-reads: rejects requires canView(scope, id)
+-- An edit with no view check, the ts-f070c7 bug. The write demands the fact
+-- only the Visibility module can establish, so this handler fails to compile.
+-- The handler carries no row annotation; the fact alone is what catches it.
+
+import "quill/prelude"
+import "./chat.quill" { chat, Forbidden }
+
+edit = (scope, id, body) -> chat.editMessage(scope, id, body)
+
+main = ok(())

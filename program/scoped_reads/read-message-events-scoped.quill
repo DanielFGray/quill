@@ -1,0 +1,30 @@
+-- scoped-reads: compiles
+-- The same six events through the scoped service. A handler with fewer
+-- requirements than the router's closed row fits it; a row that may not see the
+-- message gets None, exactly as for a message that does not exist.
+
+import "quill/prelude"
+import "./messages.quill" as Messages
+import "./web.quill" as Web
+
+toggleMessageActionMenu = (scope, id) -> Messages.get(scope, id)
+
+confirmDeleteMessage = (scope, id) -> Messages.get(scope, id)
+
+toggleReactionPicker = (scope, id) -> Messages.get(scope, id)
+
+toggleMessageControls = (scope, id) -> Messages.get(scope, id)
+
+replyMessage = (scope, id) -> Messages.get(scope, id)
+
+replyInThread = (scope, id) -> Messages.get(scope, id)
+
+main = do {
+  Web.registerMessageHandler(toggleMessageActionMenu),
+  Web.registerMessageHandler(confirmDeleteMessage),
+  Web.registerMessageHandler(toggleReactionPicker),
+  Web.registerMessageHandler(toggleMessageControls),
+  Web.registerMessageHandler(replyMessage),
+  Web.registerMessageHandler(replyInThread),
+  ok(())
+}

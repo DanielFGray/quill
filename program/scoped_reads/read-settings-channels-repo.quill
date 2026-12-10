@@ -1,0 +1,19 @@
+-- scoped-reads: rejects row labels differ
+-- SettingsLive's channel edit and delete loaded any channel by the id the
+-- client sent. The handlers carry no row; the router holds both to its closed
+-- row of scoped reads, which the raw store is not part of.
+
+import "quill/prelude"
+import "./model.quill" { ChannelId }
+import "./repo.quill" { repo }
+import "./web.quill" as Web
+
+editChannel = (scope, id) -> repo.channelById(id)
+
+deleteChannel = (scope, id) -> repo.channelById(id)
+
+main = do {
+  Web.registerChannelHandler(editChannel),
+  Web.registerChannelHandler(deleteChannel),
+  ok(())
+}
