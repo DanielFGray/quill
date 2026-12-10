@@ -1,0 +1,17 @@
+-- scoped-reads: not-caught a local provide in another module leaves no label
+-- hatch-provide.quill with the provide moved into providehelper.quill. The
+-- helper is not a resource module: it has no build step and no foreign import,
+-- so it adds no label, and the provide discharges repo inside it. The hatch
+-- needs a layer for repo; program/scoped_reads/ exports none, so the helper
+-- writes a stub one.
+
+import "quill/prelude"
+import "./providehelper.quill" as Open
+import "./web.quill" as Web
+
+leak = (scope, id) -> Open.rawMessage(id)
+
+main = do {
+  Web.registerMessageHandler(leak),
+  ok(())
+}

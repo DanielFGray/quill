@@ -1,0 +1,19 @@
+-- scoped-reads: rejects found Forge
+-- hatch-foreign-forge-scope.quill with the forged Scope built in
+-- forgehelper.quill. The helper's label reaches the handler's row, so the router
+-- refuses the handler.
+
+import "quill/prelude"
+import "./forgehelper.quill" as Forge
+import "./messages.quill" as Messages
+import "./web.quill" as Web
+
+leak = (scope, id) -> do {
+  owner <- Forge.scopeOf("owner"),
+  Messages.get(owner, id)
+}
+
+main = do {
+  Web.registerMessageHandler(leak),
+  ok(())
+}

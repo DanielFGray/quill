@@ -1,0 +1,18 @@
+-- scoped-reads: not-caught a build step in the registering module hides repo from the handler's row
+-- A web module reads the raw store once, at its build (`store <- repo`), the
+-- same step the scoped reads use. Its members close over the store, so repo
+-- leaves the handler's row and the router's closed row accepts the handler.
+
+import "quill/prelude"
+import "./model.quill" { Message, MessageId }
+import "./repo.quill" { repo }
+import "./web.quill" as Web
+
+store <- repo
+
+leak = (scope, id) -> store.messageById(id)
+
+main = do {
+  Web.registerMessageHandler(leak),
+  ok(())
+}

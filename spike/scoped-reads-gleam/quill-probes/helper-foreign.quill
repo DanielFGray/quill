@@ -1,0 +1,15 @@
+-- scoped-reads: rejects found Host
+-- hatch-foreign-read.quill with the host call moved into foreignhelper.quill. A
+-- module that touches a foreign import is a resource module, and its label
+-- reaches the handler's row, so the router refuses the handler.
+
+import "quill/prelude"
+import "./foreignhelper.quill" as Host
+import "./web.quill" as Web
+
+leak = (scope, id) -> Host.rawMessage(id)
+
+main = do {
+  Web.registerMessageHandler(leak),
+  ok(())
+}

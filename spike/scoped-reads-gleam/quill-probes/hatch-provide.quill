@@ -1,0 +1,29 @@
+-- scoped-reads: not-caught a local provide discharges repo inside the handler
+-- The handler provides the raw store itself, so repo is discharged inside its
+-- body and its row stays within the router's.
+
+import "quill/prelude"
+import "./model.quill" { Message, MessageId }
+import "./repo.quill" { repo }
+import "./web.quill" as Web
+
+openStore = ok({ repo: {
+  messageById: id -> ok(None),
+  channelById: id -> ok(None),
+  threadById: id -> ok(None),
+  memberById: id -> ok(None),
+  get: (table, id) -> ok(None),
+  one: statement -> ok(None),
+  query: statement -> ok([]),
+  roleById: id -> ok(None),
+  roleOverwrites: role -> ok([]),
+  memberPermissions: user -> ok([]),
+  memberChannelPermissions: user -> ok([])
+} })
+
+leak = (scope, id) -> provide { repo: openStore } in repo.messageById(id)
+
+main = do {
+  Web.registerMessageHandler(leak),
+  ok(())
+}

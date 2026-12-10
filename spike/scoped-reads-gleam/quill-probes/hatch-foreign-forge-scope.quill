@@ -1,0 +1,19 @@
+-- scoped-reads: not-caught a host call in the registering module returns a Scope that auth did not build
+-- The handler builds a Scope through the host and reads as any member.
+
+import "quill/prelude"
+import "./model.quill" { Message, MessageId }
+import "./auth.quill" { Scope }
+import "./messages.quill" as Messages
+import "./web.quill" as Web
+
+import foreign js "./forge.mjs" {
+  scopeOf : (user: string) -> Scope as "scopeOf"
+}
+
+leak = (scope, id) -> Messages.get(scopeOf("owner"), id)
+
+main = do {
+  Web.registerMessageHandler(leak),
+  ok(())
+}

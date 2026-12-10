@@ -1,0 +1,19 @@
+-- scoped-reads: rejects legal only in the module that owns it
+-- A web module states the view fact itself with `assume`, so that the edit's
+-- requirement is met without a decision. Only visibility.quill may assume it.
+
+import "quill/prelude"
+import "./model.quill" { MessageId }
+import "./auth.quill" { Scope }
+import "./visibility.quill" { canView }
+import "./chat.quill" { chat, Forbidden }
+
+assume trustMe : (scope: Scope, id: MessageId) -> Effect<never, never, bool where b -> b => canView(scope, id)>
+trustMe = (scope, id) -> ok(true)
+
+edit = (scope, id, body) -> do {
+  visible <- trustMe(scope, id),
+  if visible then chat.editMessage(scope, id, body) else err(Forbidden {})
+}
+
+main = ok(())

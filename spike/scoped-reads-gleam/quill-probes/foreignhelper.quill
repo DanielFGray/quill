@@ -1,0 +1,11 @@
+-- A helper for helper-foreign.quill: it reads the rows through the host. Not a
+-- case.
+
+import "quill/prelude"
+import "./model.quill" { Message, MessageId }
+
+import foreign js "./db.mjs" {
+  rawMessageHost : (id: MessageId) -> Option<Message> as "rawMessage"
+}
+
+pub rawMessage = id -> sync(() -> rawMessageHost(id))

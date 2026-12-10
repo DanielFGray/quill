@@ -1,0 +1,10 @@
+-- A helper for helper-forge.quill: it builds a Scope through the host. Not a case.
+
+import "quill/prelude"
+import "./auth.quill" { Scope }
+
+import foreign js "./forge.mjs" {
+  scopeOfHost : (user: string) -> Scope as "scopeOf"
+}
+
+pub scopeOf = user -> sync(() -> scopeOfHost(user))

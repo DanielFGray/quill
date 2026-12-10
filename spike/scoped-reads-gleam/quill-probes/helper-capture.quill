@@ -1,0 +1,16 @@
+-- scoped-reads: rejects found Leak
+-- hatch-capture.quill with the capture moved into leakhelper.quill. A call to a
+-- resource module's member puts that module's label in the caller's row, so
+-- the router names the helper: the capture hatch works only inside the
+-- registering module.
+
+import "quill/prelude"
+import "./leakhelper.quill" as Leak
+import "./web.quill" as Web
+
+leak = (scope, id) -> Leak.rawMessage(id)
+
+main = do {
+  Web.registerMessageHandler(leak),
+  ok(())
+}

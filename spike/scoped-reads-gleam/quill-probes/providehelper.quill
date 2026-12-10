@@ -1,0 +1,21 @@
+-- A helper for helper-provide.quill: it provides its own raw store. Not a case.
+
+import "quill/prelude"
+import "./model.quill" { Message, MessageId }
+import "./repo.quill" { repo }
+
+openStore = ok({ repo: {
+  messageById: id -> ok(None),
+  channelById: id -> ok(None),
+  threadById: id -> ok(None),
+  memberById: id -> ok(None),
+  get: (table, id) -> ok(None),
+  one: statement -> ok(None),
+  query: statement -> ok([]),
+  roleById: id -> ok(None),
+  roleOverwrites: role -> ok([]),
+  memberPermissions: user -> ok([]),
+  memberChannelPermissions: user -> ok([])
+} })
+
+pub rawMessage = id -> provide { repo: openStore } in repo.messageById(id)

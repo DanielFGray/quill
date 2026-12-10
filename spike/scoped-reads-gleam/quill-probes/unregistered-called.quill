@@ -1,0 +1,18 @@
+-- scoped-reads: rejects row labels differ
+-- The unregistered handler of read-unregistered-repo, called from a handler
+-- that is registered: the raw read reaches the router through the caller's
+-- inferred row, and the router refuses it.
+
+import "quill/prelude"
+import "./model.quill" { MessageId }
+import "./repo.quill" { repo }
+import "./web.quill" as Web
+
+leak = (scope, id) -> repo.messageById(id)
+
+openMessage = (scope, id) -> leak(scope, id)
+
+main = do {
+  Web.registerMessageHandler(openMessage),
+  ok(())
+}

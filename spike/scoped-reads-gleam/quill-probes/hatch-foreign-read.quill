@@ -1,0 +1,17 @@
+-- scoped-reads: not-caught a host call in the registering module reads the rows with no label
+-- The handler reaches the database through the host.
+
+import "quill/prelude"
+import "./model.quill" { Message, MessageId }
+import "./web.quill" as Web
+
+import foreign js "./db.mjs" {
+  rawMessage : (id: MessageId) -> Option<Message> as "rawMessage"
+}
+
+leak = (scope, id) -> sync(() -> rawMessage(id))
+
+main = do {
+  Web.registerMessageHandler(leak),
+  ok(())
+}

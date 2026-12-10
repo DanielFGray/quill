@@ -1,0 +1,11 @@
+-- A helper for helper-capture.quill: it captures the raw store in a build step
+-- and offers a raw read. Not a case.
+
+import "quill/prelude"
+import "./model.quill" { Message, MessageId }
+import "./repo.quill" { repo }
+
+store <- repo
+
+pub rawMessage : (id: MessageId) -> Effect<never, never, Option<Message>>
+pub rawMessage = id -> store.messageById(id)
