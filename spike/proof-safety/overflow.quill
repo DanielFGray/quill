@@ -1,0 +1,5 @@
+step : (n: int) -> Proof<(n + 2) - n == 2>
+step = n -> proof
+
+main = let evidence = step(9007199254740991) in
+  ok((9007199254740991 + 2) - 9007199254740991 == 2)

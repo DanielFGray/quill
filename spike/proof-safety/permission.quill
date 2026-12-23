@@ -1,0 +1,13 @@
+service policy : { owns: (path: string) -> bool }
+service file : {
+  revoke: unit -> unit,
+  read: (path: string) -> string requires policy.owns(path)
+}
+
+main = do {
+  allowed <- policy.owns("notes.txt"),
+  if allowed then do {
+    file.revoke(()),
+    file.read("notes.txt")
+  } else ok("denied")
+}

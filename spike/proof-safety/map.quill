@@ -1,0 +1,14 @@
+import "../../stdlib/ordered_map.quill" {
+  OrderedMap, MapLookup, MapEmpty, MapNode, Missing, Found, lookup
+}
+
+bad : OrderedMap<int>
+bad = MapNode {
+  left: MapNode { left: MapEmpty, key: 2, value: 20, right: MapEmpty, height: 1 },
+  key: 1, value: 10, right: MapEmpty, height: 2
+}
+
+main = ok(match lookup(bad, 2) {
+  Missing -> false,
+  Found { value: v } -> v == 20
+})
