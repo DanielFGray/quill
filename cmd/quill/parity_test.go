@@ -23,6 +23,7 @@ func TestCheckJSONDiagnosticsMatchInspectCompile(t *testing.T) {
 	}
 	for _, entry := range entries {
 		t.Run(filepath.Base(entry), func(t *testing.T) {
+			t.Parallel()
 			files, err := inspect.LoadFiles(entry)
 			if err != nil {
 				t.Fatal(err)

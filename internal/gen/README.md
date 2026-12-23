@@ -147,6 +147,9 @@ changed 56 of the first 1500 generated programs and two checked-in run seeds (a 
 
 ## Long run
 
+`scripts/nightly` searches with both targets for a short time each night. For a longer
+search:
+
 ```sh
 # from the repository root; run one target at a time, each uses every core
 export QUILL_FUZZ_FINDINGS=/tmp/quill-findings

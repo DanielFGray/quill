@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"quill/internal/testutil"
 )
 
 // TestSweep runs the oracle over many seeded inputs and prints a count per outcome
@@ -28,9 +30,7 @@ import (
 // The standard that findings/README.md names is the defaults, so counts from two
 // slices compare.
 func TestSweep(t *testing.T) {
-	if os.Getenv("QUILL_SWEEP") == "" {
-		t.Skip("set QUILL_SWEEP=1 to run the seed sweep (see the doc comment)")
-	}
+	testutil.RequireSweep(t)
 	first := sweepNumber(t, "SWEEP_FIRST", 0)
 	seeds := sweepNumber(t, "SWEEP_SEEDS", 1500)
 	size := func(uint64) int { return 512 }

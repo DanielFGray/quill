@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"quill/internal/testutil"
 )
 
 func TestMutantsAreWellFormed(t *testing.T) {
@@ -47,16 +49,31 @@ func TestHostContextsCompleteAFragment(t *testing.T) {
 var knownAcceptInvalid = map[string]string{}
 
 // TestAcceptInvalidAgainstMutants is the verification. Every mutant is run against
-// the parser as shipped.
+// the parser as shipped. scripts/nightly runs it; a change's gate skips it
+// (testutil.RequireSweep).
 func TestAcceptInvalidAgainstMutants(t *testing.T) {
+	testutil.RequireSweep(t)
 	doc := loadGrammar(t)
 	hosts := hostContexts(doc)
 	mutants := buildMutants(doc, hosts)
 
+	// Each mutant runs as a parallel subtest and writes only its own slot; the
+	// group returns when all have finished, and the tally below reads the slots
+	// in mutant order.
+	reports := make([]mutantReport, len(mutants))
+	t.Run("mutants", func(t *testing.T) {
+		for i, m := range mutants {
+			t.Run(m.name, func(t *testing.T) {
+				t.Parallel()
+				reports[i] = runMutant(doc, hosts, m, parserAccepts)
+			})
+		}
+	})
+
 	inputs, cut, truncated, equivalent, rejectedAll, flagged, unreached := 0, 0, 0, 0, 0, 0, 0
 	var survivors []string
-	for _, m := range mutants {
-		r := runMutant(doc, hosts, m, parserAccepts)
+	for i, m := range mutants {
+		r := reports[i]
 		inputs += r.candidates
 		if r.reached < maxFragmentTokens {
 			cut++

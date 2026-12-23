@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -102,41 +104,56 @@ func TestCheckedRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each entry runs as a parallel subtest; the tallies are shared, so a
+	// subtest adds to them under the lock, and the group returns only when every
+	// entry has finished.
+	var mu sync.Mutex
 	var findings, walls []string
 	var calls, own, ok, hungCalls int
-	for _, entry := range checkedRunEntries(t) {
-		counts, _, err := gaps.Count(entry)
-		if err != nil {
-			t.Fatal(err)
+	t.Run("entries", func(t *testing.T) {
+		for _, entry := range checkedRunEntries(t) {
+			t.Run(entry, func(t *testing.T) {
+				t.Parallel()
+				counts, _, err := gaps.Count(entry)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// A program the checked build refuses has demands it cannot test, so it has nothing
+				// to drive. The ledger counts them (design.md#proof-gap-ledger); the build must agree.
+				if counts.CheckedRefused > 0 {
+					mu.Lock()
+					walls = append(walls, entry)
+					mu.Unlock()
+					if reason, refused := checkedRunRefusal(t, entry, runtime); !refused {
+						t.Errorf("%s: the ledger counts %d refused demands, but the checked build accepted it", entry, counts.CheckedRefused)
+					} else if !strings.Contains(reason, "checked build") {
+						t.Errorf("%s: the checked build refused for another reason: %s", entry, reason)
+					}
+					return
+				}
+				results, hung := driveEntry(t, entry, runtime)
+				for _, call := range hung {
+					t.Logf("%s: did not return within %s, so its driver run stopped: %s", entry, driveTimeout, call)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				hungCalls += len(hung)
+				for _, result := range results {
+					calls++
+					switch classifyResult(result) {
+					case "finding":
+						findings = append(findings, fmt.Sprintf("%s %s(%v): %s", result.Module, result.Name, result.Args, result.Thrown.Message))
+					case "own":
+						own++
+					default:
+						ok++
+					}
+				}
+			})
 		}
-		// A program the checked build refuses has demands it cannot test, so it has nothing
-		// to drive. The ledger counts them (design.md#proof-gap-ledger); the build must agree.
-		if counts.CheckedRefused > 0 {
-			walls = append(walls, entry)
-			if reason, refused := checkedRunRefusal(t, entry, runtime); !refused {
-				t.Errorf("%s: the ledger counts %d refused demands, but the checked build accepted it", entry, counts.CheckedRefused)
-			} else if !strings.Contains(reason, "checked build") {
-				t.Errorf("%s: the checked build refused for another reason: %s", entry, reason)
-			}
-			continue
-		}
-		results, hung := driveEntry(t, entry, runtime)
-		for _, call := range hung {
-			hungCalls++
-			t.Logf("%s: did not return within %s, so its driver run stopped: %s", entry, driveTimeout, call)
-		}
-		for _, result := range results {
-			calls++
-			switch classifyResult(result) {
-			case "finding":
-				findings = append(findings, fmt.Sprintf("%s %s(%v): %s", result.Module, result.Name, result.Args, result.Thrown.Message))
-			case "own":
-				own++
-			default:
-				ok++
-			}
-		}
-	}
+	})
+	sort.Strings(walls)
+	sort.Strings(findings)
 	t.Logf("driven calls=%d ok=%d own-contract=%d hung-exports=%d refused-by-checked-build=%d %v", calls, ok, own, hungCalls, len(walls), walls)
 	if len(findings) > 0 {
 		t.Errorf("an accepted call broke a proof, so the checker or decider is unsound (%d):\n%s", len(findings), strings.Join(findings, "\n"))

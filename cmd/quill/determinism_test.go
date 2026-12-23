@@ -9,13 +9,16 @@ import (
 
 // deterministicRuns is how many times each program is compiled. Go randomises
 // map iteration order on every range, so a map-ordered emission shows up as a
-// byte difference between runs of one process; a fixed-point diff of the
-// self-hosted compiler's output needs every run to match.
-const deterministicRuns = 3
+// byte difference between two runs of one process; a fixed-point diff of the
+// self-hosted compiler's output needs every run to match. Two runs of one entry
+// can miss it: a map of two keys ranges in the same order twice half the time.
+// The test relies on the corpus instead, where one emission path runs in many
+// entries, so each entry pays for one comparison and not two.
+const deterministicRuns = 2
 
 // TestEmittedOutputIsDeterministic compiles every regress and program entry
-// several times, in plain and checked emission, and compares the emitted
-// JavaScript and source maps byte for byte.
+// twice, in plain and checked emission, and compares the emitted JavaScript and
+// source maps byte for byte.
 func TestEmittedOutputIsDeterministic(t *testing.T) {
 	var entries []string
 	for _, pattern := range []string{"../../regress/*.quill", "../../program/*/*.quill"} {
@@ -30,6 +33,7 @@ func TestEmittedOutputIsDeterministic(t *testing.T) {
 	}
 	for _, entry := range entries {
 		t.Run(entry, func(t *testing.T) {
+			t.Parallel()
 			files, err := inspect.LoadFiles(entry)
 			if err != nil {
 				t.Skipf("not a standalone entry: %v", err)

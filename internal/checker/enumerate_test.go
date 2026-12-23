@@ -11,10 +11,16 @@ import (
 
 	"quill/internal/modulepath"
 	"quill/internal/syntax"
+	"quill/internal/testutil"
 	"quill/internal/types"
 )
 
+// TestEnumerateIllTypedDeclaredSites replaces each call argument and function
+// result whose declared type is concrete with a literal of another type, and
+// requires the checker to reject the variant. scripts/nightly runs it; a change's
+// gate skips it (testutil.RequireSweep).
 func TestEnumerateIllTypedDeclaredSites(t *testing.T) {
+	testutil.RequireSweep(t)
 	all, accepted, err := enumerateCorpus(t)
 	if err != nil {
 		t.Fatal(err)
@@ -66,59 +72,25 @@ func TestEnumerateIllTypedDeclaredSites(t *testing.T) {
 	for _, attempt := range attempts {
 		byFile[attempt.site.file.Name] = append(byFile[attempt.site.file.Name], attempt)
 	}
+	// Each file runs as a parallel subtest and writes only its own slot; the
+	// group returns when all have finished, and the tally below reads the slots.
+	results := make([]enumerateFileResult, len(accepted))
+	t.Run("files", func(t *testing.T) {
+		for i, file := range accepted {
+			t.Run(file.Name, func(t *testing.T) {
+				t.Parallel()
+				results[i] = enumerateFile(file, byFile[file.Name], accepted)
+			})
+		}
+	})
 	var holes []string
-	variants, rejected, parseRejected, rejectedLocal, rejectedElsewhere := 0, 0, 0, 0, 0
-	for _, file := range accepted {
-		choices := byFile[file.Name]
-		if limit := enumerateVariantLimit(file); len(choices) > limit {
-			seed := int64(0x6e756c6c)
-			for _, b := range []byte(file.Name) {
-				seed = seed*31 + int64(b)
-			}
-			rng := rand.New(rand.NewSource(seed))
-			rng.Shuffle(len(choices), func(i, j int) { choices[i], choices[j] = choices[j], choices[i] })
-			choices = choices[:limit]
-		}
-		moduleSet := enumerateDependencies(file, accepted)
-		// A variant changes one file; its imports check once for all its variants.
-		cache := &ModuleCache{}
-		for _, attempt := range choices {
-			variants++
-			span := attempt.site.span
-			source := file.Source[:span.Start.Offset] + attempt.replacement + file.Source[span.End.Offset:]
-			variant, parseErrors := syntax.Parse(file.Name, source)
-			if len(parseErrors) != 0 {
-				rejected++
-				parseRejected++
-				continue
-			}
-			variantFiles := append([]*syntax.File(nil), moduleSet...)
-			for i, dependency := range variantFiles {
-				if dependency.Name == file.Name {
-					variantFiles[i] = variant
-					break
-				}
-			}
-			_, checkErrors := CheckAllCached(cache, variantFiles)
-			if len(checkErrors) != 0 {
-				rejected++
-				local := false
-				for _, diagnostic := range checkErrors {
-					if diagnostic.File == variant.Name && (enumerateOverlaps(diagnostic.Span, span) || enumerateOverlaps(diagnostic.Span, attempt.site.context)) {
-						local = true
-						break
-					}
-				}
-				if local {
-					rejectedLocal++
-				} else {
-					rejectedElsewhere++
-				}
-				continue
-			}
-			original := file.Source[span.Start.Offset:span.End.Offset]
-			holes = append(holes, fmt.Sprintf("%s:%d [%s] %q -> %q; checker accepted a replacement with an incompatible declared type", filepath.ToSlash(file.Name), span.Start.Line, attempt.site.kind, original, attempt.replacement))
-		}
+	variants, parseRejected, rejectedLocal, rejectedElsewhere := 0, 0, 0, 0
+	for _, r := range results {
+		variants += r.variants
+		parseRejected += r.parseRejected
+		rejectedLocal += r.rejectedLocal
+		rejectedElsewhere += r.rejectedElsewhere
+		holes = append(holes, r.holes...)
 	}
 
 	// Holes are printed before the allowlist comparison so a new finding can be
@@ -152,6 +124,67 @@ type enumerateSite struct {
 type enumerateAttempt struct {
 	site        enumerateSite
 	replacement string
+}
+
+// enumerateFileResult is what the variants of one file found.
+type enumerateFileResult struct {
+	variants, parseRejected, rejectedLocal, rejectedElsewhere int
+	holes                                                     []string
+}
+
+// enumerateFile checks the variants of one file, at most enumerateVariantLimit
+// of them, each with the file's imports from accepted. It shuffles choices in
+// place, so the caller passes a slice no other file shares.
+func enumerateFile(file *syntax.File, choices []enumerateAttempt, accepted []*syntax.File) enumerateFileResult {
+	var result enumerateFileResult
+	if limit := enumerateVariantLimit(file); len(choices) > limit {
+		seed := int64(0x6e756c6c)
+		for _, b := range []byte(file.Name) {
+			seed = seed*31 + int64(b)
+		}
+		rng := rand.New(rand.NewSource(seed))
+		rng.Shuffle(len(choices), func(i, j int) { choices[i], choices[j] = choices[j], choices[i] })
+		choices = choices[:limit]
+	}
+	moduleSet := enumerateDependencies(file, accepted)
+	// A variant changes one file; its imports check once for all its variants.
+	cache := &ModuleCache{}
+	for _, attempt := range choices {
+		result.variants++
+		span := attempt.site.span
+		source := file.Source[:span.Start.Offset] + attempt.replacement + file.Source[span.End.Offset:]
+		variant, parseErrors := syntax.Parse(file.Name, source)
+		if len(parseErrors) != 0 {
+			result.parseRejected++
+			continue
+		}
+		variantFiles := append([]*syntax.File(nil), moduleSet...)
+		for i, dependency := range variantFiles {
+			if dependency.Name == file.Name {
+				variantFiles[i] = variant
+				break
+			}
+		}
+		_, checkErrors := CheckAllCached(cache, variantFiles)
+		if len(checkErrors) != 0 {
+			local := false
+			for _, diagnostic := range checkErrors {
+				if diagnostic.File == variant.Name && (enumerateOverlaps(diagnostic.Span, span) || enumerateOverlaps(diagnostic.Span, attempt.site.context)) {
+					local = true
+					break
+				}
+			}
+			if local {
+				result.rejectedLocal++
+			} else {
+				result.rejectedElsewhere++
+			}
+			continue
+		}
+		original := file.Source[span.Start.Offset:span.End.Offset]
+		result.holes = append(result.holes, fmt.Sprintf("%s:%d [%s] %q -> %q; checker accepted a replacement with an incompatible declared type", filepath.ToSlash(file.Name), span.Start.Line, attempt.site.kind, original, attempt.replacement))
+	}
+	return result
 }
 
 func enumerateCallSites(file *syntax.File, callIDs map[string]DeclarationID, files map[string]*syntax.File) []enumerateSite {

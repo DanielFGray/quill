@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# The checks too slow for every change, where finding a fault a day late is
+# acceptable. scripts/verify is the gate for each change; a check whose failure
+# would lose work, data, money or a secret belongs there.
+#
+# It works from a fresh worktree and needs only Go and node. Every check runs even
+# when an earlier one fails, and the exit code is 1 when any failed.
+#
+#   QUILL_NIGHTLY_FUZZTIME  search time for each of the five fuzz targets (default
+#                           20m, so the whole run takes about two hours)
+#   QUILL_NIGHTLY_DIR       where inputs that failed are kept (default
+#                           $XDG_STATE_HOME/quill/nightly), one folder per run.
+#                           It is outside the repository, so a finding outlives the
+#                           worktree and leaves no uncommitted file in a checkout.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+
+fuzztime=${QUILL_NIGHTLY_FUZZTIME:-20m}
+root=${QUILL_NIGHTLY_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/quill/nightly}
+findings=$root/$(date -u +%Y%m%dT%H%M%SZ)-$$
+mkdir -p "$findings" || exit 1
+export GOFLAGS=-buildvcs=false
+failed=0
+
+sweep() { # package, test
+  echo "== $2"
+  QUILL_SWEEP=1 ./script/safe-go-test.sh "$1" -run "^$2\$" -timeout 30m || failed=1
+}
+
+# A target in internal/gen records each finding in QUILL_FUZZ_FINDINGS and goes on
+# searching (internal/gen/README.md), so its findings are read from there. Any other
+# target stops at its first failure, and Go writes the input under testdata/fuzz.
+fuzz() { # package, target, more go test flags
+  local package=$1 target=$2 input summary
+  shift 2
+  echo "== $target for $fuzztime"
+  touch "$findings/.start"
+  QUILL_FUZZ_FINDINGS=$findings ./script/safe-go-test.sh "$package" -run '^$' \
+    -fuzz "^$target\$" -fuzztime "$fuzztime" -timeout 0 "$@" 2>&1 |
+    sed -u '/^fuzz: elapsed/d' || failed=1 # the progress lines would bury a failure
+  while IFS= read -r input; do
+    mkdir -p "$findings/$target"
+    mv -- "$input" "$findings/$target/"
+    echo "input kept at $findings/$target/${input##*/}:"
+    head -c 2000 -- "$findings/$target/${input##*/}"
+  done < <(find "$package/testdata/fuzz/$target" -type f -newer "$findings/.start" 2>/dev/null)
+  summary=$findings/$target/summary.txt
+  if [ -f "$summary" ]; then
+    failed=1
+    while read -r class count; do
+      echo "--- FAIL: $target/$class"
+      echo "$count found; inputs and messages: $findings/$target/$class-*"
+      find "$findings/$target" -name "$class-*.txt" | sort | head -n 1 | xargs -r head -c 2000
+    done < "$summary"
+  fi
+}
+
+sweep ./internal/syntax TestAcceptInvalidAgainstMutants
+sweep ./internal/checker TestEnumerateIllTypedDeclaredSites
+fuzz ./internal/syntax FuzzParse
+fuzz ./internal/decider FuzzEntails
+fuzz ./internal/decider FuzzClosedFoldMatchesJavaScript
+# These two shrink a finding themselves, so Go's own minimiser is off.
+fuzz ./internal/gen FuzzGeneratedProgramsRun -fuzzminimizetime 0
+fuzz ./internal/gen FuzzMutantsRejected -fuzzminimizetime 0
+
+rm -f -- "${findings:?}/.start"
+rmdir -- "${findings:?}" 2>/dev/null
+exit "$failed"
