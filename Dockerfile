@@ -3,7 +3,7 @@
 # Build: Go compiles cmd/quill-wasm (playground/src/compiler/build.ts runs `go build` during
 # the Vite build), and `bun run build` in playground/ writes playground/dist, including a copy of
 # runtime/js. Go 1.27 comes from the official golang image because go.mod requires it.
-FROM docker.io/oven/bun:1 AS build
+FROM docker.io/oven/bun:1.5.0 AS build
 COPY --from=docker.io/library/golang:1.27 /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:$PATH CGO_ENABLED=0
 WORKDIR /src
