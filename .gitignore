@@ -6,3 +6,8 @@ playground/playwright-report/
 # A compiled Go test binary (go test -c) lands in the working directory when
 # named by its package, so a stray emit.test can sit at the root unignored.
 *.test
+
+# Working files agents leave in the checkout: notes, tool state, probe output.
+.audit/
+.pi/
+.scratch/
