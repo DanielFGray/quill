@@ -1,21 +1,19 @@
 id: no-prog-task-id-in-comment
 snapshots:
-  /* Fixed in ts-883a30. */:
+  "/* Fixed in ts-883a30. */\n":
     labels:
     - source: /* Fixed in ts-883a30. */
       style: primary
       start: 0
       end: 25
-  ? |
-    // See ep-03875b for the earlier design.
-  : labels:
+  "// See ep-03875b for the earlier design.\n":
+    labels:
     - source: // See ep-03875b for the earlier design.
       style: primary
       start: 0
       end: 40
-  ? |
-    // Wired up in ts-883a30.
-  : labels:
+  "// Wired up in ts-883a30.\n":
+    labels:
     - source: // Wired up in ts-883a30.
       style: primary
       start: 0
