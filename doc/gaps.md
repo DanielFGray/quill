@@ -16,6 +16,20 @@ A change to a count fails the gate until the ledger records it.
 program/catalog/catalog.quill foreign-trust=9
 program/posts/posts.quill assume=2
 program/posts/schema.quill assume=2
+program/scoped_reads/authority.quill assume=2
+program/scoped_reads/channels.quill assume=1
+program/scoped_reads/chat.quill assume=1
+program/scoped_reads/edit-scoped.quill assume=1
+program/scoped_reads/grant-ignores-overwrites.quill assume=2
+program/scoped_reads/grant-scoped.quill assume=2
+program/scoped_reads/messages.quill assume=1
+program/scoped_reads/read-inventory-scoped.quill assume=1
+program/scoped_reads/read-message-events-scoped.quill assume=1
+program/scoped_reads/read-settings-channels-scoped.quill assume=1
+program/scoped_reads/roles.quill assume=2
+program/scoped_reads/threads.quill assume=1
+program/scoped_reads/visibility.quill assume=1
+program/scoped_reads/web.quill assume=1
 program/tasks/entry.quill assume=3 checked-refused=1
 regress/assume-block-body-accepted.quill assume=1
 regress/assume-expression-owner-accepted.quill assume=1

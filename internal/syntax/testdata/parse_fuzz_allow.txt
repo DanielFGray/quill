@@ -20,6 +20,14 @@
 # ) follows it. A ) that closes an outer list counts as its closer, so the opener is
 # not named and the diagnostic stays at the later construct. The parser sees the
 # same tokens in both cases, so the pin records this miss.
+../../program/scoped_reads/authority.quill insert "(" -> (P41 Args) #0
+../../program/scoped_reads/channels.quill delete ")" -> (P41 Args) #0
+../../program/scoped_reads/members.quill delete ")" -> (P41 Args) #0
+../../program/scoped_reads/messages.quill delete ")" -> (P41 Args) #0
+../../program/scoped_reads/read-message-events-repo.quill insert "(" -> (P41 Args) #0
+../../program/scoped_reads/read-repo-direct.quill delete ")" -> (P41 Args) #0
+../../program/scoped_reads/threads.quill delete ")" -> (P41 Args) #0
+../../program/scoped_reads/visibility.quill delete "repo" -> (P12 Decl) #0
 ../../program/tasks/entry.quill insert "(" -> (P19a PayloadField) #0
 ../../regress/effect-value-positions.quill insert "(" -> (P41 Args) #0
 ../../regress/err-inferred-helper-tag-accepted.quill delete "}" -> (P19 Field) #0
