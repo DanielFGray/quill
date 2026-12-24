@@ -51,14 +51,19 @@ import foreign js "node:child_process" {
   property exitCodeOf : Child -> Option<int> as "exitCode",
   property signalCodeOf : Child -> Option<string> as "signalCode",
   method pullOf : Pipe -> Pull as "iterator",
+  property pipeClosed : Pipe -> bool as "closed",
+  property sinkClosed : Sink -> bool as "closed",
   method destroyPipe : Pipe -> Pipe as "destroy",
+  method destroySink : Sink -> Sink as "destroy",
   method nextChunk : Pull -> Promise<{ done: bool, value: Bytes }> as "next",
   method endWith : (Sink, string) -> unit as "end",
   method onSinkEvent : (Sink, string, Unknown -> unit) -> Sink as "on"
 }
 
 import foreign js "node:events" {
-  nextEvent : (Child, string) -> Promise<Unknown> as "once"
+  nextEvent : (Child, string) -> Promise<Unknown> as "once",
+  nextPipeEvent : (Pipe, string) -> Promise<Unknown> as "once",
+  nextSinkEvent : (Sink, string) -> Promise<Unknown> as "once"
 }
 
 pub alias Var = { name: string, value: string }
@@ -271,16 +276,50 @@ openChild = command -> do {
   ok(child)
 }
 
--- releaseChild kills the group, then destroys both output pipes. A pipe whose
+-- releaseChild kills the group, then destroys all three pipes and waits for each
+-- to close, so a closed scope holds none of the child's descriptors. A pipe whose
 -- buffer is full is never read to its end, and a process that left the group can
--- hold it open, so without the destroy each timed-out run would keep two descriptors.
--- A pull after the destroy rejects, so the release runs only once nothing reads.
+-- hold it open, so without the destroy each timed-out run would keep two
+-- descriptors; without the wait, a descriptor goes only when the host next turns
+-- its event loop, after the scope has closed. A pull after the destroy rejects,
+-- so the release runs only once nothing reads.
 releaseChild : Child -> Effect<never, never, unit>
 releaseChild = child -> do {
   killGroup(child),
-  sync(() -> destroyPipe(stdoutOf(child))),
-  sync(() -> destroyPipe(stderrOf(child))),
-  ok(())
+  out <- sync(() -> stdoutOf(child)),
+  errs <- sync(() -> stderrOf(child)),
+  input <- sync(() -> stdinOf(child)),
+  releasePipe(out),
+  releasePipe(errs),
+  releaseSink(input)
+}
+
+-- releasePipe destroys pipe and waits for its close. The destroy may close the
+-- pipe on the spot, and a pipe that closed earlier has already emitted close and
+-- would never emit it again, so the closed read after the destroy is what keeps
+-- the wait from hanging on a close that already came. The destroy, the read and
+-- the listener run in one turn of the scheduler, so no close falls between the
+-- read and the listener.
+releasePipe : Pipe -> Effect<never, never, unit>
+releasePipe = pipe -> do {
+  destroyed <- sync(() -> destroyPipe(pipe)),
+  closed <- sync(() -> pipeClosed(pipe)),
+  if closed then ok(()) else do {
+    done <- promise(() -> nextPipeEvent(pipe, "close")),
+    ok(())
+  }
+}
+
+-- releaseSink is releasePipe for the child's stdin, which openChild has already
+-- ended: it is often closed before the release runs.
+releaseSink : Sink -> Effect<never, never, unit>
+releaseSink = sink -> do {
+  destroyed <- sync(() -> destroySink(sink)),
+  closed <- sync(() -> sinkClosed(sink)),
+  if closed then ok(()) else do {
+    done <- promise(() -> nextSinkEvent(sink, "close")),
+    ok(())
+  }
 }
 
 envOf : Env -> HostEnv
