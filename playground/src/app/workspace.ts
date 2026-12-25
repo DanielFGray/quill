@@ -37,7 +37,17 @@ export interface Compiled {
   readonly result: Result;
 }
 
-export function createWorkspace(initial: Session, runtime: AppRuntime) {
+/**
+ * `onProgramChange` runs on every change to what would run — an edit, a host edit, a file
+ * added, renamed, or closed, and a load — so the caller can retire anything that describes
+ * the previous program, such as a run report. Switching tabs is not a program change: a
+ * trace click switches files to show the code a report came from.
+ */
+export function createWorkspace(
+  initial: Session,
+  runtime: AppRuntime,
+  onProgramChange: () => void = () => {},
+) {
   const [files, setFiles] = createSignal<ReadonlyArray<SourceFile>>(initial.files);
   const [activeName, setActiveName] = createSignal(initial.active);
   const [host, setHost] = createSignal(initial.host);
@@ -102,6 +112,7 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
     active = nextActive;
     setFiles(next);
     setActiveName(nextActive);
+    onProgramChange();
   };
   const select = (name: string) => {
     active = name;
@@ -132,11 +143,13 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
     edit(name: string, source: string) {
       latest = latest.map((f) => (f.name === name ? { name, source } : f));
       setFiles(latest);
+      onProgramChange();
       settleSoon();
     },
     editHost(source: string) {
       latestHost = source;
       setHost(source);
+      onProgramChange();
       settleSoon();
     },
     select,
@@ -198,6 +211,9 @@ export function createWorkspace(initial: Session, runtime: AppRuntime) {
       setHost(host);
       setModules(modules);
       setDraws(draws);
+      // The focus and reveal point into the previous program's text; they do not carry over.
+      setFocus(undefined);
+      setReveal(undefined);
       replaceFiles(next, next[0]?.name ?? "");
       commit();
     },
