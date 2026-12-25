@@ -6,6 +6,14 @@ import "quill/process" as Process
 import "quill/process" { Command, Inherit, Only, Exited, Signaled, SpawnFailed, run }
 import "quill/clock" as Clock
 
+-- The descriptor count below is read from the host itself, not through a child:
+-- a child spawned to count holds its own pipes in the host while it runs, and
+-- node lets go of the child's ends of those pipes only when its event loop
+-- turns, so a count taken through a child varies with the machine's load.
+import foreign js "node:fs" {
+  readDir : string -> Array<string> as "readdirSync"
+}
+
 -- sh runs a shell script with an environment that holds only PATH.
 sh : string -> Command
 sh = script -> {
@@ -68,14 +76,18 @@ test "the time limit kills the whole group, a grandchild too, and keeps what was
 }
 
 -- A child that floods its output fills the pipe buffers and never reaches its end,
--- so only the release closes those pipes. The shell's parent is the host, so
--- /proc/$PPID/fd lists the host's descriptors.
-test "a run that reaches its time limit lets go of its pipes" = provide { Process: Process.layer, Clock: Clock.layer } in do {
-  before <- descriptors(()),
+-- so only the release closes those pipes. Both counts are settled counts: a
+-- descriptor an earlier run is still letting go of must not inflate the baseline,
+-- and one this run lets go of late must not read as a leak. A leak still fails,
+-- because a leaked descriptor never goes and the settled count stays high. The
+-- failure is raised by hand, not with expect, so its message carries both counts.
+test "a run that reaches its time limit lets go of its pipes" = provide { Self: Self.layer, Process: Process.layer, Clock: Clock.layer } in do {
+  before <- settledDescriptors(0 - 1, 100),
   flood <- run(sh("yes"), { timeLimit: 300, outputCap: 16 }),
-  after <- descriptors(()),
+  after <- settledDescriptors(0 - 1, 100),
   expect(flood.timedOut and flood.stdout.text == "y\ny\ny\ny\ny\ny\ny\ny\n"),
-  expect(before == after)
+  if before == after then ok(())
+  else err(ExpectFailed { message: "descriptors before=" ++ Int.toString(before) ++ " after=" ++ Int.toString(after) })
 }
 
 test "a program that cannot run fails with SpawnFailed" = provide { Process: Process.layer, Clock: Clock.layer } in do {
@@ -88,11 +100,22 @@ test "a program that cannot run fails with SpawnFailed" = provide { Process: Pro
   expect(why == "/nonexistent/quill-no-such-program")
 }
 
--- descriptors counts the open file descriptors of the host.
-descriptors : unit -> Effect<{ Process, Clock }, (SpawnFailed), string>
-descriptors = u -> do {
-  probe <- run(sh("ls /proc/$PPID/fd | wc -l"), limits),
-  ok(String.trim(probe.stdout.text))
+-- descriptors counts the open file descriptors of the host. The count includes
+-- the descriptor the directory read itself holds, the same on both sides of the
+-- comparison it feeds.
+pub descriptors : unit -> Effect<never, never, int>
+pub descriptors = u -> sync(() -> Array.length(readDir("/proc/self/fd")))
+
+-- settledDescriptors polls every 50 ms, up to tries times, until two counts in a
+-- row agree, and answers that count.
+pub settledDescriptors : (int, int) -> Effect<{ Clock, Self }, never, int>
+pub let rec settledDescriptors = (previous, tries) -> do {
+  count <- descriptors(()),
+  if count == previous or tries <= 0 then ok(count)
+  else do {
+    Clock.sleep(50),
+    settledDescriptors(count, tries - 1)
+  }
 }
 
 -- untilGone polls every 50 ms, up to tries times, until the process is gone.

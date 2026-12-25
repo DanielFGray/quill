@@ -3355,14 +3355,21 @@ one member:
    `collect` would be a member, and a fake would have to supply it.
 2. **A process belongs to the scope that spawned it.** `spawn` registers a release on
    the current scope with `acquireRelease`, so no caller holds a process that nothing
-   ends. The host's release kills the group and then destroys both output pipes; the
+   ends. The host's release kills the group, then destroys all three pipes and waits
+   for each to close, so a closed scope holds none of the child's descriptors; the
    scripted release kills. The destroy is needed: a child that floods its output
    until the kill leaves node's buffer full, the stream is never read to its end, and
    its descriptor stays open. Measured in node 26.13.0 before the destroy was added:
-   two timed-out runs of `yes` left two descriptors open. A process that left the
-   group (`setsid`) and holds the pipe is let go of the same way. A pull after the
-   destroy rejects with `ERR_STREAM_PREMATURE_CLOSE`, which is why the destroy is in
-   the release and not in `kill`: `kill` may come while a caller still reads. Effect
+   two timed-out runs of `yes` left two descriptors open. The wait is needed too:
+   without it a descriptor goes only when the host next turns its event loop, after
+   the scope has closed. A pipe that has already closed has already emitted `close`
+   and would never emit it again, so the release reads `closed` after the destroy
+   and waits only when the close is still to come; the destroy, the read and the
+   listener run in one turn of the scheduler, so no close falls between them. A
+   process that left the group (`setsid`) and holds the pipe is let go of the same
+   way. A pull after the destroy rejects with `ERR_STREAM_PREMATURE_CLOSE`, which is
+   why the destroy is in the release and not in `kill`: `kill` may come while a
+   caller still reads. Effect
    4's `ChildProcessSpawner.spawn` also requires a `Scope`, and its finalizer ends
    the process.
 3. **The environment is explicit.** `Only` is the child's whole environment, and
@@ -3435,7 +3442,13 @@ one member:
    failure, a time limit that kills a grandchild, and a timed-out flood that leaves
    the host with as many descriptors as before. The grandchild test reads `/proc` to
    prove the grandchild is gone, and fails if the kill signals the pid in place of the
-   group. The descriptor test fails if the release does not destroy the pipes.
+   group. The descriptor test fails if the release does not destroy the pipes. It
+   counts the host's descriptors from the host itself (`/proc/self/fd`), settled
+   until two counts agree, on both sides of the flood: a child spawned to count
+   holds its own pipes in the host while it runs, and node lets go of the child's
+   ends of those pipes only when its event loop turns, so a count taken through a
+   child varied with the machine's load (25 before, 20 after, pinned to one core)
+   and the test flaked on a release that had let go.
 11. **Limits.** A field read does not open the closed rows of its Effects, and a use of
     a name does ([rows open at each use](#effect-rows-open-at-each-use)). So
     `fromPull(p.stdout)` fixes R to `never` against a declared `Stream<r, e, Bytes>`.

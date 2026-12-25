@@ -3,6 +3,11 @@ playwright-mcp/
 playground/test-results/
 playground/playwright-report/
 
+# bun install at the root (scripts/verify) installs the workspaces, so a gate
+# run leaves these beside playground/node_modules, which playground ignores.
+/node_modules/
+runner-core/node_modules/
+
 # A compiled Go test binary (go test -c) lands in the working directory when
 # named by its package, so a stray emit.test can sit at the root unignored.
 *.test
