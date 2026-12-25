@@ -53,3 +53,21 @@ test("Stop ends the WebGL animation", async ({ page }) => {
   await expect(page.getByRole("heading", { name: /was interrupted/ })).toBeVisible();
   await expect(page.locator('iframe[title="Program canvas"]')).toHaveCount(0);
 });
+
+test("editing the program ends its running animation", async ({ page }) => {
+  await openWebgl(page);
+  await drawn(await programFrame(page), 2, 0);
+  await page.locator(".cm-content[contenteditable=true]").first().click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("\n-- note");
+  await expect(page.locator('iframe[title="Program canvas"]')).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Run output" })).toContainText(
+    "Press Run to run a binding",
+  );
+  // The edited program runs, and Stop belongs to that run.
+  await expect(page.getByRole("button", { name: "Run" })).toBeEnabled();
+  await page.getByRole("button", { name: "Run" }).click();
+  await drawn(await programFrame(page), 2, 0);
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByRole("heading", { name: /was interrupted/ })).toBeVisible();
+});

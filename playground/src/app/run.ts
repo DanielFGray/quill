@@ -73,9 +73,12 @@ export function createRunner(
   let inFlight: Promise<RunState> | undefined;
   // A report describes the exact program that ran. Clearing bumps the generation, so a run
   // still in flight when its program is replaced cannot write its report over the new one.
+  // A drawing program has no end of its own, so clearing also interrupts it: Stop goes with
+  // the Running state, and nothing else on the page could end the canvas.
   let generation = 0;
   const clear = () => {
     generation++;
+    active?.interrupt();
     standing?.terminate();
     standing = undefined;
     if (state()._tag !== "Idle") setState({ _tag: "Idle" });
@@ -125,6 +128,8 @@ export function createRunner(
       inFlight = runtime.runPromise(
         runFrame(request.value, frame.mountId, (handle) => {
           active = handle;
+          // The program was replaced before its frame opened.
+          if (!current()) handle.interrupt();
         }).pipe(
           Effect.map(({ report, handle }): RunState => {
             // A frame left standing belongs to the program on screen; a retired run's
