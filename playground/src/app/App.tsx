@@ -28,12 +28,16 @@ import "./app.css";
 
 export function App(props: { initial: Session; initialReadme: string; runtime: AppRuntime }) {
   useTheme();
-  // The workspace is built once, from the session the page opened with.
-  const workspace = createWorkspace(props.initial, props.runtime);
+  // The workspace is built once, from the session the page opened with. A program change
+  // retires the runner's report; the runner needs the workspace, so the retirement is
+  // bound after both exist.
+  let retireReport = () => {};
+  const workspace = createWorkspace(props.initial, props.runtime, () => retireReport());
   const runner = createRunner(props.runtime, workspace, {
     draws: () => workspace.draws(),
     mountId: "quill-frame-mount",
   });
+  retireReport = () => runner.clear();
   const [sections, setSections] = createSignal(loadSections(() => localStorage));
   const setOpen = (id: SectionId, open: boolean) => {
     if (sections()[id] === open) return;
@@ -95,6 +99,11 @@ export function App(props: { initial: Session; initialReadme: string; runtime: A
   const pick = (key: string) => {
     const example = examples.find((e) => e.key === key);
     if (!example) return;
+    // The previous program's report and trace selection retire with the pick, not when the
+    // load lands, so they never sit beside the example that replaces them.
+    runner.clear();
+    runner.choose(undefined);
+    setSelectedTrace(undefined);
     select(() =>
       runner
         .stop()
@@ -226,24 +235,32 @@ export function App(props: { initial: Session; initialReadme: string; runtime: A
     </div>
   );
 
+  // The digests and the editor's diagnostics read the settled result, not the async
+  // `result` memo: they sit outside the Loading boundary, and an async read there holds
+  // the whole frame on the previous program while a compile is in flight.
   function bindingCount() {
-    const n = workspace.result().files.reduce((sum, f) => sum + f.bindings.length, 0);
+    const settled = workspace.settled();
+    if (settled === undefined) return undefined;
+    const n = settled.result.files.reduce((sum, f) => sum + f.bindings.length, 0);
     return `${n} ${n === 1 ? "binding" : "bindings"}`;
   }
 
   function moduleCount() {
-    const n = workspace.result().files.filter((f) => f.emitted !== undefined).length;
+    const settled = workspace.settled();
+    if (settled === undefined) return undefined;
+    const n = settled.result.files.filter((f) => f.emitted !== undefined).length;
     return `${n} ${n === 1 ? "module" : "modules"}`;
   }
 
   function activeDiagnostics() {
     const file = workspace.activeFile();
-    const source = file && workspace.compiledSource(file.name);
-    if (!file || source === undefined) return [];
+    const settled = workspace.settled();
+    const source = file && settled?.input.find((f) => f.name === file.name)?.source;
+    if (!file || !settled || source === undefined) return [];
     return toLint(
       source,
       file.source.length,
-      workspace.result().diagnostics.filter((d) => d.file === file.name),
+      settled.result.diagnostics.filter((d) => d.file === file.name),
     );
   }
 

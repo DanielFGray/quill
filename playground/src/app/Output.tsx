@@ -32,14 +32,17 @@ export function Output(props: {
       <Show when={props.runner.state()._tag === "Running"}>
         <p class="muted">Running…</p>
       </Show>
-      <Show when={notRun()}>
-        {(state) => <p class="failure">Nothing ran: {state().error.message}</p>}
+      {/* Keyed: a report is a snapshot of one run, so its view is built from that run's
+          state value and rebuilt for the next, never read through a narrowed accessor
+          after the state has moved on. */}
+      <Show when={notRun()} keyed>
+        {(state) => <p class="failure">Nothing ran: {state.error.message}</p>}
       </Show>
-      <Show when={finished()}>
+      <Show when={finished()} keyed>
         {(state) => (
           <ReportView
-            binding={state().binding}
-            report={state().report}
+            binding={state.binding}
+            report={state.report}
             traces={props.traces}
             selectedTrace={props.selectedTrace}
             onTraceSelect={props.onTraceSelect}

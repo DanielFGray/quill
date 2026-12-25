@@ -8,8 +8,14 @@ export function Emitted(props: { result: Result }) {
   const [chosen, setChosen] = createSignal("");
   const current = createMemo(() => modules().find((f) => f.name === chosen()) ?? modules()[0]);
   return (
+    // Keyed: `current` is derived from the async compile result, so it can flip between a
+    // module and none outside the Loading transition that holds this pane. A narrowed
+    // accessor read after such a flip throws "Stale read from <Show>" (and can leave the
+    // fallback standing over a clean compile); the keyed form hands the child the module
+    // value itself and rebuilds it when the module changes.
     <Show
       when={current()}
+      keyed
       fallback={<p class="muted">No JavaScript yet: every file must parse and check clean.</p>}
     >
       {(file) => (
@@ -18,7 +24,7 @@ export function Emitted(props: { result: Result }) {
             <For each={modules()}>
               {(m) => (
                 <button
-                  class={["tab", { active: m.name === file().name }]}
+                  class={["tab", { active: m.name === file.name }]}
                   onClick={() => setChosen(m.name)}
                 >
                   {m.module}
@@ -26,7 +32,7 @@ export function Emitted(props: { result: Result }) {
               )}
             </For>
           </div>
-          <Editor value={file().emitted ?? ""} language={javascript()} />
+          <Editor value={file.emitted ?? ""} language={javascript()} />
         </div>
       )}
     </Show>

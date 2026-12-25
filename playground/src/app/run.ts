@@ -71,6 +71,15 @@ export function createRunner(
   let standing: RunnerHandle | undefined;
   let active: RunnerHandle | undefined;
   let inFlight: Promise<RunState> | undefined;
+  // A report describes the exact program that ran. Clearing bumps the generation, so a run
+  // still in flight when its program is replaced cannot write its report over the new one.
+  let generation = 0;
+  const clear = () => {
+    generation++;
+    standing?.terminate();
+    standing = undefined;
+    if (state()._tag !== "Idle") setState({ _tag: "Idle" });
+  };
 
   const options = createMemo(() => {
     const file = workspace.settled()?.result.files.find((f) => f.name === workspace.activeName());
@@ -94,7 +103,7 @@ export function createRunner(
   };
 
   const start = async () => {
-    if (frame.draws() && state()._tag === "Running") await stop();
+    if (frame.draws() && active !== undefined) await stop();
     const settled = workspace.settled();
     const binding = target()?.name;
     if (blocked() !== undefined || settled === undefined || binding === undefined) return;
@@ -106,6 +115,8 @@ export function createRunner(
       workspace.modules(),
     );
     if (Option.isNone(request)) return;
+    const runGeneration = ++generation;
+    const current = () => runGeneration === generation;
     setState({ _tag: "Running", binding });
     standing?.terminate();
     active = undefined;
@@ -116,12 +127,16 @@ export function createRunner(
           active = handle;
         }).pipe(
           Effect.map(({ report, handle }): RunState => {
-            standing = handle;
+            // A frame left standing belongs to the program on screen; a retired run's
+            // canvas comes down instead of standing over its replacement.
+            if (current()) standing = handle;
+            else handle?.terminate();
             return { _tag: "Finished", binding, report };
           }),
           Effect.catch((error) => Effect.succeed<RunState>({ _tag: "NotRun", binding, error })),
           Effect.tap((next) =>
             Effect.sync(() => {
+              if (!current()) return;
               active = undefined;
               setState(next);
             }),
@@ -134,14 +149,18 @@ export function createRunner(
       run(request.value).pipe(
         Effect.map((report): RunState => ({ _tag: "Finished", binding, report })),
         Effect.catch((error) => Effect.succeed<RunState>({ _tag: "NotRun", binding, error })),
-        Effect.tap((next) => Effect.sync(() => setState(next))),
+        Effect.tap((next) =>
+          Effect.sync(() => {
+            if (current()) setState(next);
+          }),
+        ),
       ),
     );
   };
 
   const stop = async () => {
-    if (frame.draws() && state()._tag === "Running") {
-      active?.interrupt();
+    if (frame.draws() && active !== undefined) {
+      active.interrupt();
       await inFlight;
       return;
     }
@@ -157,6 +176,7 @@ export function createRunner(
     blocked,
     start,
     stop,
+    clear,
     stoppable: () => frame.draws() && state()._tag === "Running",
   };
 }
