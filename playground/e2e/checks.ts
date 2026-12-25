@@ -3,12 +3,41 @@
 // over examples/*/example.ts; the fixture suites call it with their fixture
 // definition. A new example needs no spec edit: its checks already speak this
 // language, including probes of a drawing example's frame.
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { Effect } from "effect";
 import { PNG } from "pngjs";
 import { encodeSession, type Session } from "../src/app/session";
 import type { ExampleCheck, ExampleDefinition } from "../src/examples/define";
 import { checkProbes } from "../src/examples/probes";
+
+/**
+ * Skips the calling test when this browser cannot give the WebGL program the
+ * context it asks for: webgl2 with the attributes in examples/webgl/main.quill
+ * and at least 8 stencil bits. A headless or GPU-less browser returns no
+ * context at all, and the program then correctly reports NoContext and ends,
+ * so there is no animation left to assert on. The probe is the browser's own
+ * answer, not its name: where WebGL exists the test runs and asserts as
+ * before.
+ */
+export const skipWithoutWebgl = async (page: Page): Promise<void> => {
+  const unavailable = await page.evaluate((): string | null => {
+    const gl = document.createElement("canvas").getContext("webgl2", {
+      alpha: false,
+      depth: true,
+      stencil: true,
+      antialias: true,
+      powerPreference: "high-performance",
+      preserveDrawingBuffer: false,
+    });
+    if (gl === null) return "no webgl2 context in this browser (headless or GPU-less)";
+    const stencilBits = Number(gl.getParameter(gl.STENCIL_BITS));
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return stencilBits >= 8
+      ? null
+      : `webgl2 context has ${stencilBits} stencil bits, the program needs at least 8`;
+  });
+  test.skip(unavailable !== null, unavailable ?? undefined);
+};
 
 /** Opens a session hash built from fixture files, the route fixtures take. */
 export const openFixture = async (page: Page, session: Session): Promise<void> => {
