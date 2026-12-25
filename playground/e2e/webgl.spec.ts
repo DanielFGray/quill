@@ -1,6 +1,8 @@
 import { expect, test, type Frame, type Page } from "@playwright/test";
+import { skipWithoutWebgl } from "./checks";
 
 const openWebgl = async (page: Page): Promise<void> => {
+  await skipWithoutWebgl(page);
   await page.goto("/");
   await page.getByRole("combobox", { name: "Load an example" }).selectOption("webgl");
   await expect(page.getByRole("button", { name: "Run" })).toBeEnabled();

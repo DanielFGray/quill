@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { checkExample } from "./checks";
+import { checkExample, skipWithoutWebgl } from "./checks";
 import type { ExampleDefinition } from "../src/examples/define";
 
 const examplesDirectory = fileURLToPath(new URL("../../examples/", import.meta.url));
@@ -23,6 +23,8 @@ for (const { key, definition } of examples.toSorted(
   (left, right) => left.definition.order - right.definition.order,
 )) {
   test(`example: ${definition.title}`, async ({ page }) => {
+    // The WebGL example can only draw where the browser gives it a context.
+    if (key === "webgl") await skipWithoutWebgl(page);
     await checkExample(page, definition, async () => {
       await page.goto("/");
       await page.getByRole("combobox", { name: "Load an example" }).selectOption(key);
