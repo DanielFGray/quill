@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"quill/internal/checker"
+	"quill/internal/types"
 )
 
 // mutualGroup is a recursive group the emitter can run as one loop. Every call
@@ -21,8 +22,11 @@ type mutualGroup struct {
 	// tags maps a member to its switch case.
 	tags map[string]int
 	// params maps a member to its own parameter names.
-	params          map[string][]string
-	dictionaries    map[string][]string
+	params       map[string][]string
+	dictionaries map[string][]string
+	// predicates maps a member to its constraints, for the host contract
+	// written above its wrapper (design.md#js-callers-get-plain-functions).
+	predicates      map[string][]types.Predicate
 	dictionarySlots []string
 	// bodies maps a member to its body with transparent local aliases resolved
 	// to the member they denote. The planner checked this representation and
@@ -109,6 +113,7 @@ func (e *emitter) mutualPlan(group []string, bindings map[string]checker.Binding
 	}
 	params := make(map[string][]string, len(group))
 	dictionaries := make(map[string][]string, len(group))
+	predicates := make(map[string][]types.Predicate, len(group))
 	dictionaryCount := 0
 	for _, name := range group {
 		bind, ok := bindings[name]
@@ -127,6 +132,7 @@ func (e *emitter) mutualPlan(group []string, bindings map[string]checker.Binding
 		own, _ := lambdaChain(bind.Value)
 		params[name] = own
 		dictionaries[name] = make([]string, len(bind.Dictionaries))
+		predicates[name] = bind.Dictionaries
 		if len(bind.Dictionaries) > dictionaryCount {
 			dictionaryCount = len(bind.Dictionaries)
 		}
@@ -156,6 +162,7 @@ func (e *emitter) mutualPlan(group []string, bindings map[string]checker.Binding
 		names:           append([]string(nil), group...),
 		params:          params,
 		dictionaries:    dictionaries,
+		predicates:      predicates,
 		dictionarySlots: make([]string, dictionaryCount),
 		bodies:          bodies,
 		tags:            make(map[string]int, len(group)),
@@ -355,6 +362,7 @@ func (e *emitter) emitMutual(plan *mutualGroup) {
 
 	for _, name := range plan.names {
 		e.str("\n")
+		e.str(dictionaryContract(name, plan.predicates[name]))
 		params := make([]string, len(plan.dictionaries[name]))
 		for i := range params {
 			params[i] = e.fresh("dictarg")

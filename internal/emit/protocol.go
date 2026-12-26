@@ -3,6 +3,7 @@ package emit
 import (
 	"encoding/hex"
 	"quill/internal/modulepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -10,6 +11,48 @@ import (
 	"quill/internal/checker"
 	"quill/internal/types"
 )
+
+// dictionaryContract is the host contract of a constrained export, written
+// above it in the emitted module. A constrained function is genuinely
+// polymorphic, so no plain-arity wrapper can stand for it: a JavaScript
+// caller passes one dictionary per constraint first, in the order the
+// constraints are listed here, then the parameters
+// (design.md#js-callers-get-plain-functions). A dictionary is a record of
+// the protocol's methods. An unconstrained export needs no contract and
+// gets none.
+func dictionaryContract(name string, dictionaries []types.Predicate) string {
+	if len(dictionaries) == 0 {
+		return ""
+	}
+	constraints := make([]string, len(dictionaries))
+	for i, predicate := range dictionaries {
+		arguments := make([]string, len(predicate.Args))
+		for j, argument := range predicate.Args {
+			arguments[j] = types.Print(argument)
+		}
+		constraints[i] = predicate.Protocol + "<" + strings.Join(arguments, ", ") + ">"
+	}
+	// The checker's internal variable names (a1, t20) say nothing to a host
+	// reader; the contract renames them a, b, ... in order of appearance.
+	renamed := map[string]string{}
+	joined := internalVariable.ReplaceAllStringFunc(strings.Join(constraints, ", "), func(name string) string {
+		if short, ok := renamed[name]; ok {
+			return short
+		}
+		short := string(rune('a' + len(renamed)))
+		renamed[name] = short
+		return short
+	})
+	noun := "dictionary argument"
+	if len(dictionaries) > 1 {
+		noun = "dictionary arguments"
+	}
+	return "// Host contract: " + name + " takes " + strconv.Itoa(len(dictionaries)) + " " + noun +
+		" before its parameters: " + joined +
+		". Each dictionary is a record of the protocol's methods.\n"
+}
+
+var internalVariable = regexp.MustCompile(`\b[a-z]+[0-9]+\b`)
 
 // registerImplementations reserves every dictionary name before any initializer
 // emits a reference to one.
