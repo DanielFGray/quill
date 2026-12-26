@@ -4543,6 +4543,10 @@ one JavaScript expression and nothing else ([speed and size first](#speed-and-si
    emits `(Math.max(a, b) + 0)`, and so on: one expression, in place, with no import. The
    `+ 0` is the one [int division and remainder](#int-division) uses, because `Math.max` of
    two negative zeros is a negative zero and no int may be `-0`.
+   A template places its arguments bare — a method kernel's receiver stands before the
+   dot — so a substituted argument is parenthesised to postfix level: a compound
+   receiver keeps its parentheses, and `String.length("ab" ++ "cde")` is
+   `("ab" + "cde").length`, never `"ab" + "cde".length`.
    A kernel is a FUNCTION of its declared arguments, so a kernel that is only referenced
    (`sizeOf = String.length`) emits the same call lifted to a function of that arity, which
    is how a kernel reaches `Array.fold` whole. A member of either namespace the emitter

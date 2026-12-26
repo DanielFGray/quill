@@ -1,0 +1,15 @@
+-- quill-regress
+-- id: string-kernel-compound-receiver
+-- outcome: ACCEPTED
+-- feature: strings
+-- role: must-compile
+-- note: design.md#core-kernels. A kernel template places its receiver bare, so a compound receiver must keep its parentheses or JavaScript precedence reads the method on the last piece only: String.length("ab" ++ "cde") emitted "ab" + "cde".length and answered "ab3". Each assertion is a test declaration, so `quill test -runtime runtime/js/index.js regress/string-kernel-compound-receiver.quill` runs them under node.
+
+import "quill/prelude"
+
+test "length of a concatenation" = expect(String.length("ab" ++ "cde") == 5)
+test "contains over a concatenation" = expect(String.contains("a" ++ "b", "ab"))
+test "trim of a concatenation" = expect(String.trim("  x" ++ "y  ") == "xy")
+test "length of a conditional" = expect(String.length(if true then "abcd" else "z") == 4)
+test "dropEnd of a concatenation" = expect(String.dropEnd("ab" ++ "cde", 2) == "abc")
+test "head of a concatenation" = expect(String.head("a" ++ "b") == Some { value: "a" })

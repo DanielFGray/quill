@@ -45,6 +45,25 @@ value = (if true then { a: 3 } else { a: 4 }).a
 			want:  `3`,
 		},
 		{
+			// A kernel template places its receiver bare, so a compound
+			// receiver keeps its parentheses (design.md#core-kernels).
+			name: "string kernel on a compound receiver",
+			source: `import "quill/prelude"
+pub value : int
+value = String.length("ab" ++ "cde")
+`,
+			print: "m.value",
+			want:  `5`,
+		},
+		{
+			name: "int kernel over a conditional argument",
+			source: `import "quill/prelude"
+pub value = Int.fromFloat(if true then 2.5 else 0.5)
+`,
+			print: "m.value",
+			want:  `{"_tag":"Some","value":2}`,
+		},
+		{
 			name: "not over a conjunction and over a comparison",
 			source: `import "quill/prelude"
 flags : { a: bool }
