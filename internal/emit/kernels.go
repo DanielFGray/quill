@@ -112,20 +112,37 @@ func (k coreKernel) apply(values []string) string {
 }
 
 // kernelCall emits a call of a core kernel: the JavaScript its declaration
-// names, with the checked arguments in place. It reports whether the head named
-// a kernel namespace at all, so a namespace whose members are all kernels is
-// never emitted as a read of its own name.
-func (e *emitter) kernelCall(base *checker.Name, field string, args []checker.Expr, stmts *[]string) (string, bool) {
+// names, with the checked arguments in place. It reports the precedence of the
+// text it wrote and whether the head named a kernel namespace at all, so a
+// namespace whose members are all kernels is never emitted as a read of its
+// own name.
+//
+// A template places its arguments bare: a method kernel's receiver stands
+// before the dot, and Int.fromFloat's argument stands in comparisons. A
+// substituted value must therefore be self-delimiting, or JavaScript
+// precedence rebinds it: String.length("ab" ++ "cde") emitted
+// "ab" + "cde".length and answered "ab3". Every argument is parenthesised to
+// postfix level, which leaves atoms, calls and member reads as they are. The
+// one template whose own outermost operator binds looser than a call is
+// String.words, whose `|| []` is an or-expression.
+func (e *emitter) kernelCall(base *checker.Name, field string, args []checker.Expr, stmts *[]string) (string, int, bool) {
 	members, isNamespace := coreKernels[base.Declaration]
 	if !isNamespace {
-		return "", false
+		return "", precPostfix, false
 	}
 	kernel := kernelOf(members, field, base.Text)
-	values := e.callArgs(args, stmts)
+	values := make([]string, len(args))
+	for i, arg := range args {
+		text, prec := e.jsLowered(arg, stmts)
+		values[i] = e.parenthesizeOperand(text, prec, precPostfix, false)
+	}
 	if len(values) != kernel.Arity {
 		refuse("emit: %s.%s takes %d arguments and the call has %d", base.Text, field, kernel.Arity, len(values))
 	}
-	return kernel.apply(values), true
+	if base.Declaration == checker.CoreStringDeclarationID && field == "words" {
+		return kernel.apply(values), precOr, true
+	}
+	return kernel.apply(values), precPostfix, true
 }
 
 // kernelValue emits a core kernel that is not called, as the function of its

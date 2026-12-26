@@ -2279,8 +2279,8 @@ func (e *emitter) call(n *checker.Call, stmts *[]string) (string, int) {
 			return e.serviceCall(selected, args, stmts), precPostfix
 		}
 		if base, isName := selected.Value.(*checker.Name); isName {
-			if text, ok := e.kernelCall(base, selected.Field, args, stmts); ok {
-				return text, precPostfix
+			if text, prec, ok := e.kernelCall(base, selected.Field, args, stmts); ok {
+				return text, prec
 			}
 			if base.Declaration == checker.CoreArrayDeclarationID && selected.Field == "at" && len(args) == 2 {
 				receiver, receiverPrec := e.jsLowered(args[0], stmts)
