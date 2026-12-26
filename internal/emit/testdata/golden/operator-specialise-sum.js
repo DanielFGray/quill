@@ -1,3 +1,4 @@
+// Host contract: sum takes 1 dictionary argument before its parameters: Add<a, b, c>. Each dictionary is a record of the protocol's methods.
 export const sum = ($dictarg1, a, b) => $dictarg1.add(a, b);
 
 export const sum$float = (a, b) => a + b;

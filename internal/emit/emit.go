@@ -958,6 +958,7 @@ func (e *emitter) verdict(failure string) string {
 // convention). Recursive groups need no wrapper: the hazard order never reads
 // a const before its line (design.md#top-level-order).
 func (e *emitter) binding(bind checker.Binding) {
+	e.str(dictionaryContract(bind.Name, bind.Dictionaries))
 	declaration := e.declaration(bind)
 	line, col := e.w.line, e.w.col
 	e.w.at(declaration)

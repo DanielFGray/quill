@@ -264,7 +264,15 @@ size.
   candidate is kernels that [mutate local state](#local-mutation).
 - <a id="js-callers-get-plain-functions"></a>An exported pure function stays a plain
   JavaScript function at [its type's arity](#arity-from-type), and it returns a plain
-  value. A [`stacksafe` export](#stacksafe-exports) keeps this: JavaScript sees the
+  value. A constrained function is the exception its type forces: it is genuinely
+  polymorphic, so no plain wrapper can stand for it without defaulting the type
+  variable, and the language has no defaulting. Its export takes one dictionary per
+  constraint before its parameters, in constraint order, each dictionary a record of
+  the protocol's methods — the same calling convention a Quill importer uses
+  ([operator protocols](#operator-protocols)). The emitted module states that contract
+  in a comment above the export, naming each constraint, so the host author reads it
+  where they read the function. Specialised copies (`sum$int`) are compiler-internal
+  and are not a host contract: whether one exists depends on the module's own uses. A [`stacksafe` export](#stacksafe-exports) keeps this: JavaScript sees the
   plain-arity `f`, and Quill importers call the hidden deep entry `f$d`. Under
   [`-check-int`](#numbers-and-conditions) a public binding keeps its definition as a local,
   and the module exports a wrapper of the same arity that tests the ints a JavaScript caller
@@ -5732,7 +5740,10 @@ checker selects dictionaries for their internal references.
 One private copy replaces its generic function under the original name when all
 uses select the same choices. Other copies append the per-position choices to the
 name, such as `sum$int`, `sum$float`, or `mapThenFold$kept$kept$int`.
-A public function keeps its generic version. A private function also keeps its
+A public function keeps its generic version, dictionaries first: that is the
+convention a Quill importer calls it by, and the host contract a JavaScript caller
+reads above the export ([js-callers-get-plain-functions](#js-callers-get-plain-functions)).
+A private function also keeps its
 generic version when a use still needs it or when no module use selects a copy.
 Function values with known choices refer to the same copies as direct calls.
 Imported functions retain their generic calling convention because this pass

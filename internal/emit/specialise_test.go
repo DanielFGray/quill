@@ -188,3 +188,51 @@ console.log(value.total);`), 0600); err != nil {
 		t.Fatalf("node: %v, output %s", err, output)
 	}
 }
+
+// A constrained export is genuinely polymorphic, so no plain-arity wrapper can
+// stand for it: the exported name takes one dictionary per constraint first
+// (design.md#js-callers-get-plain-functions). The emitted module states that
+// contract where a JavaScript caller reads it, and a host that follows it
+// calls the export at its Quill arity after the dictionaries.
+func TestConstrainedExportStatesDictionaryContract(t *testing.T) {
+	program := checkSource(t, "dict-contract.quill", `
+pub double = x -> x + x
+pub smaller = (a, b) -> a < b
+pub both = (a, b) -> if a < b then a + b else a
+pub plain : int -> int
+pub plain = x -> x + x
+main = ok(double(21))`)
+	js := Emit(program, absRuntime(t))
+	for _, want := range []string{
+		"// Host contract: double takes 1 dictionary argument before its parameters: Add<",
+		"// Host contract: smaller takes 1 dictionary argument before its parameters: Ord<",
+		"// Host contract: both takes 2 dictionary arguments before its parameters: Add<",
+		"export const plain = (x) => x + x;",
+	} {
+		assertContains(t, js, want)
+	}
+	if strings.Contains(js, "Host contract: plain") {
+		t.Fatalf("unconstrained export gained a dictionary contract:\n%s", js)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "dict-contract.js"), []byte(js), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"type":"module"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(dir, "run.mjs")
+	host := `import { double, smaller, both, plain } from './dict-contract.js';
+const add = { add: (a, b) => a + b };
+const ord = { lt: (a, b) => a < b, le: (a, b) => a <= b };
+const got = [double(add, 21), smaller(ord, 1, 2), both(add, ord, 1, 2), plain(21)];
+if (JSON.stringify(got) !== JSON.stringify([42, true, 3, 42])) throw new Error('host dictionary call failed: ' + got);
+console.log(got.join(','));`
+	if err := os.WriteFile(runner, []byte(host), 0600); err != nil {
+		t.Fatal(err)
+	}
+	output, err := testutil.NodeCommand(nil, "node", runner).CombinedOutput()
+	if err != nil || string(output) != "42,true,3,42\n" {
+		t.Fatalf("node: %v, output %s", err, output)
+	}
+}
