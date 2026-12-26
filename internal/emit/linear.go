@@ -126,12 +126,15 @@ func (e *emitter) linearFunction(bind checker.Binding, plan linearPlan) {
 		}
 		e.stack = append(e.stack, context)
 		oldDictionaryParams, _, dictionaryDeclarations := e.snapshotDictionaries(dictionaryParams)
-		stmts, converted := e.scratchStmts(plan.body, &context)
+		stmts, captures, converted := e.loopStmts(plan.body, &context)
 		e.dictionaryParams = oldDictionaryParams
 		e.stack = e.stack[:len(e.stack)-1]
 		if converted {
 			e.str("  while (true) {\n")
 			for _, declaration := range dictionaryDeclarations {
+				e.f("    %s\n", declaration)
+			}
+			for _, declaration := range captures {
 				e.f("    %s\n", declaration)
 			}
 			for _, stmt := range stmts {

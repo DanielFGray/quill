@@ -1,0 +1,20 @@
+-- quill-regress
+-- id: tail-call-closure-capture
+-- outcome: ACCEPTED
+-- feature: bounded-recursion
+-- role: must-compile
+-- note: design.md#stack-safe-recursion. A self tail call becomes a loop that reassigns the parameter slots, so a closure that reads a parameter must capture the value from its own iteration, not the slot the next iteration overwrites. The looping shape read its own slot and called itself forever; the silent shape answered with the final iteration's parameter. Each assertion is a test declaration, so `quill test -runtime runtime/js/index.js regress/tail-call-closure-capture.quill` runs them under node.
+
+import "quill/prelude"
+
+let rec countdown = f -> if f() == 0 then 0 else countdown(() -> f() - 1)
+let rec remember = (n, f) -> if n == 0 then f() else remember(n - 1, () -> n)
+let rec accumulate = (n, acc) -> if n == 0 then acc() else accumulate(n - 1, () -> acc() + 1)
+let rec rememberLet = (n, f) -> if n == 0 then f() else let saved = () -> n in rememberLet(n - 1, saved)
+let rec rememberBox = (n, box) -> if n == 0 then box.get() else rememberBox(n - 1, { get: () -> n })
+
+test "a closure passed to a self tail call reads its own iteration" = expect(countdown(() -> 3) == 0)
+test "a closure capturing another parameter keeps that iteration's value" = expect(remember(3, () -> 99) == 1)
+test "an accumulator closure composes over the previous value" = expect(accumulate(3, () -> 0) == 3)
+test "a let-bound closure passed onward keeps its iteration's value" = expect(rememberLet(3, () -> 99) == 1)
+test "a closure nested in a record argument keeps its iteration's value" = expect(rememberBox(3, { get: () -> 99 }) == 1)

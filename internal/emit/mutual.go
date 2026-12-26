@@ -332,7 +332,7 @@ func (e *emitter) emitMutual(plan *mutualGroup) {
 		// closure runs when it is called, which is after the jump that reused the
 		// slot, so reading the slot would give the closure the next member's
 		// parameters. Binding the parameter to a temporary at the top of the case,
-		// the way assignTailArgs does for a self tail call, is what keeps it.
+		// the way captureClosureParams does for a self tail call, is what keeps it.
 		var captured []string
 		for _, param := range closureReads(body, plan.params[name]) {
 			temp := e.temp("cap")

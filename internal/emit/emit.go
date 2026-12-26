@@ -1197,7 +1197,7 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 	if len(e.stack) > 0 && !isEffectType(body.Info().Type) {
 		loop := e.stack[len(e.stack)-1]
 		oldDictionaryParams, _, dictionaryDeclarations := e.snapshotDictionaries(loop.dictionaries)
-		if stmts, converted := e.scratchStmts(body, &loop); converted {
+		if stmts, captures, converted := e.loopStmts(body, &loop); converted {
 			e.dictionaryParams = oldDictionaryParams
 			// The checks sit inside the loop, so each iteration tests the arguments
 			// of the self tail call that reached it.
@@ -1206,6 +1206,9 @@ func (e *emitter) blockBody(body checker.Expr) bool {
 				e.f("    %s\n", check)
 			}
 			for _, declaration := range dictionaryDeclarations {
+				e.f("    %s\n", declaration)
+			}
+			for _, declaration := range captures {
 				e.f("    %s\n", declaration)
 			}
 			for _, stmt := range stmts {
@@ -1498,7 +1501,7 @@ func armBodyThrough(arm checker.Arm, target string) checker.Expr {
 // rewriteNames copies x, replacing free references to the given names with
 // pre-emitted text.
 func rewriteNames(x checker.Expr, subst map[string]string) checker.Expr {
-	return rewriteAt(x, map[string]bool{}, func(n *checker.Name) (string, bool) {
+	return rewriteAt(x, map[string]bool{}, false, func(n *checker.Name, _ bool) (string, bool) {
 		text, ok := subst[n.Text]
 		return text, ok
 	})
@@ -1508,7 +1511,7 @@ func rewriteNames(x checker.Expr, subst map[string]string) checker.Expr {
 // text. The predicate sees the node itself, so it can tell one occurrence of a
 // name from another.
 func substituteNames(x checker.Expr, choose func(*checker.Name) bool, text string) checker.Expr {
-	return rewriteAt(x, map[string]bool{}, func(n *checker.Name) (string, bool) {
+	return rewriteAt(x, map[string]bool{}, false, func(n *checker.Name, _ bool) (string, bool) {
 		if choose(n) {
 			return text, true
 		}
@@ -1519,8 +1522,10 @@ func substituteNames(x checker.Expr, choose func(*checker.Name) bool, text strin
 // rewriteAt copies x, replacing each Name the callback claims with the text it
 // returns. shadowed holds the names bound inside x, so a reference to a name the
 // copy rebinds is left alone: that occurrence is a different binding, and for a
-// predicate over nodes it is not the node the caller chose.
-func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) (string, bool)) checker.Expr {
+// predicate over nodes it is not the node the caller chose. The callback also
+// learns whether the reference sits inside a lambda, where it is read when the
+// closure is called rather than where it was written.
+func rewriteAt(x checker.Expr, shadowed map[string]bool, inLambda bool, at func(*checker.Name, bool) (string, bool)) checker.Expr {
 	// bound extends shadowed with names for the region a subtree binds.
 	bound := func(extra map[string]bool) map[string]bool {
 		if len(extra) == 0 {
@@ -1540,7 +1545,7 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		if shadowed[n.Text] {
 			return x
 		}
-		if text, ok := at(n); ok {
+		if text, ok := at(n, inLambda); ok {
 			return &rewrittenName{ExprInfo: n.ExprInfo, text: text}
 		}
 		return x
@@ -1553,21 +1558,21 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		for _, name := range n.Parameters {
 			boundNames[name] = true
 		}
-		return &checker.Lambda{ExprInfo: n.ExprInfo, Parameters: n.Parameters, Body: rewriteAt(n.Body, bound(boundNames), at)}
+		return &checker.Lambda{ExprInfo: n.ExprInfo, Parameters: n.Parameters, Body: rewriteAt(n.Body, bound(boundNames), true, at)}
 	case *checker.Call:
 		// Every list below is copied rather than shared. A rewrite that writes into
 		// a slice it shares with its input mutates the caller's checked tree, and
 		// the emitter may run over the same program more than once.
 		args := make([]checker.Expr, len(n.Arguments))
 		for i, arg := range n.Arguments {
-			args[i] = rewriteAt(arg, shadowed, at)
+			args[i] = rewriteAt(arg, shadowed, inLambda, at)
 		}
-		return &checker.Call{ExprInfo: n.ExprInfo, Function: rewriteAt(n.Function, shadowed, at), Arguments: args}
+		return &checker.Call{ExprInfo: n.ExprInfo, Function: rewriteAt(n.Function, shadowed, inLambda, at), Arguments: args}
 	case *checker.Construct:
 		fields := make([]checker.RecordField, len(n.Fields))
 		for i, f := range n.Fields {
 			copied := f
-			copied.Value = rewriteAt(f.Value, shadowed, at)
+			copied.Value = rewriteAt(f.Value, shadowed, inLambda, at)
 			fields[i] = copied
 		}
 		return &checker.Construct{ExprInfo: n.ExprInfo, Constructor: n.Constructor, Representation: n.Representation, Fields: fields}
@@ -1575,7 +1580,7 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		fields := make([]checker.RecordField, len(n.Fields))
 		for i, f := range n.Fields {
 			copied := f
-			copied.Value = rewriteAt(f.Value, shadowed, at)
+			copied.Value = rewriteAt(f.Value, shadowed, inLambda, at)
 			fields[i] = copied
 		}
 		return &checker.Record{ExprInfo: n.ExprInfo, Fields: fields}
@@ -1583,25 +1588,25 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		fields := make([]checker.RecordField, len(n.Fields))
 		for i, f := range n.Fields {
 			copied := f
-			copied.Value = rewriteAt(f.Value, shadowed, at)
+			copied.Value = rewriteAt(f.Value, shadowed, inLambda, at)
 			fields[i] = copied
 		}
-		return &checker.Update{ExprInfo: n.ExprInfo, Base: rewriteAt(n.Base, shadowed, at), Fields: fields}
+		return &checker.Update{ExprInfo: n.ExprInfo, Base: rewriteAt(n.Base, shadowed, inLambda, at), Fields: fields}
 	case *checker.Select:
-		return &checker.Select{ExprInfo: n.ExprInfo, Value: rewriteAt(n.Value, shadowed, at), Field: n.Field, Protocol: n.Protocol, ServiceLabel: n.ServiceLabel}
+		return &checker.Select{ExprInfo: n.ExprInfo, Value: rewriteAt(n.Value, shadowed, inLambda, at), Field: n.Field, Protocol: n.Protocol, ServiceLabel: n.ServiceLabel}
 	case *checker.Unary:
-		return &checker.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: rewriteAt(n.Operand, shadowed, at)}
+		return &checker.Unary{ExprInfo: n.ExprInfo, Operator: n.Operator, Operand: rewriteAt(n.Operand, shadowed, inLambda, at)}
 	case *checker.Binary:
-		return &checker.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: rewriteAt(n.Left, shadowed, at), Right: rewriteAt(n.Right, shadowed, at)}
+		return &checker.Binary{ExprInfo: n.ExprInfo, Operator: n.Operator, Left: rewriteAt(n.Left, shadowed, inLambda, at), Right: rewriteAt(n.Right, shadowed, inLambda, at)}
 	case *checker.Range:
-		return &checker.Range{ExprInfo: n.ExprInfo, Lo: rewriteAt(n.Lo, shadowed, at), Hi: rewriteAt(n.Hi, shadowed, at)}
+		return &checker.Range{ExprInfo: n.ExprInfo, Lo: rewriteAt(n.Lo, shadowed, inLambda, at), Hi: rewriteAt(n.Hi, shadowed, inLambda, at)}
 	case *checker.If:
-		return &checker.If{ExprInfo: n.ExprInfo, Condition: rewriteAt(n.Condition, shadowed, at), Then: rewriteAt(n.Then, shadowed, at), Else: rewriteAt(n.Else, shadowed, at)}
+		return &checker.If{ExprInfo: n.ExprInfo, Condition: rewriteAt(n.Condition, shadowed, inLambda, at), Then: rewriteAt(n.Then, shadowed, inLambda, at), Else: rewriteAt(n.Else, shadowed, inLambda, at)}
 	case *checker.Match:
 		// Each arm's own pattern bindings shadow the substitution in that arm's
 		// body only. Every name the pattern binds participates: stopping at the
 		// first would rewrite a reference the pattern rebinds.
-		out := &checker.Match{ExprInfo: n.ExprInfo, Value: rewriteAt(n.Value, shadowed, at), Arms: n.Arms}
+		out := &checker.Match{ExprInfo: n.ExprInfo, Value: rewriteAt(n.Value, shadowed, inLambda, at), Arms: n.Arms}
 		out.Arms = make([]checker.Arm, len(n.Arms))
 		for i := range n.Arms {
 			arm := &n.Arms[i]
@@ -1613,7 +1618,7 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 			// (ElementRepresentation), and rebuilding it field by field
 			// dropped that metadata and miscompiled tag tests.
 			out.Arms[i] = *arm
-			out.Arms[i].Body = rewriteAt(arm.Body, inner, at)
+			out.Arms[i].Body = rewriteAt(arm.Body, inner, inLambda, at)
 			out.Arms[i].ElementRepresentation = checker.RemapRepresentations(&arm.Pattern, &out.Arms[i].Pattern, arm.ElementRepresentation)
 		}
 		return out
@@ -1624,7 +1629,7 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		out.Steps = make([]checker.Step, len(n.Steps))
 		inner := shadowed
 		for i, step := range n.Steps {
-			out.Steps[i] = checker.Step{Name: step.Name, Value: rewriteAt(step.Value, inner, at), Kind: step.Kind}
+			out.Steps[i] = checker.Step{Name: step.Name, Value: rewriteAt(step.Value, inner, inLambda, at), Kind: step.Kind}
 			if step.Name != "" {
 				inner = extended(inner, step.Name)
 			}
@@ -1637,21 +1642,21 @@ func rewriteAt(x checker.Expr, shadowed map[string]bool, at func(*checker.Name) 
 		letBindings := make([]checker.LetBinding, len(n.Bindings))
 		for i, binding := range n.Bindings {
 			copied := binding
-			copied.Value = rewriteAt(binding.Value, inner, at)
+			copied.Value = rewriteAt(binding.Value, inner, inLambda, at)
 			letBindings[i] = copied
 			inner = extended(inner, binding.Name)
 		}
-		return &checker.Let{ExprInfo: n.ExprInfo, Bindings: letBindings, Body: rewriteAt(n.Body, inner, at)}
+		return &checker.Let{ExprInfo: n.ExprInfo, Bindings: letBindings, Body: rewriteAt(n.Body, inner, inLambda, at)}
 	case *checker.Array:
 		out := &checker.Array{ExprInfo: n.ExprInfo, Elements: make([]checker.ArrayElement, len(n.Elements))}
 		for i, element := range n.Elements {
-			out.Elements[i] = checker.ArrayElement{Value: rewriteAt(element.Value, shadowed, at), Spread: element.Spread}
+			out.Elements[i] = checker.ArrayElement{Value: rewriteAt(element.Value, shadowed, inLambda, at), Spread: element.Spread}
 		}
 		return out
 	case *checker.Tuple:
 		out := &checker.Tuple{ExprInfo: n.ExprInfo, Elements: make([]checker.Expr, len(n.Elements))}
 		for i, element := range n.Elements {
-			out.Elements[i] = rewriteAt(element, shadowed, at)
+			out.Elements[i] = rewriteAt(element, shadowed, inLambda, at)
 		}
 		return out
 	}
@@ -1833,6 +1838,56 @@ func (e *emitter) linearCall(args []checker.Expr, loop *tailContext) ([]checker.
 	return values, next
 }
 
+// captureClosureParams binds each parameter a nested closure reads to a
+// temporary for one loop iteration, and rewrites the closure's references to
+// read the temporary. A self tail call reassigns the parameter slots, so a
+// closure reading a slot directly sees a later iteration's value: the closure
+// passed onward called itself, and one capturing another parameter answered
+// with the final iteration's value. Only references inside a lambda move;
+// direct reads keep the slot, so the linear rest machinery still sees the
+// parameter it planned for. The mutual driver binds the same way at the top
+// of each case (design.md#stack-safe-recursion).
+func (e *emitter) captureClosureParams(body checker.Expr, params []string) (checker.Expr, []string) {
+	captured := closureReads(body, params)
+	if len(captured) == 0 {
+		return body, nil
+	}
+	subst := make(map[string]string, len(captured))
+	var declarations []string
+	for _, param := range captured {
+		temp := e.temp("cap")
+		subst[param] = temp
+		declarations = append(declarations, "const "+temp+" = "+param+";")
+	}
+	rewritten := rewriteAt(body, map[string]bool{}, false, func(n *checker.Name, inLambda bool) (string, bool) {
+		if !inLambda {
+			return "", false
+		}
+		text, ok := subst[n.Text]
+		return text, ok
+	})
+	return rewritten, declarations
+}
+
+// loopStmts runs the tail-call walk over a loop body with closure-read
+// parameters captured by value. It returns the statements, the capture
+// declarations to write at the top of each iteration, and whether a call
+// converted. The uncaptured body is walked first: a body with no converted
+// call is not a loop, its parameters are never reassigned, and it emits
+// exactly what it emitted before, temporaries included.
+func (e *emitter) loopStmts(body checker.Expr, loop *tailContext) ([]string, []string, bool) {
+	stmts, converted := e.scratchStmts(body, loop)
+	if !converted {
+		return stmts, nil, false
+	}
+	captured, declarations := e.captureClosureParams(body, loop.params)
+	if len(declarations) == 0 {
+		return stmts, nil, true
+	}
+	stmts, _ = e.scratchStmts(captured, loop)
+	return stmts, declarations, true
+}
+
 // linearTailArgs turns a self tail call into the next loop step: the arguments
 // are reassigned and each changed offset is assigned, then the caller continues.
 func (e *emitter) linearTailArgs(args []checker.Expr, sources []checker.DictionaryArgument, loop *tailContext) []string {
@@ -1946,44 +2001,6 @@ func (e *emitter) tailCall(x checker.Expr, name string) ([]checker.Expr, []check
 		return nil, nil, false
 	}
 	return args, call.Function.Info().Dictionaries, true
-}
-
-// assignTailArgs returns the parameter reassignment of a self tail call. Source
-// currying evaluates the arguments before the call, so each argument is
-// evaluated against the previous parameters; an argument that reads a
-// parameter another argument's assignment would overwrite is bound to a
-// temporary first.
-func (e *emitter) assignTailArgs(args []checker.Expr, params []string) []string {
-	// A parameter j needs a temporary when some argument at an index after j
-	// reads it: assigning params[j] first would change that argument's value.
-	needed := make([]bool, len(params))
-	subst := map[string]string{}
-	for i, arg := range args {
-		for j, param := range params {
-			if j < i && exprReads(arg, param) && !needed[j] {
-				needed[j] = true
-				subst[param] = e.temp("tail")
-			}
-		}
-	}
-	var out []string
-	for _, param := range params {
-		if name, ok := subst[param]; ok {
-			out = append(out, "const "+name+" = "+param+";")
-		}
-	}
-	var hoisted []string
-	values := make([]string, len(args))
-	for i, arg := range args {
-		values[i] = e.jsWith(rewriteNames(arg, subst), &hoisted)
-	}
-	out = append(out, hoisted...)
-	for i, param := range params {
-		if !sameName(args[i], param) {
-			out = append(out, param+" = "+values[i]+";")
-		}
-	}
-	return out
 }
 
 func sameName(expr checker.Expr, name string) bool {
