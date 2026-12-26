@@ -5356,7 +5356,11 @@ before it was a rule:
 - **A parameter a nested closure reads is captured by value.** The closure runs when it is
   called, which is after the jump that reused its slot, so reading the slot gave the closure the
   next member's parameters. The driver binds such a parameter to a temporary at the top of the
-  case, which is what `assignTailArgs` already does for a self tail call.
+  case. A self tail call is the same loop with one member, and the same rule holds there: the
+  emitter binds a closure-read parameter to a temporary at the top of each iteration and the
+  closure reads the temporary, while direct reads keep the slot. Without it, a closure passed
+  to the self call read its own slot and called itself, and one capturing another parameter
+  answered with the final iteration's value.
 - **A transparent local alias is the same direct call; any other value use is refused.** `let next = count in next(n - 1)` resolves to the member, so the checker and driver share one resolved-call representation. `let box = { next: count } in box.next(n - 1)` stores the member as a value whose later invocation cannot be proven to become a jump, so the checker diagnoses that use. Locals reusing a member's name are renamed before aliases resolve, so a substituted reference cannot land in a local's scope — including `let count = count`, whose initializer still reads the outer member.
 
 The promise is opt-in because [speed and size come first](#speed-and-size-first): measured on
